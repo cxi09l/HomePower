@@ -264,7 +264,6 @@ def test_held_and_entities():
     assert heatstore.held_from({"base": 50, "set_to": 55, "phase": "x"}) is None
     assert heatstore.held_from({"base": "nan", "set_to": 55, "phase": "cut"}) is None
     assert heatstore.held_from(None) is None
-    assert heatstore.parse_entities(" water_heater.tank, ,climate.hall ") == ["water_heater.tank", "climate.hall"]
 
 
 # ---------------------------------------------------------------- good time to use power (#414)

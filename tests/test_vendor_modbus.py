@@ -368,6 +368,11 @@ def test_sungrow():
     d3, _, _ = make(SungrowDriver, fake, kept={"ems": 3})
     run(d3.apply(Desired(Mode.AUTO)))
     assert fake.writes[-1] == (13049, [3])
+    # Auto with nothing remembered and not forced: the user's own EMS mode (external EMS here) is left alone
+    n = len(fake.writes)
+    d4, _, _ = make(SungrowDriver, fake)
+    run(d4.apply(Desired(Mode.AUTO)))
+    assert len(fake.writes) == n and fake.h[13049] == 3
     fake.fail[("i", 5213)] = 2
     a = run(d.read())
     assert a.power_w is None
@@ -454,6 +459,15 @@ def test_victron():
     d.orig = kept
     run(d.apply(Desired(Mode.AUTO)))
     assert vebus.writes[-3:] == [(37, [0]), (40, [0]), (41, [0])] and fake.writes[-1] == (2902, [1]) and saved[-1] is None
+    # Auto with nothing remembered: external control goes to mode 1; a mode HomePower never changed is left as it is
+    fake.put("h", 2902, [3])
+    n = len(fake.writes)
+    run(d.apply(Desired(Mode.AUTO)))
+    assert fake.writes[n:] == [(2902, [1])]
+    fake.put("h", 2902, [2])
+    n = len(fake.writes)
+    run(d.apply(Desired(Mode.AUTO)))
+    assert len(fake.writes) == n and fake.h[2902] == 2
     fake.fail[("h", 850)] = 2
     p = run(d.probe())
     assert p["pv_w"] == 300 and p["model"] == "Victron ESS (GX)"

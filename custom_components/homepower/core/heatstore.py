@@ -83,7 +83,3 @@ def step(current: float | None, held: Held | None, ph: str | None, skip: str | N
         return None, held, None                      # already set (as the device rounded it)
     new = Held(base, want, ph)
     return (want if abs(current - want) > EPS else None), new, None
-
-
-def parse_entities(text: str) -> list[str]:
-    return [p.strip() for p in str(text or "").split(",") if p.strip()]

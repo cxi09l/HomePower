@@ -91,7 +91,11 @@ class VictronDriver(VendorModbusDriver):
             prev = (self.orig or {}).get("ess_mode")
             for reg in SETPOINTS[:self.phases]:
                 await self.vebus.write_register(reg, 0)
-            await self.client.write_register(ESS_MODE, int(prev) if isinstance(prev, int) and prev != EXTERNAL else 1)
+            if isinstance(prev, int) and prev != EXTERNAL:
+                await self.client.write_register(ESS_MODE, prev)
+            elif (await self.holding(ESS_MODE, 1))[0] == EXTERNAL:
+                await self.client.write_register(ESS_MODE, 1)           # external control, its own mode unknown
+            # (otherwise the ESS mode is the user's own, never changed by HomePower: it is left as it is)
             self._setpoint = None
             self.remember(None)
             return

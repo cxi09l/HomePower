@@ -11,7 +11,8 @@ low word first. A WiNet-S takes few connections at a time and needs current firm
 
 Charge / Discharge set the power and command first, then forced mode; Hold is forced mode with Stop (the battery stands
 still, the solar goes to the house and the grid). Auto puts back the EMS mode the inverter had before HomePower changed it
-(self-consumption if it never knew), kept across a restart.
+(self-consumption if it never knew and the inverter is forced; an EMS mode HomePower never changed is left alone), kept
+across a restart.
 
 The registers are from Sungrow's Modbus document as mkaiser's Sungrow SHx Modbus package defines them (read for the protocol
 only, no code taken). Check which of your model's registers answer in Diagnostics; not verified on hardware by HomePower.
@@ -78,8 +79,11 @@ class SungrowDriver(VendorModbusDriver):
         w = self.client.write_register
         if desired.mode is Mode.AUTO:
             prev = (self.orig or {}).get("ems")
-            await w(13050, CMD_STOP)
-            await w(13049, int(prev) if isinstance(prev, int) and prev != EMS_FORCED else EMS_SELF)
+            back = (prev if isinstance(prev, int) and prev != EMS_FORCED
+                    else EMS_SELF if (await self.holding(13049, 1))[0] == EMS_FORCED else None)
+            if back is not None:                                 # (an EMS mode HomePower never changed is left as it is)
+                await w(13050, CMD_STOP)
+                await w(13049, back)
             self.remember(None)
             return
         if self.orig is None:

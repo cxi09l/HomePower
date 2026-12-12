@@ -34,6 +34,6 @@ The battery's sheet (the cog on its card) lists every value read, named as in th
 |---|---|
 | Charge / Discharge at P W | 13051 = P, 13050 = 0xAA / 0xBB, 13049 = 2 (forced EMS); the EMS mode it had is saved first. |
 | Hold | 13050 = 0xCC (stop) in forced EMS. |
-| Auto | 13050 = 0xCC, then 13049 = the EMS mode it had. |
+| Auto | 13050 = 0xCC, then 13049 = the EMS mode it had (self-consumption if it is forced and the mode it had is unknown; an EMS mode HomePower never changed is left as it is). |
 
 See also: [the list of batteries](README.md), [`docs/DESIGN.md`](../DESIGN.md).

@@ -33,7 +33,7 @@ The battery's sheet (the cog on its card) lists every value read, named as in th
 |---|---|
 | Charge / Discharge at P W | Saves the ESS mode, sets 2902 = 3 and the grid setpoint (VE.Bus 37 / 40 / 41) = battery power + load − solar, worked out again every 9 s. |
 | Hold | Setpoint = load − solar (battery at 0 W). |
-| Auto | Setpoints 0, ESS mode back as it was (1 if unknown). |
+| Auto | Setpoints 0, ESS mode back as it was (1 if it is on external control and the mode it had is unknown; a mode HomePower never changed is left as it is). |
 
 After a restart while held, ESS mode 3 with HomePower's saved ESS mode reads as Hold, so it is handed back; ESS mode 3 set by another tool reads as unknown and is left alone.
 

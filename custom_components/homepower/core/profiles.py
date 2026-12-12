@@ -113,8 +113,8 @@ DRIVERS: dict[str, dict[str, Any]] = {
     **{k: {"form": "fields", "discover": None, **v} for k, v in {
         "alphaess": {"modes": ALL_MODES, "connection": _net(502, 85), "setup_help": (
             "Connect the AlphaESS inverter to your network by LAN and switch Modbus TCP on (AlphaCloud > System > Settings, or ask the "
-            "installer). Its unit id is 85. HomePower takes over with the inverter's own dispatch command, which it renews every few "
-            "minutes: if HomePower stops, the inverter goes back to its own settings by itself.")},
+            "installer). Its unit id is 85. HomePower takes over with the inverter's own dispatch command, which it renews every minute "
+            "while it holds the battery: if HomePower stops, the inverter goes back to its own settings within minutes.")},
         "huawei": {"modes": ALL_MODES, "connection": _net(502, 1), "setup_help": (
             "Use the Smart Dongle (SDongleA): in FusionSolar switch Modbus TCP on for it (Settings > Communication configuration > "
             "Dongle parameter settings > Modbus TCP > Enable (unrestricted)), or ask the installer. Unit id 1 (some setups: 0 or 16). "
