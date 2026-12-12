@@ -1,0 +1,42 @@
+# Indevolt SolidFlex / PowerFlex
+
+Profile `indevolt` · driver `indevolt` · connection: **local HTTP RPC API** (port 8080, no cloud).
+
+Indevolt's local API document. At least a second between requests; HomePower reads once per cycle in one request.
+
+**Not verified on hardware by HomePower yet:** run Test control before relying on it. The register map / API is from the vendor's documentation and the integrations named below (read for the protocol only, no code taken).
+
+## Readings
+
+| HomePower field | Taken from | Checks and scaling | Used for |
+|---|---|---|---|
+| `soc` | point 6002 (%) | — | Battery card, `… charge` sensor, planning, reserve guards, Test control. |
+| `power_w` | point 6000 (W, + discharging) | Turned round. | Battery card, `… power` sensor, own energy counters, Test control, zero-import. |
+| `ac_w` | 2278 − 667 (W) | + into the house. | The house figure (`core/models.battery_ac_w`). |
+| `pv_w` | point 1501 (W) | — | `… solar power` sensor, solar used. |
+| `temp_c` | point 9012 (°C) | — | Battery temperature (cold-weather checks, health trend). |
+| `mode` | 7101 energy mode (4 = realtime) and what HomePower sent | — | Compared with what HomePower wants, to decide whether to send again. |
+
+The battery's sheet (the cog on its card) lists every value read, named as in the vendor's own integration, with units.
+
+## Identity (probe)
+
+| Item | Taken from |
+|---|---|
+| Model | point 1 (model code: 1200 / 2000 / 3000 / 3600) |
+| Serial, firmware | `Sys.GetConfig` → `device.sn`, `f_ver` |
+| Max charge / discharge | points 114 / 115 (W) |
+
+## Control
+
+| Wanted | What HomePower sends |
+|---|---|
+| Charge at P W | `Indevolt.SetData` 47015 = [1, P, target SOC] (working memory only). |
+| Discharge at P W | 47015 = [2, P, reserve SOC]. |
+| Hold, Auto | 47015 = [0, 0, 0] (stop). |
+
+HomePower never writes the work mode (it is kept in flash): put the battery in Realtime mode in the Indevolt app.
+
+HomePower keeps the command it sent across a restart: a command left running after a restart reads as Hold, so it is stopped.
+
+See also: [the list of batteries](README.md), [`docs/DESIGN.md`](../DESIGN.md).

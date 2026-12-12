@@ -37,6 +37,22 @@ from .drivers.anker import AnkerModbusDriver
 from .drivers.ecoflow import EcoFlowApi, EcoFlowError, EcoFlowStreamDriver
 from .drivers.ecoflow_modbus import EcoFlowModbusDriver
 from .drivers.ecoflow_live import EcoFlowLive
+from .drivers.apsystems import EzhiDriver
+
+# driver -> (module, class, what it is built with): modbus (orig), http (session + orig), homewizard (session + tokens),
+# hass (Home Assistant), hass+orig
+VENDOR_DRIVERS: dict[str, tuple[str, str, str]] = {
+    "alphaess": ("alphaess", "AlphaEssDriver", "modbus"), "huawei": ("huawei", "HuaweiDriver", "modbus"),
+    "marstek": ("marstek", "MarstekDriver", "modbus"), "solis": ("solis", "SolisDriver", "modbus"),
+    "sungrow": ("sungrow", "SungrowDriver", "modbus"), "solax": ("solax", "SolaxDriver", "modbus"),
+    "foxess": ("foxess", "FoxEssDriver", "modbus"), "victron": ("victron", "VictronDriver", "modbus"),
+    "sunsynk": ("sunsynk", "SunsynkDriver", "modbus"), "solaredge": ("solaredge", "SolarEdgeDriver", "modbus"),
+    "sigenergy": ("sigenergy", "SigenergyDriver", "modbus"),
+    "zendure": ("zendure", "ZendureDriver", "http"), "sessy": ("sessy", "SessyDriver", "http"),
+    "indevolt": ("indevolt", "IndevoltDriver", "http"),
+    "homewizard_battery": ("homewizard_battery", "HomeWizardBatteryDriver", "homewizard"),
+    "hoymiles": ("hoymiles", "HoymilesDriver", "hass"), "tesla_powerwall": ("powerwall", "PowerwallDriver", "hass+orig"),
+}
 from .drivers.modbus_generic import GenericModbusDriver
 from .manager_details import DetailsMixin
 from .manager_backup import BackupMixin
@@ -127,6 +143,7 @@ class HomePowerManager(MetersMixin, SocketsMixin, IhdMixin, DetailsMixin, Backup
         self.appliances_data: dict[str, Any] = {}              # appliances to run at the cheapest time
         self.advice_data: dict[str, Any] = {}                  # optional advice: losses, standard-rate import, nights, frost, runs
         self.charge_rates: dict[str, int] = {}       # measured charge power of batteries that pick their own rate
+        self.hw_tokens: dict[str, dict[str, Any]] = {}        # HomeWizard battery API v2 tokens by address ({"token": ...})
         self.ecoflow_orig: dict[str, dict[str, Any]] = {}     # EcoFlow settings as they were before HomePower held/charged (kept across restarts)
         self._live_on = False                       # opt-in setting: EcoFlow live (MQTT) updates
         self._hubs: dict[tuple[Any, ...], EcoFlowLive] = {}   # live-update connections, one per EcoFlow account
@@ -200,6 +217,7 @@ class HomePowerManager(MetersMixin, SocketsMixin, IhdMixin, DetailsMixin, Backup
         self.setup_dismissed = {k[:200] for k in dis if isinstance(k, str) and k} if isinstance(dis, list) else set()
         self.charge_rates = {k: int(v) for k, v in plain("charge_rates").items() if isinstance(v, (int, float)) and v == v and abs(v) != float("inf")}
         self.ecoflow_orig = {k: dict(v) for k, v in plain("ecoflow_orig").items() if isinstance(v, dict)}
+        self.hw_tokens = {k: dict(v) for k, v in plain("hw_tokens").items() if isinstance(v, dict)}
         scenes: Any = data.get("scenes") if isinstance(data.get("scenes"), list) else DEFAULT_SCENES
         self.scenes = {s["name"]: s for s in scenes if isinstance(s, dict) and isinstance(s.get("name"), str)}
 
@@ -217,7 +235,7 @@ class HomePowerManager(MetersMixin, SocketsMixin, IhdMixin, DetailsMixin, Backup
             "health": c.health.dump() if c else self.health_data, "scenes": list(self.scenes.values()),
             "event_state": {k: v for k, v in (c._event_state if c else self.event_state).items() if v}, "tests": self.tests, "divert_on": self.divert_on, "pv_seen": sorted(self.pv_seen), "forecast_days": self.forecast_days,
             "hw_report": {"asked": sorted(self.hw_asked), "never": self.hw_never}, "suppressed": self.suppressed,
-            "ecoflow_orig": self.ecoflow_orig, "charge_rates": c.rate_learner.rates if c else self.charge_rates,
+            "ecoflow_orig": self.ecoflow_orig, "hw_tokens": self.hw_tokens, "charge_rates": c.rate_learner.rates if c else self.charge_rates,
             "plan_log": c.plan_log.dump() if c else self.plan_log_data, "shadow": c.shadow.dump() if c else self.shadow_data,
             "trials": {k: t.dump() for k, t in c.trials.items()} if c else self.trials_data,
             "firmware": c.firmware.dump() if c else self.firmware_data,
@@ -254,7 +272,48 @@ class HomePowerManager(MetersMixin, SocketsMixin, IhdMixin, DetailsMixin, Backup
             return DirectAdapter(cfg, EcoFlowModbusDriver(cfg, orig=self.ecoflow_orig.get(did), on_orig=partial(self._keep_orig, did)))
         if driver == "modbus_generic":
             return DirectAdapter(cfg, GenericModbusDriver(cfg))
+        if driver == "apsystems_ezhi":
+            return DirectAdapter(cfg, EzhiDriver(cfg, async_get_clientsession(self.hass)))
+        if driver in VENDOR_DRIVERS:
+            return DirectAdapter(cfg, self._vendor_driver(driver, cfg))
         return HaEntityAdapter(self.hass, cfg)
+
+    def _vendor_driver(self, driver: str, cfg: DeviceConfig) -> Any:
+        """The drivers of #450-#468, each from its own module (imported when first used)."""
+        import importlib
+
+        module, name, needs = VENDOR_DRIVERS[driver]
+        cls = getattr(importlib.import_module(f".drivers.{module}", __package__), name)
+        did = cfg.device_id
+        kept = {"orig": self.ecoflow_orig.get(did), "on_orig": partial(self._keep_orig, did)}
+        if needs == "modbus":
+            return cls(cfg, **kept)
+        if needs == "http":
+            return cls(cfg, async_get_clientsession(self.hass), **kept)
+        if needs == "homewizard":
+            return cls(cfg, async_get_clientsession(self.hass), tokens=self._hw_token, on_token=self._keep_hw_token)
+        if needs == "hass":
+            return cls(cfg, self.hass)
+        return cls(cfg, self.hass, **kept)                       # "hass+orig"
+
+    def _hw_token(self, host: str) -> str | None:
+        """A HomeWizard device's API v2 token: the one HomePower paired for a battery, else a P1 meter's from the IHD tab."""
+        kept = self.hw_tokens.get(host)
+        if isinstance(kept, dict) and kept.get("token"):
+            return str(kept["token"])
+        got = self.ihd_conf.get("homewizard") if isinstance(getattr(self, "ihd_conf", None), dict) else None
+        for c in got if isinstance(got, list) else []:
+            if isinstance(c, dict) and c.get("host") == host and c.get("token"):
+                return str(c["token"])
+        return None
+
+    def _keep_hw_token(self, host: str, token: str) -> None:
+        """A token paired for a HomeWizard device; "" when the device refused the one kept (forgotten)."""
+        if token:
+            self.hw_tokens[host] = {"token": token}
+        elif self.hw_tokens.pop(host, None) is None:
+            return
+        self.hass.async_create_task(self._save())
 
     def _keep_orig(self, device_id: str, value: dict[str, Any] | None) -> None:
         """An EcoFlow battery's own settings were remembered (or handed back): keep them across a restart."""
@@ -387,7 +446,8 @@ class HomePowerManager(MetersMixin, SocketsMixin, IhdMixin, DetailsMixin, Backup
             return None
         old_conn = cached[0].get("connection", {})
         new_conn = cfg.extra.get("connection", {})
-        keys = ("host", "port", "unit_id", "sn", "region", "access_key", "secret_key")
+        keys = ("host", "port", "unit_id", "sn", "region", "access_key", "secret_key", "username", "password", "model",
+                "vebus_unit", "phases", "device_id", "battery_host")
         return cached[1] if all(old_conn.get(k) == new_conn.get(k) for k in keys) else None
 
     async def discover_anker(self, skip: set[str] | frozenset[str] = frozenset()) -> list[dict[str, Any]]:
@@ -483,8 +543,9 @@ class HomePowerManager(MetersMixin, SocketsMixin, IhdMixin, DetailsMixin, Backup
         """When editing, a blank secret key means 'keep the one already stored'."""
         conn = dict(raw.get("connection") or {})
         old = self.devices.get(raw.get("device_id") or "", {}).get("connection", {})
-        if not conn.get("secret_key") and old.get("secret_key"):
-            conn["secret_key"] = old["secret_key"]
+        for secret in ("secret_key", "password"):
+            if not conn.get(secret) and old.get(secret):
+                conn[secret] = old[secret]
         if not conn.get("access_key") and old.get("access_key"):
             conn["access_key"] = old["access_key"]          # a backup file has both keys blanked: the stored ones come back
         return {**raw, "connection": conn}
@@ -746,9 +807,10 @@ class HomePowerManager(MetersMixin, SocketsMixin, IhdMixin, DetailsMixin, Backup
         for saved in self.devices.values():
             d = dict(saved)
             conn = dict(d.get("connection", {}))
-            if "secret_key" in conn:
-                conn["secret_key"] = ""
-                conn["secret_saved"] = True
+            for secret in ("secret_key", "password"):
+                if secret in conn:
+                    conn[secret] = ""
+                    conn["secret_saved"] = True
             d["connection"] = conn
             d.update(current_abilities(saved))
             out.append(d)

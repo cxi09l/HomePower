@@ -155,6 +155,18 @@ export default (U) => {
         <input type="hidden" id="c-unit_id" value="${conn.unit_id || 1}">
         <div class="f"><label><input type="checkbox" id="c-reverse_sign" ${conn.reverse_sign ? "checked" : ""}> ${_t("batteries.reverse_the_charge_discharge_sign")}</label><span class="hint">${_t("batteries.only_if_test_control_charges_when")}</span></div>
         <button class="btn" data-act="test-battery"><ha-icon icon="mdi:lan-check" style="--mdc-icon-size:16px"></ha-icon>${_t("batteries.test_connection")}</button>`;
+    } else if (spec.form === "fields") {        // a battery described by its connection fields alone (#450-#468)
+      const field = (f) => {
+        const val = conn[f.k] != null && conn[f.k] !== "" ? conn[f.k] : (prof[f.k] != null ? prof[f.k] : f.default != null ? f.default : "");
+        const lab = `<label>${esc(f.label)}${f.req && f.type !== "select" ? " *" : ""}</label>`;
+        if (f.type === "select") return `<div class="f">${lab}<select id="c-${f.k}">${f.options.map((o) => `<option value="${esc(o.value)}" ${String(o.value) === String(val) ? "selected" : ""}>${esc(o.label)}</option>`).join("")}</select></div>`;
+        if (f.type === "bool") return `<div class="f"><label><input type="checkbox" id="c-${f.k}" ${conn[f.k] ? "checked" : ""}> ${esc(f.label)}</label></div>`;
+        if (f.type === "password") return `<div class="f">${lab}<input type="password" id="c-${f.k}" value="" placeholder="${conn.secret_saved ? _t("batteries.saved_leave_blank_to_keep") : ""}" autocomplete="new-password"></div>`;
+        return `<div class="f">${lab}<input type="${f.type === "number" ? "number" : "text"}" id="c-${f.k}" value="${esc(String(val))}"${f.k === "host" ? ' placeholder="192.168.1.50"' : ""}></div>`;
+      };
+      box.innerHTML = `${help}
+        <div class="two">${spec.connection.map(field).join("")}</div>
+        <button class="btn" data-act="test-battery"><ha-icon icon="mdi:lan-check" style="--mdc-icon-size:16px"></ha-icon>${_t("batteries.test_connection")}</button>`;
     } else if (prof.driver === "ecoflow_stream") {
       const regions = spec.connection[0].options;
       box.innerHTML = `${help}
@@ -180,8 +192,8 @@ export default (U) => {
       box.innerHTML = `${help}
         ${devs.length ? `<div class="f"><label>${_t("batteries.auto_fill_from_a_device")}</label><select id="b-devsel"><option value="">${_t("batteries.choose_a_device")}</option>${devs.map((x) => `<option value="${esc(x.id)}">${esc(x.name_by_user || x.name || x.id)}</option>`).join("")}</select></div>` : ""}
         ${spec.entities.map((f) => `<div class="f"><label>${esc(f.label)}${f.req ? " *" : ""}</label><input type="text" id="e-${f.k}" list="dl-${f.k}" value="${esc(ent[f.k] || "")}" placeholder="${f.domains[0]}.…" autocomplete="off"><datalist id="dl-${f.k}">${this._entityOptions(f.domains)}</datalist></div>`).join("")}
-        <label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="b-invchk" ${keepValues && d.invert_power ? "checked" : ""}>${_t("batteries.power_sensor_reports_discharging_as_positive")}</label>
-        <h3>${_t("batteries.mode_names")}</h3><div class="two">${spec.mode_map.map((m) => `<div class="f"><label>${esc(m.label)}${m.optional ? _t("batteries.optional") : ""}</label><select id="mm-${m.k}"></select></div>`).join("")}</div>`;
+        ${spec.fixed_sign ? "" : `<label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="b-invchk" ${keepValues && d.invert_power ? "checked" : ""}>${_t("batteries.power_sensor_reports_discharging_as_positive")}</label>`}
+        ${spec.mode_map.length ? `<h3>${_t("batteries.mode_names")}</h3><div class="two">${spec.mode_map.map((m) => `<div class="f"><label>${esc(m.label)}${m.optional ? _t("batteries.optional") : ""}</label><select id="mm-${m.k}"></select></div>`).join("")}</div>` : ""}`;
       this._pendingModes = (keepValues && d.mode_map) || {};
       this._fillModeSelects(pid);
     }
@@ -224,7 +236,7 @@ export default (U) => {
       capacity_wh: v("b-cap"), max_charge_w: v("b-mc"), max_discharge_w: v("b-md"), min_soc: v("b-min"), priority: v("b-prio"), role: (r.getElementById("b-role") || {}).value || "normal", solar: (r.getElementById("b-solar") || {}).value || "auto", grid_meter: (r.getElementById("b-gridmeter") || {}).value || "auto", backup_powers_house: !!(r.getElementById("b-backuphouse") || {}).checked,
       control_enabled: !!(r.getElementById("b-control") || {}).checked,
     };
-    if (prof.driver === "entities") {
+    if (prof.driver === "entities" || spec.form === "entities") {
       out.invert_power = !!(r.getElementById("b-invchk") || {}).checked;
       out.entities = Object.fromEntries(spec.entities.map((f) => [f.k, v("e-" + f.k).trim()]));
       out.mode_map = Object.fromEntries(spec.mode_map.map((m) => [m.k, v("mm-" + m.k)]));
@@ -239,6 +251,14 @@ export default (U) => {
     const c = Object.fromEntries(spec.connection.map((f) => [f.k, v(f.k).trim()]));
     if (prof.driver === "modbus_generic") { c.port = +c.port || 502; c.unit_id = c.unit_id === "0" ? 0 : +c.unit_id || 1; c.map = v("map"); }
     if (prof.driver === "anker_modbus") { c.port = +c.port || 502; c.unit_id = +c.unit_id || 1; }
+    if (spec.form === "fields") {
+      for (const f of spec.connection) {
+        const el = r.getElementById("c-" + f.k) || {};
+        if (f.type === "number") c[f.k] = el.value === "0" ? 0 : +el.value || f.default || 0;
+        else if (f.type === "bool") c[f.k] = !!el.checked;
+        else if (f.type === "password") c[f.k] = el.value || "";
+      }
+    }
     if (prof.driver === "ecoflow_modbus") { c.port = +c.port || 502; c.unit_id = +c.unit_id || 1; c.reverse_sign = !!(r.getElementById("c-reverse_sign") || {}).checked; }
     return c;
   },

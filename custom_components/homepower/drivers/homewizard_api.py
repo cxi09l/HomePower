@@ -41,7 +41,9 @@ CGdyYj/Gghrusw0hM4rYXQSERWGF0mpEnuJ+7bHDolHu0rzgTQ==
 
 
 class HwAuthError(HwError):
-    """API v2 refused the token (401): pair again."""
+    """API v2 refused the token (401): pair again. `host` is the device that refused it."""
+
+    host: str | None = None
 
 
 class HwDisabledError(HwError):
@@ -85,7 +87,9 @@ class HomeWizardClient:
                 err = data.get("error") if isinstance(data, dict) else None
                 code = err if isinstance(err, str) else (err.get("description") if isinstance(err, dict) else None)
                 if resp.status == 401:
-                    raise HwAuthError("the meter refused HomePower's token: pair it again")
+                    err = HwAuthError("the meter refused HomePower's token: pair it again")
+                    err.host = self.host
+                    raise err
                 if resp.status == 403 and code == "user:creation-not-enabled":
                     raise HwPairWaiting("press the button on the P1 meter")
                 if resp.status == 403:

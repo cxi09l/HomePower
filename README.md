@@ -1,13 +1,17 @@
 # HomePower
 
-A Home Assistant custom integration that is a **central battery manager** for home batteries. It connects to the
-batteries **directly** (it does not need, use or depend on any other Anker or EcoFlow integration), shows them in a
-sidebar panel, and schedules and optimises how they charge and discharge.
+A Home Assistant custom integration that is a **central battery manager** for home batteries. It connects to most
+batteries **directly** (no vendor integration needed), shows them in a sidebar panel, and schedules and optimises how they
+charge and discharge.
+
+**Supported manufacturers:** Anker SOLIX, EcoFlow STREAM, AlphaESS, APsystems, FoxESS, GoodWe, HomeWizard, Hoymiles, Huawei, Indevolt, Marstek, Sessy, Sigenergy, SolarEdge, Solis (and the Zonneplan Nexus), SolaX, Sungrow, Sunsynk / Deye, Tesla Powerwall, Victron and Zendure, plus any battery with a Modbus TCP register map or Home Assistant entities. Tesla
+Powerwall, GoodWe and the Anker Solarbank 2 / 3 are driven through their own Home Assistant integration's entities; every
+other one is reached on your network. See [Supported batteries](#supported-batteries) for the models and modes.
 
 > **Use as is, at your own risk.** HomePower is provided free, "as is", without warranty of any kind, and no liability is
 > accepted for any loss or damage arising from its use: to batteries, inverters or other equipment, to your home, from
 > energy bills or tariff costs, or from lost power or data. It is not made, endorsed or supported by Anker, EcoFlow,
-> Hildebrand, Octopus or any other manufacturer or supplier it works with. It sends commands to your batteries: check what
+> Hildebrand, Octopus or any other manufacturer or supplier it works with (every battery maker listed below included). It sends commands to your batteries: check what
 > it does, and keep within your equipment's own limits and the manufacturer's instructions. See [Disclaimer](#disclaimer).
 
 ## ▶ [Watch the HomePower video](https://www.youtube.com/watch?v=qVNSPHF0my8)
@@ -156,7 +160,27 @@ What people set HomePower up to do, and where each is described:
 | EcoFlow STREAM AC / Pro / Ultra / Ultra X / Max | EcoFlow's own **developer API**: create an Access Key and Secret Key at developer.ecoflow.com; HomePower lists the batteries on your account. | Auto, Hold, Charge (on/off, own rate) |
 | EcoFlow STREAM AC 5000 (ES5000, serial ES21/ES22) | The same developer API (EcoFlow's "STREAM 5000 Series" settings) | Auto, Hold, Charge (experimental) |
 | EcoFlow STREAM 5000 / AC 5000 - **local Modbus** (firmware 1.1.7.28 or later) | The battery's own Modbus TCP "third-party control", no cloud | Auto, Hold, Charge and Discharge in watts (not yet verified on hardware) |
-| Victron GX | Modbus TCP, register map built in | Monitor only |
+| APsystems EZHI | Its own **local API** (Local Mode in the AP EasyPower app), no cloud | Auto, Hold, Charge and Discharge in watts, up to 1200 W (not yet verified on hardware) |
+| Anker SOLIX Solarbank 2 / 3 | The community **Anker Solix** integration's entities (Anker's cloud) | Auto, Hold, Discharge in watts (not yet verified on hardware) |
+| HomeWizard Plug-In Battery | HomeWizard's **local API v2**, through the P1 meter (paired by a button press) | Auto, Hold, Charge (own rate) (not yet verified on hardware) |
+| Tesla Powerwall 2 / 3 | The **Tesla Fleet** or **Teslemetry** integration's entities (Tesla's cloud) | Auto, Hold, Charge (own rate, via the backup reserve) (not yet verified on hardware) |
+| Indevolt SolidFlex / PowerFlex | Its own **local API** (Realtime mode in the Indevolt app), no cloud | Auto, Hold, Charge and Discharge in watts (not yet verified on hardware) |
+| Zendure SolarFlow 800 / 1600 / 2400 / Mix | Its own **local API** (HEMS off in the Zendure app), no cloud | Auto, Hold, Charge and Discharge in watts (not yet verified on hardware) |
+| Marstek Venus E / A / D | Local **Modbus TCP** (a gateway on its RS485 port, or the Venus E v3's own) | Auto, Hold, Charge and Discharge in watts (not yet verified on hardware) |
+| Sessy | Its dongle's **local API** (the login printed on it), no cloud | Auto, Hold, Charge and Discharge in watts (not yet verified on hardware) |
+| Hoymiles MS-A2, HiBattery 1920 AC / 4020 AC / X | The S-Miles **MQTT** service on Home Assistant's own MQTT broker | Auto, Hold, Charge and Discharge in watts (not yet verified on hardware) |
+| Huawei SUN2000 with LUNA2000 | Local **Modbus TCP** through the Smart Dongle | Auto, Hold, Charge and Discharge in watts (not yet verified on hardware) |
+| FoxESS H1 / H3 (and AC / AIO) | Local **Modbus TCP** (LAN port) | Auto, Hold, Charge and Discharge in watts (not yet verified on hardware) |
+| Sungrow SH hybrid | Local **Modbus TCP** (LAN port) | Auto, Hold, Charge and Discharge in watts (not yet verified on hardware) |
+| SolaX hybrid (Gen4 / Gen5) | Local **Modbus TCP** (LAN port or a gateway) | Auto, Hold, Charge and Discharge in watts (not yet verified on hardware) |
+| GoodWe ET / EH / BT / BH | Home Assistant's own **GoodWe** integration's entities (local) | Auto, Hold, Charge and Discharge (as a % of the inverter's power) (not yet verified on hardware) |
+| Victron GX with ESS | Local **Modbus TCP** to the GX device (ESS mode 3) | Auto, Hold, Charge and Discharge in watts (not yet verified on hardware) |
+| Sigenergy SigenStor / Sigen hybrid | Local **Modbus TCP** (the plant, unit id 247; Remote EMS) | Auto, Hold, Charge and Discharge in watts (not yet verified on hardware) |
+| SolarEdge StorEdge / Home Battery | Local **Modbus TCP** (SetApp) | Auto, Hold, Charge and Discharge in watts (not yet verified on hardware) |
+| AlphaESS SMILE | Local **Modbus TCP** (unit id 85) | Auto, Hold, Charge and Discharge in watts (not yet verified on hardware) |
+| Solis hybrid, Zonneplan Nexus | Local **Modbus TCP** through a gateway on the COM port | Auto, Charge and Discharge in watts (not yet verified on hardware) |
+| Sunsynk / Deye hybrid (single- or three-phase LV) | Local **Modbus TCP** through a gateway on its RS485 port (program slots) | Auto, Hold, Charge, Discharge in watts (not yet verified on hardware) |
+| Victron GX (read-only) | Modbus TCP, register map built in | Monitor only |
 | Any Modbus TCP battery | You describe its registers as a small JSON map ([see below](#generic-modbus-register-map)) | Auto, plus Charge/Discharge/Hold if the map has a setpoint and mode register |
 | Anything else | Advanced: choose Home Assistant entities that read and control it | Auto, Charge, Discharge, Hold |
 
@@ -874,7 +898,7 @@ A new battery is monitor-only. Two things help decide whether to let HomePower c
 
 ## Taking and handing back control
 
-> **Warning: check your settings in the vendor app (Anker or EcoFlow) after HomePower hands a battery back.** To control a
+> **Warning: check your settings in the vendor app (Anker, EcoFlow, Sunsynk, Victron...) after HomePower hands a battery back.** To control a
 > battery HomePower changes settings in the battery itself. It saves what was there and puts it back, but it cannot
 > promise the battery ends up exactly as you left it: some settings are not restored (see below), a hand-back can fail or
 > be skipped, and the vendor's app or cloud may change things on its own. Before you allow control, note down the settings
@@ -892,6 +916,14 @@ is allowed, the first Charge, Discharge or Hold command changes:
 | EcoFlow STREAM Ultra / Ultra X (cloud) | Backup reserve raised (Hold: to the current charge level; Charge: to the target, 95 % at most) | The backup reserve it had. The energy strategy (self-powered, AI, time-of-use, scheduled) is never changed |
 | EcoFlow STREAM 5000 series (cloud) | Operating mode set to *Self-consumption*; backup reserve switched on and raised | The reserve switch and level, and the operating mode it had |
 | EcoFlow ES5000 (local Modbus) | Control point set to *battery*, battery power target; keep-alive written every 20 s | The control point another tool had set, if any; otherwise the battery's own energy management (control point 0) |
+| AlphaESS, Huawei, Solis, SolaX, FoxESS (Modbus) | The inverter's own timed remote-control / dispatch command, renewed while held | Nothing: the command ends by itself, and hand-back switches it off |
+| Sigenergy (Modbus) | Remote EMS switched on, its control mode and the ESS charging / discharging limit | All of those as they were |
+| Sungrow, Victron, SolarEdge (Modbus) | Sungrow: EMS mode set to forced. Victron: ESS mode 3 and the grid setpoint. SolarEdge: storage control mode remote, AC charge policy, default mode, timeout | The EMS / ESS mode, and SolarEdge's storage settings, it had |
+| Sunsynk / Deye (Modbus) | The program slot in force (capacity, power, grid-charge and sell flags), Use Timer, load limit, grid charge enable and current | Every one of those registers as it was |
+| Marstek (Modbus) | RS485 control mode switched on, force mode and power | Nothing: hand-back switches RS485 control off (its own mode) |
+| Zendure, Sessy (local API) | Zendure: AC mode and limits (in working memory). Sessy: active strategy set to API, setpoint | Zendure's mode and limits, Sessy's strategy |
+| Indevolt, Hoymiles, HomeWizard | Indevolt: the realtime command (working memory). Hoymiles: EMS mode mqtt_ctrl and its set point. HomeWizard: the group mode | Nothing: hand-back stops Indevolt, puts Hoymiles back on general and HomeWizard on zero |
+| Tesla Powerwall (entities) | Backup reserve, operation mode (self-consumption), grid charging | All three as they were |
 | Generic Modbus map / Home Assistant entities | The mode and power registers or entities you mapped | Nothing is saved: hand-back writes the *Auto* value or option you mapped |
 
 What the battery had is read from the battery itself just before the first change, and saved with HomePower's other
@@ -1263,7 +1295,7 @@ battery. It has not been tested against a live EcoFlow account.
 
 | Option | Meaning |
 |---|---|
-| **Add a battery** | Name and model, then how to reach it: an address and port (Anker, EcoFlow local; *reverse sign* for a battery whose charge and discharge are the wrong way round), EcoFlow region and developer keys then the battery, a unit ID and register map (generic Modbus), or the Home Assistant entities to use. Then capacity, highest charge and discharge power, lowest charge, and whether HomePower may control it |
+| **Add a battery** | Name and model, then how to reach it: an address and port (Anker, EcoFlow local; *reverse sign* for a battery whose charge and discharge are the wrong way round), EcoFlow region and developer keys then the battery, a unit ID and register map (generic Modbus), the battery's own connection fields (address, port, unit ID, model, login, MQTT device id: AlphaESS, APsystems, FoxESS, HomeWizard, Hoymiles, Huawei, Indevolt, Marstek, Sessy, Sigenergy, SolarEdge, Solis, SolaX, Sungrow, Sunsynk / Deye, Victron, Zendure), or the Home Assistant entities to use (Tesla Powerwall, GoodWe, Anker Solarbank 2 / 3, or any other). Then capacity, highest charge and discharge power, lowest charge, and whether HomePower may control it |
 | **Allow / stop control** | Whether HomePower sends commands to a battery |
 | **Add / change / remove a schedule** | Name, batteries, mode, start and end time or all day, power, stop level, days, a condition entity, where charging comes from (grid, solar, both), and enabled |
 | **Add / remove a goal** | Name, batteries, the charge level and time to reach it, days, and whether to use less grid energy when solar is forecast |
@@ -1636,8 +1668,9 @@ power, and lost or wrong data. Figures it shows (savings, efficiency, capacity, 
 estimates, not advice.
 
 HomePower talks to your devices over interfaces their makers may change or not support, and it can command batteries to
-charge, discharge or hold. It is not made, endorsed or supported by Anker, EcoFlow, Hildebrand, Octopus, HomeWizard,
-Tibber, geo, n3rgy or any other manufacturer or supplier named here; their names and trademarks belong to their owners.
+charge, discharge or hold. It is not made, endorsed or supported by Anker, EcoFlow, AlphaESS, APsystems, FoxESS, GoodWe,
+HomeWizard, Hoymiles, Huawei, Indevolt, Marstek, Sessy, Sigenergy, SolarEdge, Solis, Zonneplan, SolaX, Sungrow, Sunsynk, Deye, Tesla,
+Victron, Zendure, Hildebrand, Octopus, Tibber, geo, n3rgy or any other manufacturer or supplier named here; their names and trademarks belong to their owners.
 Keep your equipment within its own limits and its maker's instructions, follow your electrician's and supplier's advice,
 and do not rely on HomePower for anything safety-critical. The [LICENSE](LICENSE) (MIT) applies in full.
 

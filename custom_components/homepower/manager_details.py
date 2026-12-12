@@ -152,7 +152,7 @@ class DetailsMixin:
             if out["registers"] is None:
                 from .core.device_details import ecoflow_rows
 
-                out["registers"] = ecoflow_rows(out["raw"])      # named the way the vendor's own Home Assistant integration names them
+                out["registers"] = ecoflow_rows(out["raw"], getattr(driver, "QUOTA_NAMES", None))      # named the way the vendor's own Home Assistant integration names them
         out["changes"] = list(getattr(driver, "changes", None) or [])[-20:]
         conn = driver.config.extra.get("connection") or {}
         out["serial"] = out["serial"] or conn.get("sn")

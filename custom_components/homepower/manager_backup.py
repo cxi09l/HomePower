@@ -86,7 +86,7 @@ class BackupMixin:
         for d in self.devices.values():
             d = {**d, "connection": dict(d.get("connection", {}))}
             if not include_secrets:
-                for k in ("secret_key", "access_key"):
+                for k in ("secret_key", "access_key", "password"):
                     if k in d["connection"]:
                         d["connection"][k] = ""
             devices.append(d)

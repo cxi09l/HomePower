@@ -134,6 +134,8 @@ class HomePowerOptionsFlow(config_entries.OptionsFlow):
                 return await self.async_step_ecoflow_account()
             if driver == "modbus_generic":
                 return await self.async_step_modbus_map()
+            if DRIVERS.get(driver, {}).get("form") == "fields":
+                return await self.async_step_local_host()
             return await self.async_step_entity_details()
         options = [{"value": p["id"], "label": p["label"]} for p in PROFILES]
         return self.async_show_form(step_id="add_battery", data_schema=vol.Schema({
@@ -183,6 +185,37 @@ class HomePowerOptionsFlow(config_entries.OptionsFlow):
             data_schema=vol.Schema({vol.Required("host"): str, vol.Optional("port", default=502): _num(1, 65535),
                                     vol.Optional("reverse_sign", default=False): bool}),
             description_placeholders={"error": detail})
+
+    # ---- a battery described by its connection fields alone (APsystems EZHI and #450-#468)
+    async def async_step_local_host(self, user_input: dict[str, Any] | None = None) -> config_entries.ConfigFlowResult:
+        errors, detail = {}, ""
+        spec, prof = DRIVERS[self._driver()], PROFILE_BY_ID[self._d["kind"]]
+        if user_input is not None:
+            conn = {f["k"]: user_input[f["k"]] for f in spec["connection"] if user_input.get(f["k"]) not in (None, "")}
+            try:
+                self._info = await self._mgr().probe({"kind": self._d["kind"], "connection": conn})
+                self._d["connection"] = conn
+                return await self.async_step_battery_details()
+            except ValidationError as err:
+                errors, detail = {"base": "cannot_connect"}, str(err)
+        fields: dict[str, Any] = {}
+        for f in spec["connection"]:
+            default = prof.get(f["k"], f.get("default"))
+            marker = vol.Required if f.get("req") or default is not None else vol.Optional
+            key = marker(f["k"], default=default) if default is not None else marker(f["k"])
+            if f["type"] == "number":
+                fields[key] = _num(1, 65535) if f["k"] == "port" else _num(0, 255)
+            elif f["type"] == "select":
+                fields[key] = _dropdown([{"value": o["value"], "label": o["label"]} for o in f["options"]])
+            elif f["type"] == "password":
+                fields[key] = sel.TextSelector(sel.TextSelectorConfig(type=sel.TextSelectorType.PASSWORD))
+            elif f["type"] == "bool":
+                fields[key] = bool
+            else:
+                fields[key] = str
+        return self.async_show_form(
+            step_id="local_host", errors=errors, data_schema=vol.Schema(fields),
+            description_placeholders={"help": str(spec.get("setup_help") or ""), "error": detail})
 
     # ---- Generic Modbus device described by a register map
     async def async_step_modbus_map(self, user_input: dict[str, Any] | None = None) -> config_entries.ConfigFlowResult:
@@ -242,7 +275,7 @@ class HomePowerOptionsFlow(config_entries.OptionsFlow):
 
     # ---- direct batteries: everything the battery can report is read from it; ask only for the rest
     async def async_step_battery_details(self, user_input: dict[str, Any] | None = None) -> config_entries.ConfigFlowResult:
-        sized = self._driver() in ("anker_modbus", "ecoflow_modbus") or (self._driver() == "modbus_generic" and self._info.get("control"))
+        sized = self._driver() in ("anker_modbus", "ecoflow_modbus") or DRIVERS.get(self._driver(), {}).get("form") == "fields" or (self._driver() == "modbus_generic" and self._info.get("control"))
         wanted = ("capacity_wh", "max_charge_w", "max_discharge_w") if sized else ("capacity_wh",)
         missing = [k for k in wanted if not self._info.get(k)]
         if user_input is not None:
@@ -261,12 +294,20 @@ class HomePowerOptionsFlow(config_entries.OptionsFlow):
                                     description_placeholders={"readings": _readings(self._info) or "connected"})
 
     # ---- advanced: any battery via Home Assistant entities
+    def _entity_spec(self) -> dict[str, Any]:
+        """The entity form of the battery's driver: the generic one, or a vendor's own (Powerwall, Anker cloud, GoodWe)."""
+        spec = DRIVERS.get(self._driver(), {})
+        return spec if spec.get("form") == "entities" else DRIVERS["entities"]
+
     async def async_step_entity_details(self, user_input: dict[str, Any] | None = None) -> config_entries.ConfigFlowResult:
-        spec = DRIVERS["entities"]
+        spec = self._entity_spec()
         if user_input is not None:
             self._d.update({k: user_input[k] for k in ("capacity_wh", "max_charge_w", "max_discharge_w", "min_soc") if k in user_input})
             self._d["invert_power"] = bool(user_input.get("invert_power", False))
             self._d["entities"] = {f["k"]: user_input[f"e_{f['k']}"] for f in spec["entities"] if user_input.get(f"e_{f['k']}")}
+            if not spec["mode_map"]:
+                self._d["mode_map"], self._d["control_enabled"] = {}, True
+                return await self._save_battery()
             return await self.async_step_battery_modes()
         fields: dict[str, Any] = {
             vol.Required("capacity_wh"): _num(100, 200000, "Wh", 10),
@@ -277,11 +318,13 @@ class HomePowerOptionsFlow(config_entries.OptionsFlow):
         for f in spec["entities"]:
             marker = vol.Required if f["req"] else vol.Optional
             fields[marker(f"e_{f['k']}")] = sel.EntitySelector(sel.EntitySelectorConfig(domain=f["domains"]))
-        fields[vol.Optional("invert_power", default=False)] = bool
-        return self.async_show_form(step_id="entity_details", data_schema=vol.Schema(fields))
+        if not spec.get("fixed_sign"):
+            fields[vol.Optional("invert_power", default=False)] = bool
+        return self.async_show_form(step_id="entity_details", data_schema=vol.Schema(fields),
+                                    description_placeholders={"help": str(spec.get("setup_help") or "")})
 
     async def async_step_battery_modes(self, user_input: dict[str, Any] | None = None) -> config_entries.ConfigFlowResult:
-        spec = DRIVERS["entities"]
+        spec = self._entity_spec()
         if user_input is not None:
             self._d["mode_map"] = {m["k"]: user_input[f"mm_{m['k']}"] for m in spec["mode_map"] if user_input.get(f"mm_{m['k']}")}
             self._d["control_enabled"] = True

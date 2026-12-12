@@ -83,7 +83,49 @@ def _plan_generic(extra: dict[str, Any], caps: Capabilities, d: Desired) -> list
     return out + _select(ent, "mode", mm[d.mode.value])
 
 
-_IMPL = {"generic": (_interpret_generic, _plan_generic)}
+# ---------------------------------------------------------------- Anker SOLIX cloud (#450)
+def _plan_anker_solix(extra: dict[str, Any], caps: Capabilities, d: Desired) -> list[Command]:
+    """The Anker SOLIX integration's usage mode and output preset: Discharge is the manual mode at the power asked, and
+    Hold the manual mode at 0 W (its solar then charges the battery); Auto is the usage mode chosen for it."""
+    if d.mode is Mode.HOLD:
+        d = Desired(Mode.HOLD, 0, d.target_soc, d.reserve_soc)
+    return _plan_generic(extra, caps, d)
+
+
+# ---------------------------------------------------------------- GoodWe (#462)
+def _interpret_goodwe(extra: dict[str, Any], caps: Capabilities, st: dict[str, str | None]) -> Actual:
+    """The eco mode power is a percentage of the inverter's power: turned back into watts."""
+    a = _interpret_generic(extra, caps, st)
+    pct = num(st.get("set_power"))
+    top = max(caps.max_charge_w, caps.max_discharge_w)
+    return a if pct is None or not a.online else _with_set(a, int(round(pct / 100 * top)))
+
+
+def _with_set(a: Actual, w: int) -> Actual:
+    from dataclasses import replace
+
+    return replace(a, set_power_w=w)
+
+
+def _plan_goodwe(extra: dict[str, Any], caps: Capabilities, d: Desired) -> list[Command]:
+    """GoodWe's eco charge / eco discharge modes: the power as a percentage of the inverter's, the SOC to stop at. Hold is
+    eco discharge at 0 %."""
+    top = max(caps.max_charge_w, caps.max_discharge_w) or 1
+    w = 0 if d.mode is Mode.HOLD else d.power_w
+    if w is not None and d.mode in (Mode.CHARGE, Mode.DISCHARGE):
+        w = int(max(0, min(w, caps.max_charge_w if d.mode is Mode.CHARGE else caps.max_discharge_w)))
+    pct = None if w is None else max(0, min(100, int(round(w / top * 100))))
+    ent, mm = extra["entities"], extra["mode_map"]
+    out: list[Command] = []
+    if d.mode is Mode.CHARGE and d.target_soc is not None:
+        out += _number(ent, "target_soc", d.target_soc)
+    if pct is not None and d.mode is not Mode.AUTO:
+        out += _number(ent, "set_power", pct)
+    return out + _select(ent, "mode", mm[d.mode.value])
+
+
+_IMPL = {"generic": (_interpret_generic, _plan_generic), "anker_solix": (_interpret_generic, _plan_anker_solix),
+         "goodwe": (_interpret_goodwe, _plan_goodwe)}
 
 
 def interpret(extra: dict[str, Any], caps: Capabilities, states: dict[str, str | None]) -> Actual:

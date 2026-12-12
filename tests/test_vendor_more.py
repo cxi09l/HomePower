@@ -1,0 +1,343 @@
+"""HomeWizard Plug-In Battery (#451), Hoymiles over MQTT (#457), Tesla Powerwall through Tesla Fleet entities (#452), and the
+entity strategies for the Anker Solix integration (#450) and GoodWe (#462)."""
+import asyncio
+import json
+import time
+from types import SimpleNamespace as NS
+
+import pytest
+
+from core import strategies
+from core.models import Capabilities, Desired, DeviceConfig, Mode
+from hp.drivers import hoymiles as hoy
+from hp.drivers.homewizard_battery import HomeWizardBatteryDriver
+from hp.drivers.hoymiles import HoymilesDriver, HoymilesError
+from hp.drivers.powerwall import PowerwallDriver, PowerwallError
+
+from test_vendor_http import FakeServer, Resp
+
+ALL = frozenset(Mode)
+
+
+def run(c):
+    return asyncio.run(c)
+
+
+def cfg(driver, conn=None, modes=ALL, extra=None, max_c=2000, max_d=2000, min_soc=10):
+    return DeviceConfig("b", "Battery", driver, Capabilities(5000, max_c, max_d, min_soc, supported_modes=modes),
+                        extra={"driver": driver, "connection": dict(conn or {}), **(extra or {})})
+
+
+# ---------------------------------------------------------------- HomeWizard
+class FakeHw(FakeServer):
+    def __init__(self):
+        super().__init__()
+        self.pressed = set()
+        self.mode = "zero"
+        self.tokens = {"10.0.0.2": "TOKMETER", "10.0.0.3": "TOKBAT"}
+
+    def request(self, method, url, json=None, headers=None, ssl=None, timeout=None, params=None):
+        host = url.split("//", 1)[1].split("/", 1)[0]
+        path = "/" + url.split("//", 1)[1].split("/", 1)[1]
+        self.asked.append((method, host, path, json, headers))
+        if path in self.fail:
+            return self.fail[path]
+        if path == "/api/user":
+            return Resp(200, {"token": self.tokens[host]}) if host in self.pressed else Resp(403, {"error": "user:creation-not-enabled"})
+        if headers.get("Authorization") != f"Bearer {self.tokens[host]}":
+            return Resp(401, {"error": "user:unauthorized"})
+        if path == "/api/batteries" and host == "10.0.0.2":
+            if method == "PUT":
+                self.mode = json["mode"]
+            return Resp(200, {"mode": self.mode, "power_w": -300, "target_power_w": -300, "max_consumption_w": 800,
+                              "max_production_w": 800, "battery_count": 2})
+        if path == "/api/measurement" and host == "10.0.0.3":
+            return Resp(200, {"state_of_charge_pct": 73, "power_w": -150, "cycles": 12, "energy_import_kwh": 50.5,
+                              "energy_export_kwh": 40.25})
+        return Resp(404, None)
+
+
+def test_homewizard_battery_pairs_reads_and_steers():
+    hw, kept = FakeHw(), {}
+    d = HomeWizardBatteryDriver(cfg("homewizard_battery", {"host": "10.0.0.2", "battery_host": "10.0.0.3"},
+                                    frozenset({Mode.AUTO, Mode.CHARGE, Mode.HOLD})), hw, kept.get, kept.__setitem__)
+    with pytest.raises(Exception, match="press the button on the P1 meter"):
+        run(d.probe())
+    hw.pressed.add("10.0.0.2")
+    a = run(d.read())
+    assert not a.online and "battery" in d.last_error
+    hw.pressed.add("10.0.0.3")
+    a = run(d.read())
+    assert kept == {"10.0.0.2": "TOKMETER", "10.0.0.3": "TOKBAT"}
+    assert a.online and a.soc == 73 and a.power_w == -300 and a.mode is Mode.AUTO and a.own_kwh == (50.5, 40.25)
+    run(d.apply(Desired(Mode.CHARGE)))
+    assert hw.mode == "to_full" and run(d.read()).mode is Mode.CHARGE
+    run(d.apply(Desired(Mode.HOLD)))
+    assert hw.mode == "standby"
+    with pytest.raises(ValueError):
+        run(d.apply(Desired(Mode.DISCHARGE, 100)))
+    p = run(d.probe())
+    assert p["capacity_wh"] == 5400 and p["max_charge_w"] == 800 and p["soc"] == 73
+    run(d.close())
+    hw.tokens["10.0.0.2"] = "NEW"                    # the meter forgot HomePower's token: asked for again from the kept ones
+    assert not run(d.read()).online and d._meter is None and kept["10.0.0.2"] == ""     # (#483: the refused token forgotten)
+    hw.fail["/api/batteries"] = Resp(200, {"nothing": 1})
+    kept["10.0.0.2"] = "NEW"
+    assert not run(d.read()).online and "no Plug-In Batteries" in d.last_error
+
+
+def test_homewizard_battery_without_a_battery_address_or_counters():
+    hw = FakeHw()
+    hw.fail["/api/batteries"] = Resp(200, {"mode": "odd", "power_w": None, "battery_count": None, "max_consumption_w": 0})
+    d = HomeWizardBatteryDriver(cfg("homewizard_battery", {"host": "10.0.0.2"}), hw, lambda h: hw.tokens[h])
+    a = run(d.read())
+    assert a.online and a.soc is None and a.mode is None and a.own_kwh is None
+    p = run(d.probe())
+    assert p["capacity_wh"] == 2700 and p["max_charge_w"] is None
+    d2 = HomeWizardBatteryDriver(cfg("homewizard_battery", {"host": "10.0.0.2", "battery_host": "10.0.0.3"}), hw,
+                                 lambda h: hw.tokens[h])
+    hw.fail["/api/measurement"] = Resp(200, [])
+    assert run(d2.read()).soc is None
+    d3 = HomeWizardBatteryDriver(cfg("homewizard_battery", {"host": "10.0.0.2"}), hw)       # no token store at all
+    hw.pressed.add("10.0.0.2")
+    assert run(d3.read()).online
+
+
+def test_homewizard_refused_token_pairs_again():
+    """#483: a token the device refused is not used again: the next connection after the button press pairs anew."""
+    hw = FakeHw()
+    kept = {"10.0.0.2": "STALE", "10.0.0.3": "TOKBAT"}
+    store = {}
+
+    def keep(host, token):
+        store[host] = token                               # (what the manager is told; it keeps the old value here)
+    d = HomeWizardBatteryDriver(cfg("homewizard_battery", {"host": "10.0.0.2", "battery_host": "10.0.0.3"}), hw, kept.get, keep)
+    with pytest.raises(Exception, match="pair it again"):
+        run(d.probe())
+    assert store == {"10.0.0.2": ""}                      # only the meter's refused token forgotten
+    with pytest.raises(Exception, match="press the button on the P1 meter"):
+        run(d.probe())                                    # the kept STALE copy is not tried again
+    hw.pressed.add("10.0.0.2")
+    assert run(d.read()).online and store["10.0.0.2"] == "TOKMETER"
+    d2 = HomeWizardBatteryDriver(cfg("homewizard_battery", {"host": "10.0.0.2"}), hw, {"10.0.0.2": "STALE"}.get)
+    assert not run(d2.read()).online                      # (no token store to tell)
+    hw.fail["/api/batteries"] = Resp(500, None)
+    with pytest.raises(Exception):
+        run(d.probe())                                    # any other failure: nothing forgotten
+    assert store["10.0.0.2"] == "TOKMETER"
+
+
+# ---------------------------------------------------------------- Hoymiles
+class FakeMqtt:
+    def __init__(self):
+        self.subs, self.published, self.fail = {}, [], False
+
+    async def async_subscribe(self, hass, topic, cb, qos=0):
+        if self.fail:
+            raise RuntimeError("MQTT is not set up")
+        self.subs[topic] = cb
+
+        def unsub():
+            if topic == "boom":
+                raise RuntimeError
+            self.subs.pop(topic, None)
+        return unsub
+
+    async def async_publish(self, hass, topic, payload, qos=0, retain=False):
+        self.published.append((topic, payload))
+
+    def send(self, obj, payload):
+        self.subs[f"homeassistant/sensor/hm1/{obj}/state"](NS(payload=payload))
+
+
+def hoymiles(mqtt):
+    return HoymilesDriver(cfg("hoymiles", {"device_id": "hm1"}), object(), mqtt)
+
+
+def test_hoymiles(monkeypatch):
+    m = FakeMqtt()
+    d = hoymiles(m)
+    a = run(d.read())
+    assert not a.online and "S-Miles" in d.last_error and len(m.subs) == 3
+    m.send("quick", json.dumps({"soc": 64, "bat_p": -400, "grid_on_p": 380, "pv_p": 0, "flag": True}))
+    m.send("device", json.dumps({"bat_temp": 21.5}))
+    m.send("system", "not json")
+    m.send("system", json.dumps(["x"]))
+    a = run(d.read())
+    assert a.online and a.soc == 64 and a.power_w == 400 and a.ac_w == 380 and a.temp_c == 21.5 and a.mode is None
+    m.send("system", json.dumps({"ems_mode": "general"}))
+    assert run(d.read()).mode is Mode.AUTO
+    run(d.apply(Desired(Mode.CHARGE, 5000)))
+    assert m.published[-2:] == [("homeassistant/select/hm1/ems_mode/command", "mqtt_ctrl"),
+                                ("homeassistant/number/hm1/power_ctrl/set", "-2000")]
+    m.send("system", json.dumps({"ems_mode": "mqtt_ctrl"}))
+    a = run(d.read())
+    assert a.mode is Mode.CHARGE and a.set_power_w == 2000
+    n = len(m.published)
+    d._sent_at -= 31
+    run(d.read())
+    assert len(m.published) == n + 2                         # the set point again, as the battery wants
+    run(d.apply(Desired(Mode.DISCHARGE, 600)))
+    assert m.published[-1][1] == "600"
+    run(d.apply(Desired(Mode.HOLD)))
+    assert m.published[-1][1] == "0" and run(d.read()).set_power_w == 0
+    run(d.apply(Desired(Mode.AUTO)))
+    assert m.published[-1] == ("homeassistant/select/hm1/ems_mode/command", "general")
+    assert run(d.read()).mode is Mode.HOLD                   # mqtt_ctrl still reported, nothing held: 0 W
+    d._heard = time.monotonic() - 999
+    assert not run(d.read()).online
+    with pytest.raises(ValueError):
+        run(HoymilesDriver(cfg("hoymiles", {"device_id": "x"}, frozenset({Mode.AUTO})), None, m).apply(Desired(Mode.CHARGE)))
+
+
+def test_hoymiles_probe_and_failures(monkeypatch):
+    monkeypatch.setattr(hoy, "PROBE_WAIT_S", 0.3)
+    m = FakeMqtt()
+    d = hoymiles(m)
+    with pytest.raises(HoymilesError, match="device id"):
+        run(d.probe())
+    m.send("quick", json.dumps({"sys_soc": 50, "sys_bat_p": 100, "sys_plug_p": -100, "sys_pv_p": 300}))
+    p = run(d.probe())
+    assert p["soc"] == 50 and p["serial"] == "hm1"
+    run(d.close())
+    assert m.subs == {}
+    m.fail = True
+    d2 = hoymiles(m)
+    assert not run(d2.read()).online and "MQTT" in d2.last_error
+    d2._unsub = [lambda: (_ for _ in ()).throw(RuntimeError())]
+    run(d2.close())                                          # a failing unsubscribe is only logged
+    assert d2._unsub == []
+    assert hoy._loop_callback(lambda: None)._hass_callback is True
+
+
+def test_hoymiles_uses_home_assistants_mqtt(monkeypatch):
+    import sys
+    import types
+    comp = types.ModuleType("homeassistant.components")
+    fake = types.ModuleType("homeassistant.components.mqtt")
+    comp.mqtt = fake
+    monkeypatch.setitem(sys.modules, "homeassistant.components", comp)
+    monkeypatch.setitem(sys.modules, "homeassistant.components.mqtt", fake)
+    assert HoymilesDriver(cfg("hoymiles", {"device_id": "x"}), None)._api() is fake
+
+
+# ---------------------------------------------------------------- Powerwall
+class FakeHass:
+    def __init__(self, states):
+        self.st = states
+        self.calls = []
+        self.states = NS(get=lambda e: self.st.get(e))
+        self.services = NS(async_call=self._call)
+
+    async def _call(self, domain, service, data, blocking=False):
+        self.calls.append((domain, service, data))
+        eid = data["entity_id"]
+        if service == "set_value":
+            self.st[eid] = NS(state=str(data["value"]), attributes={})
+        elif service == "select_option":
+            self.st[eid] = NS(state=data["option"], attributes={})
+        else:
+            self.st[eid] = NS(state="on" if service == "turn_on" else "off", attributes={})
+
+
+PW_ENT = {"soc": "sensor.pw_charge", "power": "sensor.pw_power", "reserve": "number.pw_reserve", "mode": "select.pw_mode",
+          "grid_charge": "switch.pw_grid", "grid": "sensor.pw_grid", "solar": "sensor.pw_solar"}
+
+
+def pw_states():
+    return {"sensor.pw_charge": NS(state="61.4", attributes={}), "sensor.pw_power": NS(state="1.5", attributes={"unit_of_measurement": "kW"}),
+            "number.pw_reserve": NS(state="20", attributes={}), "select.pw_mode": NS(state="autonomous", attributes={}),
+            "switch.pw_grid": NS(state="off", attributes={}), "sensor.pw_grid": NS(state="300", attributes={}),
+            "sensor.pw_solar": NS(state="unavailable", attributes={})}
+
+
+def test_powerwall():
+    hass, saved = FakeHass(pw_states()), []
+    d = PowerwallDriver(cfg("tesla_powerwall", modes=frozenset({Mode.AUTO, Mode.CHARGE, Mode.HOLD}), extra={"entities": PW_ENT}),
+                        hass, on_orig=saved.append)
+    a = run(d.read())
+    assert a.soc == 61.4 and a.power_w == -1500 and a.grid_w == 300 and a.pv_w is None and a.reserve_soc == 20 and a.mode is Mode.AUTO
+    run(d.apply(Desired(Mode.HOLD)))
+    assert saved[-1] == {"reserve": 20, "mode": "autonomous", "grid_charge": "off", "held": "hold"}
+    assert hass.calls[-2:] == [("select", "select_option", {"entity_id": "select.pw_mode", "option": "self_consumption"}),
+                               ("number", "set_value", {"entity_id": "number.pw_reserve", "value": 62})]
+    assert run(d.read()).mode is Mode.HOLD
+    run(d.apply(Desired(Mode.CHARGE, target_soc=90)))
+    assert ("switch", "turn_on", {"entity_id": "switch.pw_grid"}) in hass.calls and hass.st["number.pw_reserve"].state == "90"
+    assert saved[-1]["reserve"] == 20                     # the user's own, not HomePower's
+    run(d.apply(Desired(Mode.AUTO)))
+    assert float(hass.st["number.pw_reserve"].state) == 20 and hass.st["select.pw_mode"].state == "autonomous"
+    assert hass.st["switch.pw_grid"].state == "off" and saved[-1] is None
+    run(d.apply(Desired(Mode.AUTO)))                      # nothing kept: nothing sent
+    with pytest.raises(ValueError):
+        run(d.apply(Desired(Mode.DISCHARGE, 100)))
+    p = run(d.probe())
+    assert p["model"] == "Tesla Powerwall" and p["soc"] == 61.4
+    run(d.close())
+    hass.st["sensor.pw_charge"] = NS(state="unknown", attributes={})
+    assert not run(d.read()).online
+    with pytest.raises(PowerwallError):
+        run(d.probe())
+    hass.st["sensor.pw_charge"] = NS(state="140", attributes={})
+    hass.st["sensor.pw_power"] = NS(state="nan", attributes={})
+    a = run(d.read())
+    assert a.soc is None and a.power_w is None
+    run(d.apply(Desired(Mode.HOLD)))                      # no charge level: the reserve stays as it was
+    assert float(hass.st["number.pw_reserve"].state) == 20
+
+
+def test_powerwall_with_only_the_required_entities():
+    hass = FakeHass(pw_states())
+    ent = {k: PW_ENT[k] for k in ("soc", "power", "reserve")}
+    d = PowerwallDriver(cfg("tesla_powerwall", modes=frozenset({Mode.AUTO, Mode.CHARGE, Mode.HOLD}), extra={"entities": ent}), hass)
+
+    def boom(v):
+        raise RuntimeError("disk")
+    d._on_orig = boom
+    run(d.apply(Desired(Mode.CHARGE)))
+    assert hass.calls == [("number", "set_value", {"entity_id": "number.pw_reserve", "value": 100})]
+    run(d.apply(Desired(Mode.AUTO)))
+    assert hass.calls[-1] == ("number", "set_value", {"entity_id": "number.pw_reserve", "value": 20})
+
+
+# ---------------------------------------------------------------- entity strategies
+CAPS = Capabilities(5000, 2000, 4000, 10, supported_modes=ALL)
+
+
+def test_anker_solix_strategy():
+    extra = {"strategy": "anker_solix", "entities": {"soc": "sensor.s", "power": "sensor.p", "mode": "select.m", "set_power": "number.o"},
+             "mode_map": {"auto": "smartmeter", "discharge": "manual", "hold": "manual"}}
+    caps = Capabilities(5000, 0, 800, 10, supported_modes=frozenset({Mode.AUTO, Mode.DISCHARGE, Mode.HOLD}))
+    assert strategies.plan(extra, caps, Desired(Mode.HOLD)) == [
+        ("number", "set_value", {"entity_id": "number.o", "value": 0}), ("select", "select_option", {"entity_id": "select.m", "option": "manual"})]
+    assert strategies.plan(extra, caps, Desired(Mode.DISCHARGE, 1200))[0][2]["value"] == 800
+    a = strategies.interpret(extra, caps, {"soc": "50", "power": "-100", "mode": "manual", "set_power": "300"})
+    assert a.mode is None and a.set_power_w == 300
+
+
+def test_goodwe_strategy():
+    extra = {"strategy": "goodwe", "entities": {"soc": "sensor.s", "power": "sensor.p", "mode": "select.m", "set_power": "number.e",
+                                                "target_soc": "number.t"},
+             "mode_map": {"auto": "general", "charge": "eco_charge", "discharge": "eco_discharge", "hold": "eco_discharge"}}
+    assert strategies.plan(extra, CAPS, Desired(Mode.CHARGE, 3000, target_soc=90)) == [
+        ("number", "set_value", {"entity_id": "number.t", "value": 90}), ("number", "set_value", {"entity_id": "number.e", "value": 50}),
+        ("select", "select_option", {"entity_id": "select.m", "option": "eco_charge"})]
+    assert strategies.plan(extra, CAPS, Desired(Mode.HOLD))[0][2]["value"] == 0
+    assert strategies.plan(extra, CAPS, Desired(Mode.AUTO)) == [("select", "select_option", {"entity_id": "select.m", "option": "general"})]
+    assert strategies.plan(extra, CAPS, Desired(Mode.DISCHARGE)) == [("select", "select_option", {"entity_id": "select.m", "option": "eco_discharge"})]
+    a = strategies.interpret(extra, CAPS, {"soc": "50", "power": "100", "mode": "general", "set_power": "25"})
+    assert a.mode is Mode.AUTO and a.set_power_w == 1000
+    assert strategies.interpret(extra, CAPS, {"mode": "general", "set_power": None}).set_power_w is None
+    assert not strategies.interpret(extra, CAPS, {"mode": "unavailable", "set_power": "20"}).online
+
+
+def test_powerwall_hold_never_charges_from_the_grid():
+    """#473: Hold switches grid charging off; Auto puts the user's own setting back."""
+    st = pw_states()
+    st["switch.pw_grid"] = NS(state="on", attributes={})
+    hass = FakeHass(st)
+    d = PowerwallDriver(cfg("tesla_powerwall", modes=frozenset({Mode.AUTO, Mode.CHARGE, Mode.HOLD}), extra={"entities": PW_ENT}), hass)
+    run(d.apply(Desired(Mode.HOLD)))
+    assert hass.st["switch.pw_grid"].state == "off"
+    run(d.apply(Desired(Mode.AUTO)))
+    assert hass.st["switch.pw_grid"].state == "on"

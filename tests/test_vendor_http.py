@@ -1,0 +1,368 @@
+"""The vendor drivers on a battery's own local HTTP API (#453 Indevolt, #454 Zendure, #456 Sessy) and the shared base, against
+fake web servers that answer as the vendors' documents describe."""
+import asyncio
+import json
+from urllib.parse import parse_qs, unquote, urlsplit
+
+import aiohttp
+import pytest
+
+from core.models import Capabilities, Desired, DeviceConfig, Mode
+from hp.drivers.local_http import LocalApiError, LocalHttpDriver, num, pct
+from hp.drivers.indevolt import IndevoltDriver
+from hp.drivers.sessy import SessyDriver
+from hp.drivers.zendure import ZendureDriver
+
+ALL = frozenset(Mode)
+
+
+def run(c):
+    return asyncio.run(c)
+
+
+class Resp:
+    def __init__(self, status, body):
+        self.status, self.body = status, body
+
+    async def json(self, content_type=None):
+        if isinstance(self.body, Exception):
+            raise self.body
+        return self.body
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+
+class FakeServer:
+    """An aiohttp session: request(method, url, ...) routed to handle(method, path, query, body)."""
+
+    def __init__(self):
+        self.asked, self.fail = [], {}
+
+    def request(self, method, url, headers=None, timeout=None, json=None, params=None, ssl=None):
+        parts = urlsplit(url)
+        self.asked.append((method, parts.path, parts.query, json, headers))
+        f = self.fail.get(parts.path)
+        if isinstance(f, BaseException):
+            raise f
+        if f is not None:
+            return f
+        status, body = self.handle(method, parts.path, parts.query, json)
+        return Resp(status, body)
+
+    def handle(self, method, path, query, body):
+        return 404, None
+
+
+def cfg(driver, conn=None, modes=ALL, max_c=2400, max_d=2400, min_soc=10):
+    return DeviceConfig("b", "Battery", driver, Capabilities(5000, max_c, max_d, min_soc, supported_modes=modes),
+                        extra={"driver": driver, "connection": {"host": "10.0.0.9", **(conn or {})}})
+
+
+# ---------------------------------------------------------------- the base
+def test_base(monkeypatch):
+    assert num(True) is None and num("x") is None and num("nan") is None and num("2.5") == 2.5 and pct(150) is None
+    s = FakeServer()
+    d = LocalHttpDriver(cfg("x", {"host": "fe80::1", "port": 81}), s)
+    assert d.base == "http://[fe80::1]:81"
+    for name in ("_read", "_probe"):
+        with pytest.raises(NotImplementedError):
+            run(getattr(d, name)())
+    with pytest.raises(NotImplementedError):
+        run(d._command(Desired(Mode.AUTO)))
+    run(d.close())
+    saved = []
+    d._on_orig = saved.append
+    d.remember({"a": 1})
+
+    def boom(v):
+        raise RuntimeError
+    d._on_orig = boom
+    d.remember(None)
+    assert saved == [{"a": 1}] and d.orig is None
+    assert d.watts(Desired(Mode.HOLD)) == 0 and d.watts(Desired(Mode.CHARGE)) == 2400
+    s.fail["/a"] = Resp(401, {})
+    with pytest.raises(LocalApiError, match="login"):
+        run(d.request("GET", "/a"))
+    s.fail["/a"] = Resp(500, {})
+    with pytest.raises(LocalApiError, match="HTTP 500"):
+        run(d.request("GET", "/a"))
+    s.fail["/a"] = Resp(200, ValueError("not json"))
+    assert run(d.request("GET", "/a", params={"x": 1})) is None
+    with pytest.raises(LocalApiError, match="not the battery's API"):
+        run(d.get_json("/a"))
+    s.fail["/a"] = aiohttp.ClientError("down")
+    with pytest.raises(LocalApiError, match="down"):
+        run(d.request("GET", "/a"))
+    s.fail["/a"] = asyncio.TimeoutError()
+    with pytest.raises(LocalApiError, match="TimeoutError"):
+        run(d.request("GET", "/a"))
+    d.ssl = lambda: "ctx"
+    s.fail["/a"] = Resp(200, {"ok": 1})
+    assert run(d.get_json("/a")) == {"ok": 1}
+    with pytest.raises(ValueError):
+        run(LocalHttpDriver(cfg("x", modes=frozenset({Mode.AUTO})), s).apply(Desired(Mode.CHARGE)))
+
+
+def test_spacing_between_requests(monkeypatch):
+    slept = []
+
+    async def fake_sleep(t):
+        slept.append(t)
+    import hp.drivers.local_http as lh
+    monkeypatch.setattr(lh.asyncio, "sleep", fake_sleep)
+    s = FakeServer()
+    s.fail["/x"] = Resp(200, {})
+    d = IndevoltDriver(cfg("indevolt"), s)
+    run(d.request("GET", "/x"))
+    run(d.request("GET", "/x"))
+    assert slept and 0 < slept[0] <= 1.0
+
+
+# ---------------------------------------------------------------- Zendure
+class FakeZendure(FakeServer):
+    def __init__(self):
+        super().__init__()
+        self.props = {"electricLevel": 64, "solarInputPower": 300, "outputPackPower": 250, "packInputPower": 0,
+                      "gridInputPower": 0, "outputHomePower": 50, "acMode": 2, "inputLimit": 0, "outputLimit": 100,
+                      "hyperTmp": 2981, "chargeMaxLimit": 2400, "inverseMaxPower": 2400, "minSoc": 100, "flag": True}
+        self.hems = False
+
+    def handle(self, method, path, query, body):
+        if path == "/properties/report":
+            if self.hems:
+                self.props.update(acMode=2, outputLimit=0)        # its own loop changed it back
+            return 200, {"sn": "ZEN123", "product": "SolarFlow 2400 AC", "properties": dict(self.props), "packData": []}
+        if path == "/properties/write" and method == "POST":
+            assert body["sn"] == "ZEN123"
+            self.props.update(body["properties"])
+            return 200, {}
+        return 404, None
+
+
+def test_zendure():
+    z, saved = FakeZendure(), []
+    d = ZendureDriver(cfg("zendure"), z, on_orig=saved.append)
+    a = run(d.read())
+    assert a.soc == 64 and a.power_w == 250 and a.ac_w == 50 and a.pv_w == 300 and abs(a.temp_c - 24.95) < 0.06 and a.mode is Mode.AUTO
+    assert a.set_power_w is None
+    assert "flag" not in d.last_quota
+    run(d.apply(Desired(Mode.CHARGE, 1200)))
+    assert saved[-1] == {"acMode": 2, "inputLimit": 0, "outputLimit": 100}
+    assert z.asked[-1][3] == {"sn": "ZEN123", "properties": {"acMode": 1, "inputLimit": 1200, "smartMode": 1}}
+    a = run(d.read())
+    assert a.mode is Mode.CHARGE and a.set_power_w == 1200
+    run(d.apply(Desired(Mode.DISCHARGE, 800)))
+    assert run(d.read()).mode is Mode.DISCHARGE
+    run(d.apply(Desired(Mode.HOLD)))
+    a = run(d.read())
+    assert a.mode is Mode.HOLD and a.set_power_w == 0
+    run(d.apply(Desired(Mode.DISCHARGE, 800)))
+    z.hems = True
+    run(d.read())
+    with pytest.raises(LocalApiError, match="HEMS"):
+        run(d.apply(Desired(Mode.DISCHARGE, 800)))
+    z.hems = False
+    run(d.apply(Desired(Mode.AUTO)))
+    assert z.asked[-1][3]["properties"] == {"acMode": 2, "inputLimit": 0, "outputLimit": 100, "smartMode": 0} and saved[-1] is None
+    run(d.apply(Desired(Mode.AUTO)))                    # nothing remembered: nothing sent
+    z.props.update(acMode=9, packInputPower=None, hyperTmp=None)
+    a = run(d.read())
+    assert a.mode is None and a.power_w is None and a.temp_c is None
+    p = run(ZendureDriver(cfg("zendure"), z).probe())
+    assert p["model"] == "Zendure SolarFlow 2400 AC" and p["serial"] == "ZEN123" and p["min_soc"] == 10 and p["power_w"] is None
+    z.props.update(chargeMaxLimit=0, inverseMaxPower=None, minSoc=None, packInputPower=10)
+    p = run(ZendureDriver(cfg("zendure"), z).probe())
+    assert p["max_charge_w"] is None and p["min_soc"] is None and p["power_w"] == 240
+    z.fail["/properties/report"] = Resp(200, {"sn": "x"})
+    assert not run(d.read()).online
+    with pytest.raises(LocalApiError, match="port 80"):
+        run(d.probe())
+
+
+def test_zendure_writes_its_serial_first():
+    z = FakeZendure()
+    d = ZendureDriver(cfg("zendure"), z)
+    run(d.apply(Desired(Mode.CHARGE, 500)))
+    assert [p for _, p, *_ in z.asked] == ["/properties/report", "/properties/write"]
+
+
+# ---------------------------------------------------------------- Sessy
+class FakeSessy(FakeServer):
+    def __init__(self):
+        super().__init__()
+        self.strategy, self.setpoint = "POWER_STRATEGY_NOM", 0
+        self.energy_ok = True
+
+    def handle(self, method, path, query, body):
+        if path == "/api/v1/power/status":
+            return 200, {"status": "ok", "sessy": {"state_of_charge": 0.42, "power": -500, "power_setpoint": self.setpoint,
+                                                   "pack_voltage": 51000},
+                         "renewable_energy_phase1": {"power": 100}, "renewable_energy_phase2": {"power": 50}, "renewable_energy_phase3": None}
+        if path == "/api/v1/power/active_strategy":
+            if method == "POST":
+                self.strategy = body["strategy"]
+            return 200, {"strategy": self.strategy, "status": "ok"}
+        if path == "/api/v1/power/setpoint":
+            self.setpoint = body["setpoint"]
+            return 200, {"status": "ok"}
+        if path == "/api/v1/energy/status":
+            return (200, {"sessy_energy": {"import_wh": 12000, "export_wh": 10000}}) if self.energy_ok else (500, None)
+        if path == "/api/v1/ota/status":
+            return 200, {"self": {"installed_firmware": {"version": "1.6.0"}}}
+        return 404, None
+
+
+def test_sessy():
+    s, saved = FakeSessy(), []
+    d = SessyDriver(cfg("sessy", {"username": "abc", "password": "pw"}), s, on_orig=saved.append)
+    a = run(d.read())
+    assert a.soc == 42 and a.power_w == 500 and a.pv_w == 150 and a.firmware == "1.6.0" and a.own_kwh == (12, 10)
+    assert a.mode is Mode.AUTO and s.asked[0][4]["Authorization"] == "Basic YWJjOnB3"
+    run(d.apply(Desired(Mode.CHARGE, 3000)))
+    assert saved[-1] == {"strategy": "POWER_STRATEGY_NOM"} and s.strategy == "POWER_STRATEGY_API" and s.setpoint == -2200
+    a = run(d.read())
+    assert a.mode is Mode.CHARGE and a.set_power_w == 2200
+    run(d.apply(Desired(Mode.DISCHARGE, 3000)))
+    assert s.setpoint == 1700 and run(d.read()).mode is Mode.DISCHARGE
+    run(d.apply(Desired(Mode.HOLD)))
+    assert run(d.read()).mode is Mode.HOLD
+    run(d.apply(Desired(Mode.AUTO)))
+    assert s.strategy == "POWER_STRATEGY_NOM" and saved[-1] is None
+    run(d.apply(Desired(Mode.AUTO)))                         # not on the API strategy: nothing sent
+    s.strategy = "POWER_STRATEGY_API"
+    d2 = SessyDriver(cfg("sessy"), s, orig={"strategy": "POWER_STRATEGY_API"})
+    run(d2.apply(Desired(Mode.AUTO)))
+    assert s.strategy == "POWER_STRATEGY_NOM"
+    s.energy_ok = False
+    s.strategy = "POWER_STRATEGY_API"
+    s.setpoint = None
+    a = run(SessyDriver(cfg("sessy"), s).read())
+    assert a.own_kwh is None and a.mode is None and a.firmware is None
+    p = run(d.probe())
+    assert p["soc"] == 42 and p["max_discharge_w"] == 1700
+    s.fail["/api/v1/power/status"] = Resp(200, {"sessy": None})
+    with pytest.raises(LocalApiError, match="dongle"):
+        run(d.probe())
+    s.fail["/api/v1/power/status"] = Resp(200, {"sessy": {"state_of_charge": 2, "power": None}})
+    a = run(d.read())
+    assert a.soc is None and a.power_w is None and a.pv_w is None
+    p = run(d.probe())
+    assert p["power_w"] is None
+
+
+# ---------------------------------------------------------------- Indevolt
+class FakeIndevolt(FakeServer):
+    def __init__(self):
+        super().__init__()
+        self.mode = 4
+        self.cmd = [0, 0, 0]
+        self.accept = True
+
+    def handle(self, method, path, query, body):
+        q = json.loads(unquote(parse_qs(query, keep_blank_values=True).get("config", ["{}"])[0])) if query else {}
+        if path == "/rpc/Indevolt.GetData":
+            vals = {6000: -800, 6002: 57, 7101: self.mode, 2278: 900, 667: 100, 1501: 400, 9012: 22, 6006: 10, 6007: 8,
+                    114: 2400, 115: 2400, 1: "YZ-E2000G2"}
+            return 200, {str(t): vals.get(t) for t in q["t"]}
+        if path == "/rpc/Indevolt.SetData":
+            assert q["f"] == 16 and q["t"] == 47015
+            self.cmd = q["v"]
+            return 200, {"result": self.accept}
+        if path == "/rpc/Sys.GetConfig":
+            return 200, {"device": {"type": "x", "sn": "IND1", "fw": "1.0", "f_ver": "2.0"}}
+        return 404, None
+
+
+def test_indevolt(monkeypatch):
+    async def no_sleep(t):
+        return None
+    import hp.drivers.local_http as lh
+    monkeypatch.setattr(lh.asyncio, "sleep", no_sleep)
+    f = FakeIndevolt()
+    d = IndevoltDriver(cfg("indevolt", {"port": 8080}), f)
+    a = run(d.read())
+    assert a.soc == 57 and a.power_w == 800 and a.ac_w == -800 and a.pv_w == 400 and a.temp_c == 22 and a.mode is Mode.AUTO
+    assert all(m == "POST" for m, *_ in f.asked)
+    run(d.apply(Desired(Mode.CHARGE, 3000, target_soc=90)))
+    assert f.cmd == [1, 2400, 90]
+    a = run(d.read())
+    assert a.mode is Mode.CHARGE and a.set_power_w == 2400
+    run(d.apply(Desired(Mode.DISCHARGE, 1000)))
+    assert f.cmd == [2, 1000, 10]
+    run(d.apply(Desired(Mode.DISCHARGE, 1000, reserve_soc=2)))
+    assert f.cmd == [2, 1000, 5]
+    run(d.apply(Desired(Mode.HOLD)))
+    a = run(d.read())
+    assert f.cmd == [0, 0, 0] and a.mode is Mode.HOLD and a.set_power_w == 0
+    run(d.apply(Desired(Mode.AUTO)))
+    assert run(d.read()).mode is Mode.AUTO
+    f.mode = 1
+    with pytest.raises(LocalApiError, match="Realtime"):
+        run(d.apply(Desired(Mode.CHARGE, 500)))
+    f.accept = False
+    with pytest.raises(LocalApiError, match="did not accept"):
+        run(d.apply(Desired(Mode.HOLD)))
+    p = run(d.probe())
+    assert p["model"] == "Indevolt SolidFlex/PowerFlex 2000" and p["serial"] == "IND1" and p["firmware"] == "2.0" and p["max_charge_w"] == 2400
+    f.fail["/rpc/Sys.GetConfig"] = Resp(200, {"device": "junk"})
+    f.fail["/rpc/Indevolt.GetData"] = Resp(200, {"6000": None, "6002": 50, "1": ""})
+    p = run(d.probe())
+    assert p["serial"] is None and p["model"] == "Indevolt SolidFlex / PowerFlex" and p["power_w"] is None and p["max_charge_w"] is None
+    a = run(d.read())
+    assert a.power_w is None and a.ac_w is None
+    f.fail["/rpc/Indevolt.GetData"] = Resp(200, [1])
+    assert not run(d.read()).online
+
+
+def test_zendure_trimmed_limit_is_not_hems():
+    """#471: the SolarFlow trims a limit to its own maximum; only a changed AC mode or a limit put to 0 is HEMS."""
+    z = FakeZendure()
+    d = ZendureDriver(cfg("zendure"), z)
+    run(d.apply(Desired(Mode.DISCHARGE, 1200)))
+    z.props["outputLimit"] = 800
+    run(d.read())
+    run(d.apply(Desired(Mode.DISCHARGE, 1200)))               # no warning
+    z.props["acMode"] = 1
+    run(d.read())
+    with pytest.raises(LocalApiError, match="HEMS"):
+        run(d.apply(Desired(Mode.DISCHARGE, 1200)))
+
+
+def test_left_over_from_before_a_restart_is_handed_back(monkeypatch):
+    """#479: a Zendure or Indevolt still following HomePower's last command after a restart reads as such, not as Auto."""
+    async def no_sleep(t):
+        return None
+    import hp.drivers.local_http as lh
+    monkeypatch.setattr(lh.asyncio, "sleep", no_sleep)
+    z = FakeZendure()
+    z.props.update(acMode=1, inputLimit=900)
+    assert run(ZendureDriver(cfg("zendure"), z, orig={"acMode": 2, "inputLimit": 0, "outputLimit": 0}).read()).mode is Mode.CHARGE
+    f, saved = FakeIndevolt(), []
+    d = IndevoltDriver(cfg("indevolt"), f, on_orig=saved.append)
+    run(d.apply(Desired(Mode.CHARGE, 1000)))
+    assert saved[-1] == {"sent": "charge"}
+    again = IndevoltDriver(cfg("indevolt"), f, orig=saved[-1])
+    assert run(again.read()).mode is Mode.HOLD
+    run(again.apply(Desired(Mode.AUTO)))
+    assert f.cmd == [0, 0, 0] and again.orig is None
+
+
+def test_sessy_odd_firmware_answer_is_not_a_failed_reading():
+    """#481: a firmware-status answer of the wrong shape leaves the firmware unknown; the readings still count."""
+    s = FakeSessy()
+    for odd in ({"self": "x"}, {"self": {"installed_firmware": 3}}):
+        s.fail["/api/v1/ota/status"] = Resp(200, odd)
+        d = SessyDriver(cfg("sessy"), s)
+        a = run(d.read())
+        assert a.online and a.firmware is None and a.soc == 42
+
+
+def test_zendure_hands_back_before_its_first_read():
+    """After a restart, Auto may be the first thing sent: its serial is asked for first."""
+    z = FakeZendure()
+    run(ZendureDriver(cfg("zendure"), z, orig={"acMode": 1, "inputLimit": 0, "outputLimit": 800}).apply(Desired(Mode.AUTO)))
+    assert [p for _, p, *_ in z.asked] == ["/properties/report", "/properties/write"]
