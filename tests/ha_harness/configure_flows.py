@@ -167,6 +167,75 @@ async def main():
     del mgr.warnings_for
     print("save warnings:", "shown")
 
+    # ---- a battery described by its connection fields alone (#450-#468): the form is built from the driver's fields
+    asked = []
+
+    async def fields_probe(raw):
+        asked.append(raw)
+        if raw["connection"].get("host") == "10.0.0.66":
+            raise ValidationError("could not read the battery: no reply")
+        return {"soc": 50.0, "power_w": 0, "capacity_wh": 5120, "max_charge_w": 2500, "max_discharge_w": 2500, "min_soc": None,
+                "control": True, "model": "Marstek Venus E v3", "serial": None, "firmware": None, "mode": None}
+    real_probe, mgr.probe = mgr.probe, fields_probe
+    f = mkflow(mgr)
+    r = await f.async_step_add_battery({"name": "Venus", "kind": "marstek_venus"})
+    assert r["step_id"] == "local_host", r
+    keys = [str(k) for k in r["data_schema"].schema]
+    assert keys == ["host", "port", "unit_id", "model"], keys
+    r = await f.async_step_local_host(r["data_schema"]({"host": "10.0.0.66", "model": "e_v3"}))
+    assert r["errors"] == {"base": "cannot_connect"} and "no reply" in r["description_placeholders"]["error"], r
+    r = await f.async_step_local_host(r["data_schema"]({"host": "10.0.0.67", "model": "e_v3"}))
+    assert r["step_id"] == "battery_details", r
+    r = await f.async_step_battery_details(r["data_schema"]({}))
+    sv = mgr.devices["venus"]
+    assert r["type"] == "create_entry" and sv["driver"] == "marstek" and sv["connection"] == {"host": "10.0.0.67", "port": 502, "unit_id": 1, "model": "e_v3"}, sv
+    f = mkflow(mgr)
+    r = await f.async_step_add_battery({"name": "Sessy", "kind": "sessy"})
+    keys = [str(k) for k in r["data_schema"].schema]
+    assert keys == ["host", "port", "username", "password"], keys
+    r = await f.async_step_local_host(r["data_schema"]({"host": "10.0.0.68", "username": "abc", "password": "pw", "port": 80}))
+    assert asked[-1]["connection"]["password"] == "pw" and r["step_id"] == "battery_details", r
+    from custom_components.homepower.core import profiles as _P
+    _P.DRIVERS["sessy"]["connection"].append({"k": "flag", "label": "A flag", "type": "bool", "req": False})
+    try:                                                   # (a yes/no field: no profile of this form has one yet)
+        r = await mkflow(mgr).async_step_add_battery({"name": "Sessy2", "kind": "sessy"})
+        assert r["data_schema"]({"host": "10.0.0.69", "username": "a", "password": "b", "flag": True})["flag"] is True
+    finally:
+        _P.DRIVERS["sessy"]["connection"].pop()
+    f = mkflow(mgr)
+    r = await f.async_step_add_battery({"name": "Fox", "kind": "foxess_h3"})
+    assert r["data_schema"]({"host": "10.0.0.70"})["model"] == "h3"          # the profile's own model is the default
+    f = mkflow(mgr)
+    r = await f.async_step_add_battery({"name": "Victron", "kind": "victron_gx_ess"})
+    assert [str(k) for k in r["data_schema"].schema] == ["host", "port", "unit_id", "vebus_unit", "phases"]
+    f = mkflow(mgr)
+    r = await f.async_step_add_battery({"name": "HW", "kind": "homewizard_plugin_battery"})
+    assert [str(k) for k in r["data_schema"].schema] == ["host", "battery_host"]
+    mgr.probe = real_probe
+    print("fields    :", sv["connection"])
+
+    # ---- batteries through another integration's entities with a strategy of their own (#450, #452, #462)
+    f = mkflow(mgr)
+    r = await f.async_step_add_battery({"name": "Powerwall", "kind": "tesla_powerwall"})
+    assert r["step_id"] == "entity_details" and "Tesla Fleet" in r["description_placeholders"]["help"], r
+    keys = [str(k) for k in r["data_schema"].schema]
+    assert "e_reserve" in keys and "invert_power" not in keys, keys
+    r = await f.async_step_entity_details({"capacity_wh": 13500, "max_charge_w": 5000, "max_discharge_w": 5000, "min_soc": 20,
+                                           "e_soc": "sensor.pw_charge", "e_power": "sensor.pw_power", "e_reserve": "number.pw_reserve"})
+    pw = mgr.devices["powerwall"]
+    assert r["type"] == "create_entry" and pw["driver"] == "tesla_powerwall" and pw["mode_map"] == {} and pw["power_control"] is False, pw
+    f = mkflow(mgr)
+    r = await f.async_step_add_battery({"name": "GoodWe", "kind": "goodwe"})
+    r = await f.async_step_entity_details({"capacity_wh": 10000, "max_charge_w": 5000, "max_discharge_w": 5000, "min_soc": 10,
+                                           "e_soc": "sensor.gw_soc", "e_power": "sensor.gw_power", "e_mode": "select.gw_mode",
+                                           "e_set_power": "number.gw_eco_power"})
+    assert r["step_id"] == "battery_modes" and [str(k) for k in r["data_schema"].schema] == ["mm_auto", "mm_charge", "mm_discharge", "mm_hold"], r
+    r = await f.async_step_battery_modes({"mm_auto": "general", "mm_charge": "eco_charge", "mm_discharge": "eco_discharge", "mm_hold": "eco_discharge"})
+    gw = mgr.devices["goodwe"]
+    assert r["type"] == "create_entry" and gw["driver"] == "goodwe_entities", gw
+    assert device_from_dict(gw).extra["strategy"] == "goodwe"
+    print("entities  :", pw["driver"], gw["driver"])
+
     srv.close(); await srv.wait_closed()
     print("ALL FLOWS OK")
 

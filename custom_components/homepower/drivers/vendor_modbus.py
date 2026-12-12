@@ -1,0 +1,158 @@
+"""What the vendor Modbus TCP drivers share (#455-#468): the connection, reading into Actual, the battery's sheet, and
+remembering the battery's own settings so Auto can put them back.
+
+Each vendor driver says how to read (`_read`), how to identify the battery (`_probe`) and how to command it (`_command`);
+this class keeps one persistent connection (inverters that take a single Modbus client refuse a second one, and some refuse
+connections for a while after rapid reconnects), turns a failed read into "offline" with the reason, and adds the setup hint
+to a failed probe.
+
+Commands that expire on the battery's side (a dispatch or remote-control timeout: the battery returns to its own control by
+itself when Home Assistant stops) are sent again by `renew` while HomePower holds the battery, every `REFRESH_S`; the
+controller calls it only while it may write (not paused, control on), so a pause lets the command run out (#492).
+"""
+from __future__ import annotations
+from collections.abc import Callable
+from typing import Any
+
+import logging
+import time
+
+from ..core.models import Actual, Desired, DeviceConfig, Mode
+from .modbus import ModbusError, ModbusTcpClient, describe_failure, known_down, to_text
+
+_LOGGER = logging.getLogger(__name__)
+
+
+def s16(v: int) -> int:
+    return v - 0x10000 if v & 0x8000 else v
+
+
+def u32(regs: list[int], i: int = 0, order: str = "big") -> int:
+    a, b = regs[i], regs[i + 1]
+    return (a << 16) | b if order == "big" else (b << 16) | a
+
+
+def s32(regs: list[int], i: int = 0, order: str = "big") -> int:
+    v = u32(regs, i, order)
+    return v - (1 << 32) if v & 0x80000000 else v
+
+
+def words32(value: int, order: str = "big") -> list[int]:
+    v = int(value) & 0xFFFFFFFF
+    hi, lo = v >> 16, v & 0xFFFF
+    return [hi, lo] if order == "big" else [lo, hi]
+
+
+def text(regs: list[int]) -> str | None:
+    return to_text(regs) or None
+
+
+def pct(v: float | None) -> float | None:
+    """A charge level: anything outside 0-100 is no reading."""
+    return v if v is not None and 0 <= v <= 100 else None
+
+
+class VendorModbusDriver:
+    PORT = 502
+    UNIT = 1
+    SETTLE_S = 0.0                    # quiet time after connecting (see ModbusTcpClient.settle)
+    REFRESH_S = 0.0                   # >0: a command the battery lets expire is sent again this often while held
+    PROBE_HINT = ""                   # added to a failed probe: where to switch Modbus TCP on
+    QUOTA_NAMES: dict[str, tuple[str, str, str]] = {}   # the battery's sheet: key -> (name, unit, kind)
+
+    def __init__(self, config: DeviceConfig, client: ModbusTcpClient | None = None, orig: dict[str, Any] | None = None,
+                 on_orig: Callable[[dict[str, Any] | None], None] | None = None) -> None:
+        self.config = config
+        c = config.extra["connection"]
+        self.conn: dict[str, Any] = c
+        self.client = client or ModbusTcpClient(c["host"], int(c.get("port") or self.PORT), int(c.get("unit_id", self.UNIT)),
+                                                settle=self.SETTLE_S)
+        self.last_quota: dict[str, Any] = {}
+        self.last_error: str | None = None
+        self.orig: dict[str, Any] | None = dict(orig) if isinstance(orig, dict) and orig else None
+        self._on_orig = on_orig
+        self._held: Desired | None = None     # the last command sent while HomePower holds the battery (None: handed back)
+        self._sent_at = 0.0
+
+    async def close(self) -> None:
+        await self.client.close()
+
+    def remember(self, value: dict[str, Any] | None) -> None:
+        """The battery's own settings before HomePower changed them (None: handed back), kept across a restart."""
+        self.orig = dict(value) if value else None
+        if self._on_orig is not None:
+            try:
+                self._on_orig(self.orig)
+            except Exception:  # noqa: BLE001 - failing to save must never stop a command
+                _LOGGER.debug("could not save the battery's own settings", exc_info=True)
+
+    # ------------------------------------------------------------------ for the vendor drivers
+    async def holding(self, addr: int, count: int) -> list[int]:
+        return await self.client.read_holding(addr, count)
+
+    async def inputs(self, addr: int, count: int) -> list[int]:
+        return await self.client.read_input(addr, count)
+
+    async def optional(self, fn: Callable[[int, int], Any], addr: int, count: int) -> list[int] | None:
+        """A block not every model or firmware has: an exception reply is None, a dropped link still fails the read."""
+        try:
+            regs: list[int] = await fn(addr, count)
+            return regs
+        except ModbusError as err:
+            if err.code is None:
+                raise
+            return None
+
+    def watts(self, desired: Desired, top: int = 1_000_000) -> int:
+        """The power for Charge / Discharge within the battery's own limit (and the register's), 0 otherwise."""
+        if desired.mode not in (Mode.CHARGE, Mode.DISCHARGE):
+            return 0
+        caps = self.config.caps
+        limit = caps.max_charge_w if desired.mode is Mode.CHARGE else caps.max_discharge_w
+        return int(max(0, min(desired.power_w if desired.power_w is not None else limit, limit, top)))
+
+    # ------------------------------------------------------------------ to be provided
+    async def _read(self) -> Actual:
+        raise NotImplementedError
+
+    async def _probe(self) -> dict[str, Any]:
+        raise NotImplementedError
+
+    async def _command(self, desired: Desired) -> None:
+        raise NotImplementedError
+
+    # ------------------------------------------------------------------ the driver contract
+    async def renew(self) -> None:
+        """The held command again, before it runs out on the battery's side. Called by the controller only while it may write
+        (not paused, control on): reading never writes (#492)."""
+        if self._held is not None and self.REFRESH_S and time.monotonic() - self._sent_at >= self.REFRESH_S:
+            await self._command(self._held)
+            self._sent_at = time.monotonic()
+
+    async def read(self) -> Actual:
+        try:
+            actual = await self._read()
+        except (ModbusError, ValueError) as err:          # ValueError: a model this driver cannot read (said in the error)
+            self.last_error = describe_failure(err)
+            _LOGGER.debug("%s read failed: %s", self.config.device_id, err)
+            return Actual(online=False, gone=known_down(err))
+        self.last_error = None
+        return actual
+
+    async def probe(self) -> dict[str, Any]:
+        try:
+            info = await self._probe()
+        except ModbusError as err:
+            raise ModbusError(f"{describe_failure(err)}. {self.PROBE_HINT}".strip(), code=err.code, reason=err.reason) from err
+        base: dict[str, Any] = {"soc": None, "power_w": None, "grid_w": None, "pv_w": None, "load_w": None, "ac_w": None,
+                                "mode": None, "model": None, "serial": None, "firmware": None, "capacity_wh": None,
+                                "max_charge_w": None, "max_discharge_w": None, "min_soc": None, "control": True}
+        return {**base, **info}
+
+    async def apply(self, desired: Desired) -> None:
+        if desired.mode not in self.config.caps.supported_modes:
+            raise ValueError(f"cannot {desired.mode.value}")
+        self._held = None                 # (#491) a command that fails part-way never has the previous one renewed over it
+        await self._command(desired)
+        self._held = None if desired.mode is Mode.AUTO else desired
+        self._sent_at = time.monotonic()

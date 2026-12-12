@@ -233,7 +233,46 @@ async def conditional_schedule():
     await h.stop()
 
 
+async def renewals():
+    """#492: a command that runs out on the battery's side is renewed by the controller, under its send lock, only while it
+    may write: never while paused, with the battery's control off, or under Test control."""
+    from custom_components.homepower.adapters.direct import DirectAdapter
+    h = await _home.Home().start()
+    coord, mgr = h.coord, h.mgr
+    renewed = []
+
+    class Driver:
+        def __init__(self, did, fail=False):
+            self.did, self.fail = did, fail
+
+        async def renew(self):
+            if self.fail:
+                raise RuntimeError("link down")
+            renewed.append(self.did)
+
+    def adapter(did, control=True, fail=False):
+        cfg = SimpleNamespace(device_id=did, extra={"control_enabled": control})
+        return DirectAdapter(cfg, Driver(did, fail))
+    on, off, broken = adapter("on"), adapter("off", control=False), adapter("broken", fail=True)
+    await coord._renew([on, off, broken])
+    assert renewed == ["on"]                               # (the failing one is only logged: tried again next cycle)
+    mgr.paused = True
+    renewed.clear()
+    await coord._renew([on, off])
+    assert renewed == []                                   # paused: nothing written
+    mgr.paused = False
+    coord.testing.add("on")
+    await coord._renew([on])
+    assert renewed == []                                   # under Test control: the test sends its own commands
+    coord.testing.discard("on")
+    await DirectAdapter(SimpleNamespace(device_id="x", extra={}), object()).renew()      # (a driver with nothing to renew)
+    await coord.async_refresh()                            # (every cycle renews, the simulated batteries have nothing to)
+    assert coord.last_update_success
+    await h.stop()
+
+
 async def main():
+    await renewals()
     await loop()
     await conditional_schedule()
     await test_control()

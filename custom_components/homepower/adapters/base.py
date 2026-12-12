@@ -13,6 +13,10 @@ class DeviceAdapter(ABC):
     async def keepalive(self) -> None:
         """Called periodically while a battery is under forced control (default: nothing)."""
 
+    async def renew(self) -> None:
+        """Send again a command that runs out on the battery's side, when it is due (default: nothing). The controller calls
+        it each cycle, under its send lock, only while it may write to the battery (#492)."""
+
     async def close(self) -> None:
         """Release connections (default: nothing to release)."""
 

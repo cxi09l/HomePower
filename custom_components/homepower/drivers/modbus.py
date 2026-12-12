@@ -99,8 +99,10 @@ CLOSE_WAIT_S = 3.0
 
 
 class ModbusTcpClient:
-    def __init__(self, host: str, port: int = 502, unit: int = 1, timeout: float = 3.0, patience: float | None = None) -> None:
+    def __init__(self, host: str, port: int = 502, unit: int = 1, timeout: float = 3.0, patience: float | None = None,
+                 settle: float = 0.0) -> None:
         self.host, self.port, self.unit, self.timeout = host, port, unit, timeout
+        self.settle = settle                # quiet time after connecting before the first request (a Huawei inverter drops one sooner)
         # How long a FRESH connection (or a battery that has been slow to answer) is waited for. A request is never re-sent while a
         # slow reply might still be on its way: a battery busy with its own cloud connection can take several seconds to answer.
         self.patience = patience if patience is not None else 2 * timeout
@@ -140,6 +142,8 @@ class ModbusTcpClient:
                             w.close()                  # meter that takes one connection would refuse the next one)
                             raise ModbusError(f"{self.host}:{self.port} closed while connecting", reason="closed")
                         self._r, self._w = r, w
+                        if self.settle:
+                            await asyncio.sleep(self.settle)
                     # An old connection that has gone quiet may simply be dead, so it gets the short wait and then a fresh one. A fresh
                     # connection, or a battery that has been slow to answer, gets the long wait: its request is not sent again meanwhile.
                     wait = self.patience if (fresh or self._slow) else self.timeout

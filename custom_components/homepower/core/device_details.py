@@ -247,13 +247,13 @@ def _num(v: Any) -> str:
     return f"{v:.2f}".rstrip("0").rstrip(".") if isinstance(v, float) else str(v)
 
 
-def ecoflow_rows(quota: dict[str, Any]) -> list[dict[str, Any]]:
-    """Rows for an EcoFlow battery's values, named as the Ecoflow-Cloud integration names them; anything it does not name
-    is listed under its own key (kind "other") so nothing the battery sent is hidden."""
+def ecoflow_rows(quota: dict[str, Any], names: dict[str, tuple[str, str, str]] | None = None) -> list[dict[str, Any]]:
+    """Rows for an EcoFlow battery's values, named as the Ecoflow-Cloud integration names them (or another battery's, by its
+    driver's own `names`); anything not named is listed under its own key (kind "other") so nothing the battery sent is hidden."""
     rows = []
     for key in sorted(quota):
         v = quota[key]
-        name, unit, kind = _EF.get(key, (key, "", "other"))
+        name, unit, kind = (_EF if names is None else names).get(key, (key, "", "other"))
         if isinstance(v, bool):
             shown = "On" if v else "Off"
         elif isinstance(v, (int, float)):

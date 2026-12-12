@@ -107,7 +107,7 @@ async def main():
     coord._idle_checked.clear()
     await coord._advice_messages(now)                                 # no whole days: nothing to say about idle drain
     assert coord._idle_checked == {"a": today} and "idle_day:a" not in coord._event_state
-    coord._event_state["full_day:a"], coord._event_state["idle_day:a"] = today, today
+    coord._event_state["full_day:a"], coord._event_state["idle_day:a"], coord._event_state["gauge_day:a"] = today, today, today
     downs, real_notify = [], coord._notify
 
     async def spy(key, message, raised):
@@ -121,10 +121,27 @@ async def main():
     assert "idledrain:a" not in coord._quiet_held and coord._quiet_held.pop("idledrain:ab"), coord._quiet_held   # (not sent in the morning)
     await hass.async_block_till_done()
     assert "a" not in coord._idle_checked and "full_day:a" not in coord._event_state and "idle_day:a" not in coord._event_state
-    assert downs == [("fullcharge:a", "", False)], downs
+    assert "gauge_day:a" not in coord._event_state                    # (its drain and charge-reading messages go too)
+    assert sorted(downs) == [("fullcharge:a", "", False), ("gauge:a", "", False), ("idledrain:a", "", False)], downs
     coord._forget_extras("a")                                         # (nothing raised: nothing taken down)
     await hass.async_block_till_done()
-    assert len(downs) == 1, downs
+    assert len(downs) == 3, downs
+    # the drain settled (no rise found the next day), or its message switched off: taken down (#447)
+    coord._event_state["idle_day:a"] = "2000-01-01"
+    await coord._advice_messages(now)
+    assert downs[3:] == [("idledrain:a", "", False)] and "idle_day:a" not in coord._event_state, downs
+    coord._event_state["idle_day:a"] = today
+    save(idle_drain_notify=False)
+    await coord._advice_messages(now)
+    assert downs[4:] == [("idledrain:a", "", False)] and "idle_day:a" not in coord._event_state, downs
+    # batteries charging from each other and a charge reading that jumped: switched off, their messages go (#448)
+    coord._event_state["cross_day"], coord._event_state["gauge_day:a"] = today, today
+    save(cross_charge_watch=False, gauge_watch=False)
+    await coord._advice_messages(now)
+    assert sorted(downs[5:]) == [("cross_charge", "", False), ("gauge:a", "", False)], downs
+    assert "cross_day" not in coord._event_state and "gauge_day:a" not in coord._event_state
+    await coord._advice_messages(now)                                 # (once)
+    assert len(downs) == 7, downs
     coord._notify = real_notify
     print("messages :", len(sent), "sent")
 
@@ -230,6 +247,9 @@ async def main():
     coord._quiet_sent.discard("capacity:x")                          # (gone from what was sent: no longer restored either)
     coord._forget_extras("zz")
     assert coord._restored_sent == {"trend:x"}, coord._restored_sent
+    coord._quiet_held["health:gone"] = ("efficiency fell", True)      # a message held in quiet hours for a battery then removed:
+    coord._forget_extras("gone")                                      # not sent in the morning
+    assert "health:gone" not in coord._quiet_held, coord._quiet_held
     coord._expire_restored(now)                                       # the grace starts with the first look
     coord._expire_restored(now + RESTORED_GRACE / 2)
     assert coord._restored_sent == {"trend:x"} and "trend:x" in coord._quiet_sent

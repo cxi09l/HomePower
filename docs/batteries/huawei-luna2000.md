@@ -1,0 +1,41 @@
+# Huawei SUN2000 with LUNA2000
+
+Profile `huawei_luna2000` · driver `huawei` · connection: **local Modbus TCP** through the Smart Dongle (port 502, unit id 1).
+
+Huawei's SUN2000 Modbus interface definitions, as the huawei-solar library (wlcrs) documents them. HomePower waits 1.5 s after connecting, as the dongle needs.
+
+**Not verified on hardware by HomePower yet:** run Test control before relying on it. The register map / API is from the vendor's documentation and the integrations named below (read for the protocol only, no code taken).
+
+## Readings
+
+| HomePower field | Taken from | Checks and scaling | Used for |
+|---|---|---|---|
+| `soc` | 37004 (0.1 %) | — | Battery card, `… charge` sensor, planning, reserve guards, Test control. |
+| `power_w` | 37001–37002 (s32, W, + charging) | — | Battery card, `… power` sensor, own energy counters, Test control, zero-import. |
+| `pv_w` | 32064 (s32, W) | Inverter DC input. | `… solar power` sensor, solar used. |
+| `grid_w` | 37113 (s32, W, + export) | Turned round (+ import). | Grid figure when the battery is the grid meter. |
+| `temp_c` | 37022 (0.1 °C) | — | Battery temperature (cold-weather checks, health trend). |
+| `own_kwh` | 37066 / 37068 (0.01 kWh) | Both needed. | Cycles and the energy check (Insights). |
+| `mode, set_power_w` | 47100 forcible mode, 47247 / 47249 powers | — | Compared with what HomePower wants, to decide whether to send again. |
+
+The battery's sheet (the cog on its card) lists every value read, named as in the vendor's own integration, with units.
+
+## Identity (probe)
+
+| Item | Taken from |
+|---|---|
+| Model | 30000, 15 registers (text) |
+| Serial | 30015, 10 registers (text) |
+| Capacity | 37758 (u32, Wh) |
+| Max charge / discharge | 37046 / 37048 (u32, W) |
+
+## Control
+
+| Wanted | What HomePower sends |
+|---|---|
+| Charge at P W | 47247 = P, 47083 = 10 (a 10-minute period), 47246 = 0 (by time), 47100 = 1 (forcible charge); sent again every 4 minutes, so it ends by itself 10 minutes after HomePower stops. |
+| Discharge at P W | 47249 = P, then 47100 = 2 (forcible discharge). |
+| Hold | Forcible charge at 0 W. |
+| Auto | 47100 = 0 (stop), 47249 = 0, 47083 = 0. |
+
+See also: [the list of batteries](README.md), [`docs/DESIGN.md`](../DESIGN.md).

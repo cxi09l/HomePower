@@ -6,17 +6,31 @@ from __future__ import annotations
 
 from typing import Any
 
+from .energy import finite
 from .monthly import month_report, saved_text
 
 KEEP_MONTHS = 36
 SUMS = ("saved", "value", "bought", "charged_kwh", "discharged_kwh", "pv_kwh", "import_kwh", "export_kwh")
+OPTIONAL = ("cycles", "co2_kg", "pv_used_kwh", "self_use_pct", "cheap_pct")      # numbers that may be missing (None)
+
+
+def _is_month(k: Any) -> bool:
+    return isinstance(k, str) and len(k) == 7 and k[4] == "-" and k[:4].isdigit() and k[5:].isdigit() and 1 <= int(k[5:]) <= 12
+
+
+def _clean(month: str, v: dict[str, Any]) -> dict[str, Any]:
+    """A kept month as the year adds it up: its figures numbers (a damaged or hand-edited save: junk read as 0 or missing,
+    #440), named by its key."""
+    out: dict[str, Any] = {**v, "month": month, "days": int(finite(v.get("days")))}
+    out.update({k: finite(v.get(k)) for k in SUMS})
+    out.update({k: (None if v.get(k) is None else finite(v.get(k), float("nan"))) for k in OPTIONAL if k in v})
+    return {k: x for k, x in out.items() if not (isinstance(x, float) and x != x)}
 
 
 class MonthArchive:
     def __init__(self, data: Any = None) -> None:
         d = data if isinstance(data, dict) else {}
-        self.months: dict[str, dict[str, Any]] = {k: v for k, v in d.items()
-                                                   if isinstance(k, str) and len(k) == 7 and k[4] == "-" and isinstance(v, dict)}
+        self.months: dict[str, dict[str, Any]] = {k: _clean(k, v) for k, v in d.items() if _is_month(k) and isinstance(v, dict)}
 
     def dump(self) -> dict[str, Any]:
         return self.months
@@ -50,7 +64,9 @@ class MonthArchive:
         r["co2_kg"] = round(sum(co2), 1) if co2 else None
         cyc = [float(m["cycles"]) for m in ms if m.get("cycles") is not None]
         r["cycles"] = round(sum(cyc), 1) if cyc else None
-        used = r["pv_kwh"]
+        # the solar the inverters passed on (no clipped solar), as each month's own share is worked out; a month kept before
+        # that was recorded counts all its solar
+        used = round(sum(float(m.get("pv_used_kwh", m.get("pv_kwh")) or 0.0) for m in ms), 1)
         r["self_use_pct"] = round(100 * (1 - min(r["export_kwh"], used) / used)) if used >= 1 else None
         full = [m for m in ms if int(m.get("days") or 0) >= 20]
         best = max(full, key=lambda m: m.get("saved") or 0.0) if full else None

@@ -23,7 +23,7 @@ REFRESH_S = 6 * 3600                # prices change at most daily; asked for fou
 
 
 def products_url() -> str:
-    return BASE + "?" + urlencode({"brand": "OCTOPUS_ENERGY", "is_business": "false"})
+    return BASE + "?" + urlencode({"brand": "OCTOPUS_ENERGY", "is_business": "false", "is_variable": "true"})
 
 
 def _when(v: Any) -> datetime | None:
@@ -41,7 +41,8 @@ def pick_products(body: Any, now: datetime) -> dict[str, str]:
     best: dict[str, tuple[datetime, str]] = {}
     wanted = {v: k for k, v in PRODUCTS.items()}
     for p in results if isinstance(results, list) else []:
-        if not isinstance(p, dict) or p.get("direction") != "IMPORT" or p.get("is_prepay") or p.get("is_business"):
+        if not isinstance(p, dict) or p.get("direction") != "IMPORT" or p.get("is_prepay") or p.get("is_business") \
+                or p.get("is_variable") is False:      # (a fixed-term version may share the name)
             continue
         name = wanted.get(str(p.get("display_name") or ""))
         code = str(p.get("code") or "")
@@ -138,6 +139,38 @@ def day_span(now: datetime) -> tuple[datetime, datetime]:
     a = now.replace(hour=0, minute=0, second=0, microsecond=0)
     b = (a + timedelta(days=1, hours=2)).replace(hour=0)     # (the next midnight, also across a clock change)
     return a, b
+
+
+def _price(v: Any) -> float | None:
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return f if f == f and abs(f) <= 10 else None
+
+
+def _pairs(v: Any) -> list[list[str]]:
+    return [[str(w[0]), str(w[1])] for w in v if isinstance(w, (list, tuple)) and len(w) == 2] if isinstance(v, list) else []
+
+
+def clean(saved: Any) -> dict[str, Any]:
+    """The prices kept over a restart, as fetched: a damaged or hand-edited save keeps only tariffs with a peak price, each
+    figure a number or left out (#440)."""
+    if not isinstance(saved, dict) or not isinstance(saved.get("tariffs"), dict):
+        return {}
+    tariffs: dict[str, Any] = {}
+    for name, t in saved["tariffs"].items():
+        if name not in PRODUCTS or not isinstance(t, dict) or (peak := _price(t.get("peak"))) is None:
+            continue
+        one: dict[str, Any] = {"peak": peak, "cheap": _price(t.get("cheap")), "windows": _pairs(t.get("windows"))}
+        if (dear := _price(t.get("dear"))) is not None and _pairs(t.get("dear_windows")):
+            one.update(dear=dear, dear_windows=_pairs(t.get("dear_windows")))
+        if "standing" in t:
+            one["standing"] = _price(t["standing"])        # (None: not known)
+        if isinstance(t.get("product"), str):
+            one["product"] = t["product"]
+        tariffs[name] = one
+    return {**{k: saved[k] for k in ("region", "day", "at") if isinstance(saved.get(k), str)}, "tariffs": tariffs}
 
 
 def lines(live: dict[str, dict[str, Any]], standing: bool = True) -> list[str]:

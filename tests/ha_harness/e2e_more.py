@@ -82,6 +82,14 @@ async def main():
     await coord._advice_messages(now)                    # once a day
     bills = [m for _w, m in sent if "grid sensor" in m["message"]]
     assert len(bills) == 1 and "+25%" in bills[0]["message"], sent
+    saved_days = {k: dict(v) for k, v in coord.bill.days.items()}
+    for i in range(1, 8):                                # the supplier's sensor stopped: too few days to judge, the message stays (#444)
+        coord.bill.days[(now.date() - timedelta(days=i)).isoformat()].pop("sup_kwh")
+    n = len(sent)
+    coord._event_state["more_day"] = "x"
+    await coord._advice_messages(now)
+    assert coord._event_state.get("billcheck") and len(sent) == n, sent[n:]
+    coord.bill.days = saved_days
     for i in range(1, 8):
         coord.bill.days[(now.date() - timedelta(days=i)).isoformat()]["own_kwh"] = 10.2
     coord._event_state["more_day"] = "x"
@@ -123,6 +131,12 @@ async def main():
     assert "/E-1R-GO-VAR-22-10-14-C/" in "".join(asked)
     lines = coord.octopus_lines()
     assert set(lines) == {"Octopus Go", "Flexible Octopus"} and lines["Octopus Go"]["standing"] == 0.4229, lines
+    coord.octopus_live["tariffs"]["Damaged"] = "x"           # a damaged saved entry, and a window that is no pair: left out
+    coord.octopus_live["tariffs"]["Octopus Go"]["windows"].append("junk")
+    lines = coord.octopus_lines()
+    assert "Damaged" not in lines and all(len(w) == 2 for w in lines["Octopus Go"]["windows"]), lines
+    del coord.octopus_live["tariffs"]["Damaged"]
+    coord.octopus_live["tariffs"]["Octopus Go"]["windows"].pop()
     tl = coord._tariff_lines(flat)
     assert "Octopus Go; peak=0.094" in tl and "Flexible Octopus; peak=0.266" in tl, tl
     n = len(asked)
@@ -200,7 +214,33 @@ async def main():
     await coord._heat_storage(now, 2200.0, flat)         # neither: put back
     await hass.async_block_till_done()
     assert calls[-1] == {"entity_id": "water_heater.tank", "temperature": 50.0} and not coord.heat_held, calls
-    coord._cheap_now = True
+    peak = RateTable(peak=0.29, dear=0.42, dear_windows=[(time(0, 0), time(23, 59))])
+    coord._rates, coord._heat_at = (lambda: peak), -1e18
+    await coord._heat_storage(now, 2200.0, peak)         # peak hours typed in Settings (#421): lowered there, however close the prices
+    await hass.async_block_till_done()
+    assert coord.heat_held["water_heater.tank"].phase == "cut" and calls[-1]["temperature"] == 48.0, calls
+    coord._rates, coord._heat_at = (lambda: flat), -1e18
+    await coord._heat_storage(now, 2200.0, flat)
+    await hass.async_block_till_done()
+    assert calls[-1]["temperature"] == 50.0 and not coord.heat_held, calls
+    coord._cheap_now, n = True, len(calls)
+    for paused, dry in ((True, False), (False, True)):   # paused (or safe mode) or a test run: nothing set ...
+        coord.manager.paused = paused
+        save(dry_run=dry)
+        coord._heat_at = -1e18
+        await coord._heat_storage(now, 2250.0, flat)
+        await hass.async_block_till_done()
+        assert len(calls) == n and not coord.heat_held, calls
+    save(dry_run=False)
+    coord._heat_at = -1e18
+    await coord._heat_storage(now, 2250.0, flat)
+    await hass.async_block_till_done()
+    assert calls[-1]["temperature"] == 55.0, calls
+    coord.manager.paused, coord._heat_at = True, -1e18          # ... and what was raised is put back
+    await coord._heat_storage(now, 2250.0, flat)
+    await hass.async_block_till_done()
+    assert calls[-1]["temperature"] == 50.0 and not coord.heat_held, calls
+    coord.manager.paused, coord._heat_at = False, -1e18
     await coord._heat_storage(now, 2300.0, flat)
     hass.states.async_set("water_heater.tank", "eco", {"temperature": 58, "min_temp": 40, "max_temp": 60})    # the user's own change
     await coord._heat_storage(now, 2400.0, flat)
@@ -227,11 +267,38 @@ async def main():
     hass.services.async_register("climate", "set_temperature", lambda c: (_ for _ in ()).throw(RuntimeError("refused")))
     hass.states.async_set("climate.hall", "heat", {"temperature": 20})
     save(heat_entities="water_heater.tank, climate.hall")
-    await coord._heat_storage(now, 3100.0, flat)         # a thermostat that refuses: logged, nothing breaks
+    await coord._heat_storage(now, 3100.0, flat)         # a thermostat that refuses: logged, nothing breaks, tried again next time
+    assert "climate.hall" not in coord.heat_held and "climate.hall" not in coord._heat_skip, coord.heat_held
+    Held = __import__("custom_components.homepower.core.heatstore", fromlist=["x"]).Held
+    coord.heat_held["climate.hall"] = Held(20.0, 25.0, "boost")
+    hass.states.async_set("climate.hall", "heat", {"temperature": 25})
+    coord._cheap_now, coord._heat_at = False, -1e18
+    await coord._heat_storage(now, 3120.0, flat)         # ... and one it cannot put back stays its own, to be put back later (#435)
+    assert coord.heat_held["climate.hall"] == Held(20.0, 25.0, "boost"), coord.heat_held
+    hass.services.async_register("climate", "set_temperature", set_temp)
+    coord._heat_at = -1e18
+    await coord._heat_storage(now, 3130.0, flat)
+    await hass.async_block_till_done()
+    assert "climate.hall" not in coord.heat_held and calls[-1] == {"entity_id": "climate.hall", "temperature": 20.0}, calls
+    coord._cheap_now, coord._heat_at = True, -1e18
+    await coord._heat_storage(now, 3140.0, flat)
+    await hass.async_block_till_done()
+    assert "climate.hall" in coord.heat_held
+    hass.states.async_set("climate.ac", "cool", {"temperature": 24})            # cooling (#433): left alone, not raised while cheap
+    hass.states.async_set("climate.hall", "cool", {"temperature": coord.heat_held["climate.hall"].set_to})   # (switched to cooling: put back)
+    save(heat_entities="water_heater.tank, climate.hall, climate.ac")
+    coord._heat_at = -1e18
+    await coord._heat_storage(now, 3150.0, flat)
+    await hass.async_block_till_done()
+    assert "climate.ac" not in coord.heat_held and "climate.hall" not in coord.heat_held, coord.heat_held
+    hass.states.async_set("climate.hall", "heat", {"temperature": 20})
+    coord._heat_at = -1e18
+    await coord._heat_storage(now, 3160.0, flat)
     assert "climate.hall" in coord.heat_held
     await coord.release_all(closing=True)                # stopping: every target put back
     await hass.async_block_till_done()
-    assert calls[-1] == {"entity_id": "water_heater.tank", "temperature": 58.0} and not coord.heat_held, calls
+    assert {"entity_id": "water_heater.tank", "temperature": 58.0} in calls[-2:] and {"entity_id": "climate.hall", "temperature": 20.0} in calls[-2:] \
+        and not coord.heat_held, calls
     coord._closing = False
     coord.heat_held["water_heater.tank"] = __import__("custom_components.homepower.core.heatstore", fromlist=["x"]).Held(50.0, 99.0, "boost")
     hass.states.async_set("water_heater.tank", "eco", {"temperature": 52})
@@ -244,6 +311,16 @@ async def main():
     coord.heat_held["water_heater.tank"] = coord.heat_held.get("water_heater.tank") or __import__("custom_components.homepower.core.heatstore", fromlist=["x"]).Held(50.0, 55.0, "boost")
     await coord._release_heat()                          # gone from Home Assistant: forgotten
     assert not coord.heat_held
+    hass.services.async_register("water_heater", "set_temperature", lambda c: (_ for _ in ()).throw(RuntimeError("refused")))
+    hass.states.async_set("water_heater.tank", "eco", {"temperature": 55})
+    coord.heat_held["water_heater.tank"] = Held(50.0, 55.0, "boost")
+    await coord._release_heat()                          # could not be put back: still held, and saved, for the next start (#443)
+    assert coord.heat_held["water_heater.tank"] == Held(50.0, 55.0, "boost") and coord.more_dump()["heat"]["water_heater.tank"]["set_to"] == 55.0
+    hass.services.async_register("water_heater", "set_temperature", set_temp)
+    await coord._release_heat()
+    await hass.async_block_till_done()
+    assert not coord.heat_held and calls[-1] == {"entity_id": "water_heater.tank", "temperature": 50.0}, calls
+    hass.states.async_remove("water_heater.tank")
     # a thermostat taking whole degrees, then switched off while lowered: left alone, and not put back
     hass.services.async_register("climate", "set_temperature", set_temp)
     hass.states.async_set("climate.lounge", "heat", {"temperature": 20.5, "target_temp_step": 1, "min_temp": 7, "max_temp": 30})
@@ -312,6 +389,14 @@ async def main():
     await coord._more_messages(now)
     soil = [m for _w, m in sent[n:] if "less of the solar forecast" in m["message"]]
     assert len(soil) == 1 and coord.more_view(now)["soiling"]["flagged"], sent[n:]
+    for i in range(1, 15):                               # two dull weeks: too few good days to judge, the message stays (#445)
+        coord.solar_log.days[(now.date() - timedelta(days=i)).isoformat()]["first"] = 1.0
+    n = len(sent)
+    coord._event_state["more_day"] = "x"
+    await coord._more_messages(now)
+    assert coord._event_state.get("soiling") and len(sent) == n, sent[n:]
+    for i in range(1, 15):
+        coord.solar_log.days[(now.date() - timedelta(days=i)).isoformat()]["first"] = 10.0
     for i in range(1, 15):
         coord.daily.days[(now.date() - timedelta(days=i)).isoformat()]["pv"] = 9.0
     coord._event_state["more_day"] = "x"
@@ -372,8 +457,9 @@ async def main():
     await coord._notify("peak_import", "standard-rate import", True)          # to Pushover only (none set up: nowhere)
     await coord._notify("event_low", "low", True)                             # no line for heads-ups: the usual service
     who = [(w, m["message"]) for w, m in sent[n:]]
-    assert who == [("anna", "A is offline"), ("ben", "A is offline"), ("ben", "Daily summary"), ("phone", "low")], who
-    assert sent[n][1]["data"]["tag"] == "homepower_alert_offline:a"
+    # (one message's services are sent together, #430: in any order)
+    assert sorted(who[:2]) == [("anna", "A is offline"), ("ben", "A is offline")] and who[2:] == [("ben", "Daily summary"), ("phone", "low")], who
+    assert all(m["data"]["tag"] == "homepower_alert_offline:a" for _w, m in sent[n:n + 2])
     # Pushover set up as the notify service, an urgent route to a phone and Pushover: Pushover still gets it (not taken as sent)
     ps, coord.pushover_service = coord.pushover_service, lambda: "notify.phone"
     save(notify_routes="urgent: notify.mobile_app_anna, pushover", pushover_on=True)
@@ -381,15 +467,37 @@ async def main():
     await coord._notify("offline:a", "A is offline", False)
     await coord._notify("offline:a", "A is offline", True)
     who = [w for w, _m in sent[n:]]
-    assert who == ["anna", "phone", "anna", "phone"] and sent[-1][1]["data"]["priority"] == 0, sent[n:]
+    assert sorted(who[:2]) == sorted(who[2:]) == ["anna", "phone"], sent[n:]
+    assert [m["data"]["priority"] for w, m in sent[n + 2:] if w == "phone"] == [0], sent[n:]
     save(notify_routes="", pushover_on=True)
     n = len(sent)
     await coord._notify("offline:a", "A is offline", False)   # no route: to the notify service, which is Pushover: once
     assert [w for w, _m in sent[n:]] == ["phone"], sent[n:]
     coord.pushover_service = ps
     save(pushover_on=False, notify_routes="urgent: notify.not_there")
+    shown = []
+    hass.services.async_register("persistent_notification", "create", lambda c: shown.append(dict(c.data)))
     await coord._notify("offline:a", "A is offline again", True)              # a service that fails: said once on screen
+    await hass.async_block_till_done()
     assert coord._event_state.get("phone_failed") == "notify.not_there"
+    told = [d for d in shown if d.get("notification_id") == "homepower_phone_failed"]
+    assert told and "Who gets which messages" in told[0]["message"], shown          # (named where that phone is set, #438)
+    save(notify_routes="urgent: notify.not_there, notify.mobile_app_anna")
+    await coord._notify("offline:a", "A is offline", False)                   # (#431) another one working: the notice stays
+    await coord._notify("offline:a", "A is offline", True)
+    assert coord._event_state.get("phone_failed") == "notify.not_there"
+    save(notify_routes="")
+    await coord._notify("offline:a", "A is offline", False)                   # no longer used anywhere: the notice goes
+    assert "phone_failed" not in coord._event_state, coord._event_state.get("phone_failed")
+
+    async def slow(c):                                   # phones slow to answer: sent together, not one after another
+        await asyncio.sleep(1.5)
+    for svc in ("slow_1", "slow_2", "slow_3"):
+        hass.services.async_register("notify", svc, slow)
+    save(notify_routes="urgent: notify.slow_1, notify.slow_2, notify.slow_3")
+    t0 = asyncio.get_running_loop().time()
+    await coord._notify("offline:a", "A is offline", True)
+    assert asyncio.get_running_loop().time() - t0 < 3.0      # (one after another: 4.5 s)
     save(notify_routes="")
     await coord._notify("offline:a", "A is offline", False)
     print("routes   :", who)
@@ -423,7 +531,7 @@ async def main():
     coord2 = HomePowerCoordinator(hass, entry, mgr2, *mgr2.build())
     assert coord2.bill.days == coord.bill.days and coord2.gauge.events == coord.gauge.events
     assert coord2.month_archive.months == coord.month_archive.months and coord2.heat_held == coord.heat_held
-    assert coord2.octopus_live == coord.octopus_live
+    assert coord2.octopus_live == coord.octopus_live, (coord2.octopus_live, coord.octopus_live)
     coord2.bill.days[today]["own_whole"] = 1.0
     coord2._watch_more(now, 1.0, {}, 0.3, 0.1)          # started again part-way through the day: not a whole day
     assert coord2.bill.days[today]["own_whole"] == 0.0

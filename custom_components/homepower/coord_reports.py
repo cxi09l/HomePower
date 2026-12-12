@@ -504,7 +504,7 @@ class ReportsMixin:
         for a in self.adapters:
             did, st = a.config.device_id, self._snap.devices.get(a.config.device_id)
             conn = dict(a.config.extra.get("connection", {}))
-            for secret in ("secret_key", "access_key"):
+            for secret in ("secret_key", "access_key", "password"):
                 if secret in conn:
                     conn[secret] = "***"
             out[did] = {

@@ -1,0 +1,45 @@
+# Sunsynk / Deye hybrid
+
+Profile `sunsynk_hybrid` · driver `sunsynk` · connection: **local Modbus TCP** through a gateway on the RS485 port (port 502, unit id 1).
+
+The register maps from kellerza/sunsynk (MIT) and Deye's Modbus document. Register 0 tells single- from three-phase; high-voltage three-phase models are refused.
+
+**Not verified on hardware by HomePower yet:** run Test control before relying on it. The register map / API is from the vendor's documentation and the integrations named below (read for the protocol only, no code taken).
+
+## Readings
+
+| HomePower field | Taken from | Checks and scaling | Used for |
+|---|---|---|---|
+| `soc` | 184 / 588 (%) | — | Battery card, `… charge` sensor, planning, reserve guards, Test control. |
+| `power_w` | 190 / 590 (s16, W, + discharging) | Turned round. | Battery card, `… power` sensor, own energy counters, Test control, zero-import. |
+| `grid_w` | 169 / 625 (s16, W, + import) | — | Grid figure when the battery is the grid meter. |
+| `load_w` | 178 / 653 (W) | — | House load when no other meter gives it. |
+| `pv_w` | 186 + 187 / 672 + 673 (W) | — | `… solar power` sensor, solar used. |
+| `temp_c` | 182 / 586 (0.1 °C − 100) | — | Battery temperature (cold-weather checks, health trend). |
+| `own_kwh` | 72–75 / 516–519 (0.1 kWh) | — | Cycles and the energy check (Insights). |
+| `mode, set_power_w` | What HomePower set for the program slot in force | Another slot → Auto, set again. | Compared with what HomePower wants, to decide whether to send again. |
+
+The battery's sheet (the cog on its card) lists every value read, named as in the vendor's own integration, with units.
+
+## Identity (probe)
+
+| Item | Taken from |
+|---|---|
+| Model | Register 0 (device type): single-phase or three-phase LV; HV refused |
+| Serial | 3-7 (text) |
+| Capacity, limits | Entered by you |
+
+## Control
+
+| Wanted | What HomePower sends |
+|---|---|
+| Hold | The slot in force: capacity = charge level now, its grid-charge flag off; Use Timer on (and every weekday's bit on the three-phase models). |
+| Charge to T % | The slot: capacity = T, grid-charge flag on; grid charge enabled and its current ≈ P / battery voltage. |
+| Discharge at P W | Load limit = selling first, the slot's power = P, capacity = the reserve, sell flag on. |
+| Auto | Every register HomePower changed back as it was (saved before the first change, kept across a restart); nothing else. |
+
+Only registers that differ are written (they are kept in the inverter's settings memory). One Modbus client at a time on RS485.
+
+Only the registers HomePower changed go back on Auto: a setting changed in the inverter's menu while it held the battery is yours, and stays. On the three-phase models every weekday's bit in register 146 (bits 1-7, Monday first) is switched on with Use Timer, or the slot would not apply (a slot that runs past midnight must still apply the next day).
+
+See also: [the list of batteries](README.md), [`docs/DESIGN.md`](../DESIGN.md).

@@ -22,12 +22,12 @@ class Diff:
     actual: object
 
 
-def _close(name: str, want: int, have: int) -> bool:
-    """Devices round setpoints; a power within a few watts / 3% counts as 'the same' so we do not
-    re-send the command every cooldown."""
+def _close(name: str, want: int, have: int, step: float = 0.0) -> bool:
+    """Devices round setpoints; a power within a few watts / 3% (or half the setpoint's own step, where it is coarse) counts
+    as 'the same' so we do not re-send the command every cooldown."""
     if name != "power_w":
         return want == have
-    return abs(want - have) <= max(20, 0.03 * max(want, have))
+    return abs(want - have) <= max(20, 0.03 * max(want, have), step / 2 + 1)
 
 
 def diff(desired: Desired, actual: Actual) -> list[Diff]:
@@ -40,7 +40,7 @@ def diff(desired: Desired, actual: Actual) -> list[Diff]:
         ("target_soc", desired.target_soc, actual.target_soc),
         ("reserve_soc", desired.reserve_soc, actual.reserve_soc),
     ):
-        if want is not None and have is not None and not _close(name, want, have):
+        if want is not None and have is not None and not _close(name, want, have, actual.set_power_step_w or 0.0):
             out.append(Diff(name, want, have))
     return out
 

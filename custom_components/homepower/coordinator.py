@@ -173,7 +173,8 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
         self.forecast_floor: dict[str, Any] = {}                      # the forecast-based reserve working, shown in the panel
         self.why: deque[dict[str, Any]] = deque(maxlen=80)                  # what each battery was told to do and the inputs behind it
         self._why_sig: dict[str, tuple[Any, ...]] = {}
-        self._event_state: dict[str, Any] = dict(manager.event_state)   # which heads-up messages are showing (survives restarts)
+        self._event_state: dict[str, Any] = {k: v for k, v in manager.event_state.items()     # which heads-up messages are showing
+                                             if not k.startswith("fw:")}     # (survives restarts; "fw:" was the second firmware notice, #449)
         self.diverter = Diverter()                           # solar-surplus load
         self._divert_entity = manager.divert_on or ""        # the entity we switched on, to switch the same one off
         self.diverter.on = bool(manager.divert_on)           # still on from before a restart: we must be able to switch it off
@@ -292,7 +293,6 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
                 self.hass.async_create_task(self._notify(k, "", False))
             for key in (f"bat:{gone}_in", f"bat:{gone}_out"):      # exactly its own: a prefix would also catch "garage_2" for "garage"
                 self.meter.totals.pop(key, None)                      # its lifetime energy: a new battery with the same name starts from zero
-            self._event_state.pop(f"fw:{gone}", None)
             for k in [k for k in self._event_state if k.startswith(f"x1lim:{gone}:")]:
                 del self._event_state[k]
             self.grid_events.forget(gone, dt_util.now())
@@ -621,6 +621,8 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
                     keep.append((a, job))
             to_send = keep
             results = await asyncio.gather(*(job for _a, job in to_send), return_exceptions=True)
+            if not getattr(self, "_closing", False):
+                await self._renew(adapters)
         for (a, _job), outcome in zip(to_send, results):
             if isinstance(outcome, BaseException) and not isinstance(outcome, asyncio.CancelledError):
                 try:
@@ -659,6 +661,20 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
             except Exception:  # noqa: BLE001
                 self._log_failure("save", "could not save HomePower state")
         return self._snap
+
+    async def _renew(self, adapters: list[DeviceAdapter]) -> None:
+        """A command that runs out on the battery's side (a dispatch, a remote-control timeout) sent again before it does, only
+        while HomePower may write to the battery (#492): never while paused, with its control off, or under Test control (the
+        test sends its own commands, outside the send lock)."""
+        due = [a for a in adapters if not (self.paused or a.config.device_id in self.testing
+                                           or not a.config.extra.get("control_enabled", True))]
+
+        async def one(a: DeviceAdapter) -> None:
+            try:
+                await asyncio.wait_for(a.renew(), APPLY_TIMEOUT_S)
+            except Exception:  # noqa: BLE001 - tried again next cycle; the battery's own timeout is the safe side
+                _LOGGER.debug("renewing the command failed for %s", a.config.device_id, exc_info=True)
+        await asyncio.gather(*(one(a) for a in due))
 
     async def _keepalive(self, mono: float, adapters: list[DeviceAdapter]) -> None:
         """Feed device-side comms watchdogs while we hold a battery in forced control."""

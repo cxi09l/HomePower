@@ -1,0 +1,36 @@
+# Tesla Powerwall
+
+Profile `tesla_powerwall` · driver `tesla_powerwall` · connection: **another integration's entities** (Tesla Fleet or Teslemetry).
+
+Tesla's gateway no longer takes settings locally: the Tesla Fleet / Teslemetry integration's entities are driven instead.
+
+**Not verified on hardware by HomePower yet:** run Test control before relying on it. The register map / API is from the vendor's documentation and the integrations named below (read for the protocol only, no code taken).
+
+## Readings
+
+| HomePower field | Taken from | Checks and scaling | Used for |
+|---|---|---|---|
+| `soc` | Percentage charged sensor | — | Battery card, `… charge` sensor, planning, reserve guards, Test control. |
+| `power_w` | Battery power sensor (W or kW, + discharging) | kW → W, turned round. | Battery card, `… power` sensor, own energy counters, Test control, zero-import. |
+| `grid_w, pv_w` | Grid and solar power sensors (optional) | kW → W. | Grid figure when the battery is the grid meter. |
+| `mode` | What HomePower set (kept across a restart) | — | Compared with what HomePower wants, to decide whether to send again. |
+
+The battery's sheet (the cog on its card) lists every value read, named as in the vendor's own integration, with units.
+
+## Identity (probe)
+
+| Item | Taken from |
+|---|---|
+| Readings | The entities you picked |
+| Capacity, limits | Entered by you |
+
+## Control
+
+| Wanted | What HomePower sends |
+|---|---|
+| Hold | Operation mode self-consumption, backup reserve = charge level now, grid charging off. |
+| Charge to T % | Backup reserve = T, grid charging on. |
+| Auto | Backup reserve, operation mode and grid charging back as they were. |
+| Discharge | Not offered. |
+
+See also: [the list of batteries](README.md), [`docs/DESIGN.md`](../DESIGN.md).

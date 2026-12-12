@@ -93,6 +93,22 @@
           "reverse_sign": "Reverse the charge/discharge sign (only if Test control does the opposite)"
         }
       },
+      "local_host": {
+        "title": "The battery's connection",
+        "description": "{help} Then enter how HomePower reaches the battery. {error}",
+        "data": {
+          "host": "IP address",
+          "port": "Port",
+          "unit_id": "Modbus unit ID",
+          "model": "Model",
+          "vebus_unit": "Unit id of the inverter (VE.Bus)",
+          "phases": "Phases",
+          "username": "Username (on the dongle)",
+          "password": "Password (on the dongle)",
+          "battery_host": "IP address of a battery (for its charge level)",
+          "device_id": "Device id (from its MQTT topics)"
+        }
+      },
       "ecoflow_account": {
         "title": "EcoFlow account keys",
         "description": "Create an Access Key and Secret Key at developer.ecoflow.com with your EcoFlow account. HomePower then lists your batteries. {error}",
@@ -121,7 +137,7 @@
       },
       "entity_details": {
         "title": "Choose the entities",
-        "description": "For batteries without a built-in driver: pick the entities that read and control the battery.",
+        "description": "Pick the entities that read and control the battery. {help}",
         "data": {
           "capacity_wh": "Capacity (Wh)",
           "max_charge_w": "Max charge (W)",
@@ -134,7 +150,11 @@
           "e_set_power": "Power setpoint number (W)",
           "e_target_soc": "Target SOC number (optional)",
           "e_reserve_soc": "Reserve SOC number (optional)",
-          "e_protected": "Protection flag (optional)"
+          "e_protected": "Protection flag (optional)",
+          "e_reserve": "Backup reserve number",
+          "e_grid_charge": "Allow charging from grid switch (optional)",
+          "e_grid": "Grid power sensor (optional)",
+          "e_solar": "Solar power sensor (optional)"
         }
       },
       "battery_modes": {

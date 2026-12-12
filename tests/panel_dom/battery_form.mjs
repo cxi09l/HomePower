@@ -51,6 +51,63 @@ must("editing shows the saved host, port and flag", root.getElementById("c-host"
 const out2 = el._collectBattery("es");
 must("saving the edit keeps them", out2.connection.host === "10.0.0.9" && out2.connection.port === 5020 && out2.connection.reverse_sign === true, JSON.stringify(out2.connection));
 
+// a battery reached at an address and port only (APsystems EZHI, #466): the plain local form, its own default port
+el._modal = null; el.tab = "batteries"; el._render();
+root.querySelector('[data-act="add-battery"]').dispatchEvent(new w.MouseEvent("click", { bubbles: true, composed: true }));
+await wait(50);
+const k2 = root.getElementById("b-kind");
+k2.value = "apsystems_ezhi";
+k2.dispatchEvent(new w.Event("change", { bubbles: true, composed: true }));
+await wait(50);
+must("EZHI: host and port, no Modbus fields", root.getElementById("c-host") && root.getElementById("c-port") && !root.getElementById("c-unit_id") && !root.getElementById("c-reverse_sign"),
+  [...root.querySelectorAll("#b-conn [id]")].map((e) => e.id).join(","));
+must("EZHI: port 80 by default, and its setup help", root.getElementById("c-port").value === "80" && /Local Mode/.test(root.getElementById("b-conn").textContent));
+root.getElementById("b-name").value = "Shed EZHI";
+root.getElementById("c-host").value = "10.0.0.70";
+root.getElementById("c-port").value = "";
+const ez = el._collectBattery(null);
+must("EZHI: collected host and default port", ez.kind === "apsystems_ezhi" && ez.connection.host === "10.0.0.70" && ez.connection.port === 80, JSON.stringify(ez.connection));
+
+// the fields form (#450-#468): a select with the profile's own default, a number with its own, a password never shown back
+const pick = async (kind) => {
+  el._modal = null; el.tab = "batteries"; el._render();
+  root.querySelector('[data-act="add-battery"]').dispatchEvent(new w.MouseEvent("click", { bubbles: true, composed: true }));
+  await wait(50);
+  const k = root.getElementById("b-kind");
+  k.value = kind;
+  k.dispatchEvent(new w.Event("change", { bubbles: true, composed: true }));
+  await wait(50);
+};
+await pick("foxess_h3");
+must("FoxESS H3: unit id 247 and the H3 map chosen", root.getElementById("c-unit_id").value === "247" && root.getElementById("c-model").value === "h3");
+root.getElementById("b-name").value = "Fox";
+root.getElementById("c-host").value = "10.0.0.71";
+root.getElementById("c-unit_id").value = "0";
+const fx = el._collectBattery(null);
+must("FoxESS: unit id 0 kept, port defaulted, model sent", fx.connection.unit_id === 0 && fx.connection.port === 502 && fx.connection.model === "h3", JSON.stringify(fx.connection));
+await pick("sessy");
+must("Sessy: username and a password field", root.getElementById("c-username") && root.getElementById("c-password").type === "password");
+root.getElementById("b-name").value = "Sessy";
+root.getElementById("c-host").value = "10.0.0.72";
+root.getElementById("c-username").value = "abc";
+root.getElementById("c-password").value = "pw";
+const se = el._collectBattery(null);
+must("Sessy: login collected", se.connection.username === "abc" && se.connection.password === "pw" && se.connection.port === 80, JSON.stringify(se.connection));
+el._renderProfile("sessy", { connection: { host: "10.0.0.72", username: "abc", password: "", secret_saved: true } }, true);
+must("Sessy edit: the saved password is not shown, only that one is saved", root.getElementById("c-password").value === "" && root.getElementById("c-password").placeholder !== "");
+el._cat.drivers.sessy.connection.push({ k: "fast", label: "Fast", type: "bool", req: false });
+el._renderProfile("sessy", { connection: { host: "h", fast: true } }, true);
+must("a flag field is a checkbox", root.getElementById("c-fast").checked === true && el._collectConnection(el._profile("sessy"), el._spec("sessy")).fast === true);
+el._cat.drivers.sessy.connection.pop();
+await pick("tesla_powerwall");
+must("Powerwall: its own entities, no sign flip, no mode names", root.getElementById("e-reserve") && !root.getElementById("b-invchk") && !root.querySelector("#b-conn h3"));
+root.getElementById("b-name").value = "PW";
+root.getElementById("e-soc").value = "sensor.pw_charge";
+const pwc = el._collectBattery(null);
+must("Powerwall: entities collected, no connection", pwc.entities.soc === "sensor.pw_charge" && !pwc.connection && JSON.stringify(pwc.mode_map) === "{}", JSON.stringify(pwc));
+await pick("goodwe");
+must("GoodWe: its mode names", root.getElementById("mm-hold") && root.getElementById("b-invchk"));
+
 // a power entity in kW is shown in W, and the grid figure only ever comes from the server (the meter may be a kWh counter)
 el.hass = { ...el._hass, states: { "sensor.p": { state: "-1.25", attributes: { unit_of_measurement: "kW" } }, "sensor.kwh": { state: "8123", attributes: { unit_of_measurement: "kWh" } } } };
 const kw = el._reading({ device_id: "x", entities: { power: "sensor.p" } });

@@ -284,6 +284,10 @@ async def main():
         coord._hints_cache = None
         assert "hint:notify" in {x["key"] for x in coord._setup_hints(now)}, extra
         save(weekly_digest=True, **{k: type(v)() for k, v in extra.items()})
+    save(notify_routes="urgent: notify.mobile_app_phone")                    # sent to a phone by who gets which messages (#432)
+    coord._hints_cache = None
+    assert "hint:notify" not in {x["key"] for x in coord._setup_hints(now)}
+    save(notify_routes="")
     r = await call("homepower/settings/save", settings={"notify_service": "notify.mobile_app_phone"})        # "Use this"
     assert r[0] == "ok" and "hint:notify" not in {x["key"] for x in coord._setup_hints(now)}, r
     r = await call("homepower/settings/save", settings={"quiet_start": "22:00"})     # one end alone, the other not saved: refused
@@ -317,9 +321,9 @@ async def main():
     await coord._advice_messages(now)
     assert mgr.coordinator._event_state.get("peakimp_day") == day and coord._event_state.get("baseload_day") == day
     await coord._advice_messages(now)                                     # said once
-    save(base_load_watch=False)
+    save(base_load_watch=False, peak_import_notify=False)
     await coord._advice_messages(now)
-    assert "baseload_day" not in coord._event_state
+    assert "baseload_day" not in coord._event_state and "peakimp_day" not in coord._event_state    # (switched off: taken down, #448)
     print("messages : standard-rate import, always-on load risen")
 
     # ---- the Insights view with everything on

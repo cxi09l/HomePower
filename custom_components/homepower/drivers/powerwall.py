@@ -1,0 +1,134 @@
+"""Tesla Powerwall 2 / 3 through the entities of Home Assistant's Tesla Fleet or Teslemetry integration (#452).
+
+Tesla's gateway no longer takes settings from its local API on current firmware (and a Powerwall 3's local API is read-only
+and limited), so control goes through Tesla's own cloud API, which those integrations already speak: HomePower drives their
+backup reserve, operation mode and grid-charging entities, and reads the charge level and power from their sensors (or the
+local Powerwall integration's).
+
+There is no power setpoint, so control is coarse, as for EcoFlow's cloud batteries:
+  Hold    operation mode self-consumption, backup reserve = the charge level now, grid charging off (it does not discharge
+          and does not charge from the grid; solar still charges)
+  Charge  operation mode self-consumption, backup reserve = the target, grid charging on: it charges from the grid at its
+          own rate (where the utility allows grid charging)
+  Auto    the backup reserve, operation mode and grid-charging switch as they were before HomePower changed them (kept
+          across a restart)
+
+Tesla's battery power sensor reads + while discharging; HomePower turns it round (+ charging). A kW sensor is read as W.
+"""
+from __future__ import annotations
+from collections.abc import Callable
+from typing import Any
+
+import logging
+import math
+
+from ..core.models import Actual, Desired, DeviceConfig, Mode
+from ..core.strategies import BAD, num
+
+_LOGGER = logging.getLogger(__name__)
+
+SELF = "self_consumption"
+
+
+class PowerwallError(Exception):
+    """Shown to the user as it is."""
+
+
+class PowerwallDriver:
+    QUOTA_NAMES: dict[str, tuple[str, str, str]] = {
+        "soc": ("Percentage charged", "%", "live"), "power": ("Battery power (+ discharging)", "W", "live"),
+        "grid": ("Grid power", "W", "live"), "solar": ("Solar power", "W", "live"), "reserve": ("Backup reserve", "%", "live"),
+        "mode": ("Operation mode", "", "live"), "grid_charge": ("Allow charging from grid", "", "live")}
+
+    def __init__(self, config: DeviceConfig, hass: Any, orig: dict[str, Any] | None = None,
+                 on_orig: Callable[[dict[str, Any] | None], None] | None = None) -> None:
+        self.config = config
+        self.hass = hass
+        self.ent: dict[str, str] = config.extra.get("entities") or {}
+        self.last_quota: dict[str, Any] = {}
+        self.last_error: str | None = None
+        self.orig: dict[str, Any] | None = dict(orig) if isinstance(orig, dict) and orig else None
+        self._on_orig = on_orig
+
+    async def close(self) -> None:
+        """Nothing to release."""
+
+    def _state(self, key: str) -> Any:
+        eid = self.ent.get(key)
+        return self.hass.states.get(eid) if eid else None
+
+    def _value(self, key: str) -> str | None:
+        st = self._state(key)
+        return None if st is None or st.state in BAD else str(st.state)
+
+    def _watts(self, key: str) -> float | None:
+        st = self._state(key)
+        v = num(st.state) if st is not None else None
+        if v is not None and str(st.attributes.get("unit_of_measurement") or "").strip().lower() == "kw":
+            v *= 1000
+        return v
+
+    def remember(self, value: dict[str, Any] | None) -> None:
+        self.orig = dict(value) if value else None
+        if self._on_orig is not None:
+            try:
+                self._on_orig(self.orig)
+            except Exception:  # noqa: BLE001 - failing to save must never stop a command
+                _LOGGER.debug("could not save the Powerwall's own settings", exc_info=True)
+
+    async def read(self) -> Actual:
+        soc = num(self._value("soc"))
+        if soc is None or self._value("reserve") is None:
+            self.last_error = "the Tesla integration's charge level or backup reserve entity has no value"
+            return Actual(online=False)
+        self.last_error = None
+        power, grid, solar = self._watts("power"), self._watts("grid"), self._watts("solar")
+        q: dict[str, Any] = {"soc": soc, "power": power, "grid": grid, "solar": solar,
+             "reserve": num(self._value("reserve")), "mode": self._value("mode"), "grid_charge": self._value("grid_charge")}
+        self.last_quota = q
+        held = (self.orig or {}).get("held")
+        mode = Mode(held) if held in ("hold", "charge") else Mode.AUTO
+        # (the backup reserve is how HomePower holds or charges this battery, not the plan's floor: it is not reported as the
+        # reserve to compare, or a plan's Hold with its own floor would be sent again every cooldown, #489; it is on the sheet)
+        return Actual(online=True, soc=soc if 0 <= soc <= 100 else None, power_w=None if power is None else -power,
+                      grid_w=grid, pv_w=solar, mode=mode)
+
+    async def probe(self) -> dict[str, Any]:
+        a = await self.read()
+        if not a.online:
+            raise PowerwallError(self.last_error or "no readings")
+        return {"soc": a.soc, "power_w": a.power_w, "grid_w": a.grid_w, "pv_w": a.pv_w, "load_w": None, "ac_w": None,
+                "mode": None, "model": "Tesla Powerwall", "serial": None, "firmware": None, "capacity_wh": None,
+                "max_charge_w": None, "max_discharge_w": None, "min_soc": None, "control": True}
+
+    async def _call(self, domain: str, service: str, data: dict[str, Any]) -> None:
+        await self.hass.services.async_call(domain, service, data, blocking=True)
+
+    async def apply(self, desired: Desired) -> None:
+        if desired.mode not in self.config.caps.supported_modes:
+            raise ValueError(f"cannot {desired.mode.value}")
+        if desired.mode is Mode.AUTO:
+            o = self.orig or {}
+            if o.get("reserve") is not None:
+                await self._call("number", "set_value", {"entity_id": self.ent["reserve"], "value": o["reserve"]})
+            if o.get("mode") and self.ent.get("mode"):
+                await self._call("select", "select_option", {"entity_id": self.ent["mode"], "option": o["mode"]})
+            if o.get("grid_charge") in ("on", "off") and self.ent.get("grid_charge"):
+                await self._call("switch", "turn_" + o["grid_charge"], {"entity_id": self.ent["grid_charge"]})
+            self.remember(None)
+            return
+        own = self.orig or {"reserve": num(self._value("reserve")), "mode": self._value("mode"),
+                            "grid_charge": self._value("grid_charge")}
+        soc = num(self._value("soc"))
+        soc = soc if soc is not None and 0 <= soc <= 100 else None          # (a nonsense reading is no reading)
+        if desired.mode is Mode.HOLD:
+            reserve = max(self.config.caps.min_soc, int(math.ceil(soc))) if soc is not None else int(own.get("reserve") or 0)
+        else:
+            reserve = int(desired.target_soc or 100)
+        self.remember({**{k: v for k, v in own.items() if k != "held"}, "held": desired.mode.value})
+        if self.ent.get("mode") and self._value("mode") != SELF:
+            await self._call("select", "select_option", {"entity_id": self.ent["mode"], "option": SELF})
+        grid_on = desired.mode is Mode.CHARGE              # Hold: never from the grid, whatever the user's own setting
+        if self.ent.get("grid_charge") and self._value("grid_charge") != ("on" if grid_on else "off"):
+            await self._call("switch", "turn_" + ("on" if grid_on else "off"), {"entity_id": self.ent["grid_charge"]})
+        await self._call("number", "set_value", {"entity_id": self.ent["reserve"], "value": min(100, reserve)})

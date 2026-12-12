@@ -98,6 +98,8 @@ def _connection(driver: str, raw: Any, profile: dict[str, Any] | None = None) ->
         if serial := str(raw.get("serial") or "").strip()[:64]:
             out["serial"] = serial      # kept so a battery that moves to another address is recognised (see core/found.py)
         return out
+    if DRIVERS.get(driver, {}).get("form") == "fields":      # a battery described by its connection fields alone (#450-#468)
+        return _fields(DRIVERS[driver]["connection"], raw, profile or {})
     if driver == "ecoflow_stream":
         region = str(raw.get("region") or "eu")
         if region not in ("eu", "america", "global"):
@@ -132,6 +134,46 @@ def fill_from_probe(raw: dict[str, Any], info: dict[str, Any]) -> dict[str, Any]
     return out
 
 
+_HOST = re.compile(r"[A-Za-z0-9.:-]{1,253}")              # an IP address (v4 or v6) or a host name: nothing else may ride along
+_TEXT = re.compile(r"[A-Za-z0-9._@-]{1,128}")             # an id or a user name, as it is put into a topic or a header (no MQTT wildcard)
+
+
+def _fields(fields: list[dict[str, Any]], raw: dict[str, Any], profile: dict[str, Any]) -> dict[str, Any]:
+    """Each field by its type: an address, a port or a number, one of its options, a flag, or plain text (a password as it is)."""
+    out: dict[str, Any] = {}
+    for f in fields:
+        k, kind, label = f["k"], f.get("type", "text"), str(f.get("label") or f["k"])
+        default = profile.get(k, f.get("default"))
+        value = raw.get(k)
+        if kind == "number":
+            top = 65535 if k in ("port",) else 255
+            out[k] = _int(value, label, 0 if k != "port" else 1, top, int(default if default is not None else 0))
+        elif kind == "select":
+            opts = {o["value"] for o in f["options"]}
+            got = str(value if value not in (None, "") else default)
+            if got not in opts:
+                raise ValidationError(f"{label} must be one of: {', '.join(sorted(opts))}")
+            out[k] = got
+        elif kind == "bool":
+            out[k] = _flag(value, label, bool(default))
+        else:
+            text = str(value or "").strip() if kind != "password" else str(value or "")
+            if not text:
+                if f.get("req"):
+                    raise ValidationError(f"{label} is required")
+                continue
+            if len(text) > 253:
+                raise ValidationError(f"{label} is too long")
+            if k.endswith("host") and not _HOST.fullmatch(text):
+                raise ValidationError(f"{label} must be an IP address or a host name (letters, digits, dots and dashes)")
+            if kind == "text" and not k.endswith("host") and not _TEXT.fullmatch(text):
+                raise ValidationError(f"{label} may hold only letters, digits and . _ @ -")
+            out[k] = text
+    if serial := str(raw.get("serial") or "").strip()[:64]:
+        out["serial"] = serial          # kept so a battery that moves to another address is recognised (see core/found.py)
+    return out
+
+
 def device_from_dict(d: dict[str, Any]) -> DeviceConfig:
     did = str(d.get("device_id") or "").strip()
     if not did:
@@ -142,7 +184,8 @@ def device_from_dict(d: dict[str, Any]) -> DeviceConfig:
     driver = profile["driver"]
     spec = DRIVERS[driver]
     modes = frozenset(Mode(m) for m in (profile.get("modes") or spec["modes"]))
-    connection = _connection(driver, d.get("connection"), profile) if driver != "entities" else {}
+    by_entities = driver == "entities" or spec.get("form") == "entities"
+    connection = _connection(driver, d.get("connection"), profile) if not by_entities else {}
     if driver == "modbus_generic":
         parsed = connection.pop("_parsed")
         if not has_control(parsed):
@@ -163,7 +206,7 @@ def device_from_dict(d: dict[str, Any]) -> DeviceConfig:
         power_control=bool(spec.get("power_control", True)),
     )
     extra: dict[str, Any] = {"driver": driver}
-    if driver == "entities":
+    if by_entities:
         valid_keys = {f["k"] for f in spec["entities"]}
         raw_ents, raw_mm = d.get("entities") or {}, d.get("mode_map") or {}
         if not isinstance(raw_ents, dict) or not isinstance(raw_mm, dict):
@@ -183,7 +226,7 @@ def device_from_dict(d: dict[str, Any]) -> DeviceConfig:
         for m in spec["mode_map"]:
             if not m["optional"] and m["k"] not in mode_map:
                 raise ValidationError(f"select option for '{m['label']}' is required")
-        extra.update(strategy="generic", entities=ents, mode_map=mode_map,
+        extra.update(strategy=str(spec.get("strategy") or "generic"), entities=ents, mode_map=mode_map,
                      invert_power=_flag(d.get("invert_power"), "invert power", False), control_enabled=_flag(d.get("control_enabled"), "control enabled", True))
     else:
         extra.update(connection=connection,

@@ -97,6 +97,9 @@ class Actual:
     eps_w: float | None = None      # Solarbank: what its off-grid (backup) port gives now (10233-10234)
     sockets_on: tuple[str, ...] | None = None   # EcoFlow: its own outlets switched on ("AC 1"...); () none on; None = not reported (#312)
     totals: dict[str, float] | None = None   # Solarbank: the system's own lifetime kWh: charge, discharge, load, grid_in, grid_out
+    # the setpoint's resolution where it is coarse (GoodWe's eco mode power: 1 % of the inverter's power): a set_power_w read
+    # back within half a step of what was asked is the same setpoint (#490)
+    set_power_step_w: float | None = None
 
 
 @dataclass(slots=True)

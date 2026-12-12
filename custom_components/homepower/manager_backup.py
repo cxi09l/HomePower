@@ -86,7 +86,7 @@ class BackupMixin:
         for d in self.devices.values():
             d = {**d, "connection": dict(d.get("connection", {}))}
             if not include_secrets:
-                for k in ("secret_key", "access_key"):
+                for k in ("secret_key", "access_key", "password"):
                     if k in d["connection"]:
                         d["connection"][k] = ""
             devices.append(d)
@@ -120,7 +120,7 @@ class BackupMixin:
 
             data, notes = remap(data, list(self.devices.values()))
             data["settings"], more = drop_missing(
-                data["settings"], ENTITY_KEYS, lambda e: self.hass.states.get(e) is not None,
+                data["settings"], (*ENTITY_KEYS, "appliance_energy_entities"), lambda e: self.hass.states.get(e) is not None,
                 lambda svc: "." in svc and self.hass.services.has_service(*svc.split(".", 1)))
             notes += more
         if not isinstance(data, dict) or data.get("homepower_export") != 1:
