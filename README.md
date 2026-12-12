@@ -8,6 +8,10 @@ charge and discharge.
 Powerwall, GoodWe and the Anker Solarbank 2 / 3 are driven through their own Home Assistant integration's entities; every
 other one is reached on your network. See [Supported batteries](#supported-batteries) for the models and modes.
 
+**Plug-in solar** (a microinverter with no battery): APsystems EZ1, Hoymiles (through OpenDTU, AhoyDTU or the Hoymiles Wi-Fi
+integration), EcoFlow PowerStream, Enphase, and any kit through a smart plug, read as solar and optionally turned down
+while exporting does harm. See [Plug-in solar](#plug-in-solar).
+
 > **Use as is, at your own risk.** HomePower is provided free, "as is", without warranty of any kind, and no liability is
 > accepted for any loss or damage arising from its use: to batteries, inverters or other equipment, to your home, from
 > energy bills or tariff costs, or from lost power or data. It is not made, endorsed or supported by Anker, EcoFlow,
@@ -20,7 +24,7 @@ other one is reached on your network. See [Supported batteries](#supported-batte
 
 **Contents:** [Install](#install) · [Screenshots](#screenshots) · [Use cases](#use-cases) · [Supported batteries](#supported-batteries) · [Getting started](#getting-started) ·
 [How data is updated](#how-data-is-updated) · [How HomePower decides](#how-homepower-decides) · [Schedules](#schedules) · [Goals](#goals) ·
-[Tariff and prices](#tariff-and-prices) · [Grid reading](#grid-reading) · [Smart meters](#smart-meters) · [Sockets](#sockets) · [Solar](#solar) ·
+[Tariff and prices](#tariff-and-prices) · [Grid reading](#grid-reading) · [Smart meters](#smart-meters) · [Plug-in solar](#plug-in-solar) · [Sockets](#sockets) · [Solar](#solar) ·
 [Limits and protection](#limits-and-protection) · [Trying control first](#trying-control-first) · [Taking and handing back control](#taking-and-handing-back-control) ·
 [Modes, scenes and overrides](#modes-scenes-and-overrides) ·
 [Several batteries](#several-batteries) · [Messages and alerts](#messages-and-alerts) · [The panel](#the-panel) ·
@@ -517,6 +521,7 @@ Meters HomePower can read:
 | The meter wired to an **Anker SOLIX X1** | Through the X1 itself: the X1 keeps its own copy of the meter's readings, read over the Modbus connection HomePower already has to the X1 (no address, no second connection) | Add the X1 on the Batteries tab. Its meter is then listed under **Found**. |
 | **Shelly** energy meter (Pro 3EM, Pro EM, 3EM, EM...), for example the one an EcoFlow STREAM is paired with | Through Home Assistant's own Shelly integration | Add the Shelly in Settings > Devices & services (Home Assistant usually finds it by itself). |
 | A meter in **Anker's official integration**, or an **EcoFlow Smart Meter** in the EcoFlow-Cloud integration | Through that integration's sensors | Nothing: it is found by itself (below). |
+| **Plug-in solar**: an APsystems EZ1, Hoymiles through OpenDTU, and microinverters in other integrations | See [Plug-in solar](#plug-in-solar) | |
 | **Any other meter or solar inverter** Home Assistant already shows | Its power (W / kW) or energy (kWh) sensors | Have the sensors in Home Assistant. |
 
 ### Adding a meter
@@ -630,6 +635,38 @@ then save):
   is Solar. A solar clamp counted as Grid makes the house look as if it imports less than it does.
 - For a bug report, the **Download debug file** button (Diagnostics tab) includes each meter's kind, parts and readings,
   without names, addresses or serial numbers.
+
+## Plug-in solar
+
+Plug-in solar is a solar inverter with **no battery**: a balcony, shed or garden panel kit of up to 800 W plugged into an
+ordinary socket (legal in the UK since 2026; "balcony solar" elsewhere in Europe). HomePower adds each one as a smart meter
+with a **solar** part, so what it makes is counted as solar from another inverter, once: in the house figure, solar used,
+the forecast comparison, room for solar, diversion and the reports.
+
+| Inverter | How HomePower reads it | Output limit |
+|---|---|---|
+| **APsystems EZ1** (EZ1-M and other EZ1 models with the local API) | Directly, over its local API (Local Mode in the AP EasyPower app), no cloud | Yes |
+| **Hoymiles HM / HMS / HMT** on an **OpenDTU** | Directly, over OpenDTU's local API: every inverter on it added up | Yes, with OpenDTU's admin password |
+| Hoymiles on an **OpenDTU or AhoyDTU** sending to Home Assistant over **MQTT** | Found by itself: each inverter's AC power sensor | OpenDTU's non-persistent limit |
+| Hoymiles **HMS-…W-…T** Wi-Fi inverters, DTU-WLite / DTU-Pro | Found by itself (Hoymiles Wi-Fi integration) | No (its limit is persistent) |
+| APsystems EZ1 in Home Assistant's **APsystems** integration | Found by itself | Yes |
+| **EcoFlow PowerStream** 600 / 800 W | Found by itself (EcoFlow-Cloud integration) | No |
+| **Enphase** IQ microinverters behind an Envoy | Found by itself (Enphase Envoy integration) | No |
+| **Any other kit** (TSUNESS, UKSOL, Perlight, PatioSun, Deye, Growatt ...) | Plug it into a smart plug that measures power and pick the plug's power sensor, or any sensor for the inverter's output | If you pick a number entity for its limit |
+
+Add one on the **Meters** tab: choose the kind and give its IP address, or click it under **Found** (**Look for meters**
+offers microinverters other integrations have set up). Use one way in per inverter, or its solar is counted twice. An
+inverter that runs on its panels (an EZ1) and stops answering at night, or at dusk and dawn once its output has faded, is
+read as 0 W, *asleep*, not as a meter gone.
+
+**Limit plug-in solar output** (Settings, off by default): while exporting costs money (a negative export price) or goes
+over your export limit, HomePower turns the inverter's output limit down by what is still exported after the batteries
+have taken what they can, and puts your own limit back afterwards, when paused, in a test run, when the meter is edited or
+removed and when HomePower stops. It uses only limits kept in the inverter's working memory, changes them at most once every half
+minute, and leaves alone a limit you change yourself. The meter card shows *Output limited to … W* while it holds one.
+
+**Where each figure comes from:** [docs/solar](docs/solar/README.md) has a page per way in: the models, every reading
+(API field or entity), how it is checked and scaled, the output limit's requests, and how limiting decides.
 
 ## Sockets
 
@@ -1224,6 +1261,9 @@ small), so a card has something to show the day it is switched on.
   it until the next period, and every target is put back when HomePower stops, is paused or is in a test run (one a heater
 does not take in time is tried again: the next minute, or at the next start). Within each
   entity's own range and step; one switched off is left alone, and so is a thermostat while it cools (or is in auto).
+- **Limit plug-in solar output** (Settings > Paid export, #498): turns a plug-in solar inverter's
+  output limit down while exporting costs money or goes over the export limit, and back afterwards. See
+  [Plug-in solar](#plug-in-solar) and [docs/solar/limiting-output.md](docs/solar/limiting-output.md).
 - **Good time to use power** (Settings > Advice and extras, #414): three binary sensors, *Cheap rate now*, *Low-carbon
   power now* (the lowest third of the coming day, with a carbon intensity forecast) and *Solar surplus now* (exporting
   at least 300 W, or solar at least 300 W above what the house uses: with batteries holding the grid at 0, the spare

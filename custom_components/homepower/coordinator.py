@@ -646,7 +646,8 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
         steps: tuple[Callable[[], Any], ...] = (lambda: self._account(now, wall, actuals, live, rates), lambda: self._check_alerts(mono, adapters), lambda: self._learn_rates(adapters), lambda: self._watch_advice(now, wall, actuals, rates), lambda: self._advice_messages(now), lambda: self._record_plan(now, actuals), lambda: self._record_shadow(now, wall, actuals, rates, live), lambda: self._watch_trials(now, actuals), lambda: self._watch_firmware(now, actuals), lambda: self._run_appliances(now), lambda: self._watch_traces(wall, now, actuals), lambda: self._check_tariff_drift(wall),
                      lambda: self._check_events(now, wall, actuals, rates), lambda: self._watch_pv(now, mono, actuals),
                      lambda: self._divert(mono, actuals, live), lambda: self._sync_x1_limits(mono, adapters),
-                     lambda: self._note_solar(now), lambda: self._heat_storage(now, wall, rates))
+                     lambda: self._note_solar(now), lambda: self._heat_storage(now, wall, rates),
+                     lambda: self._curtail_solar(now, wall, rates))
         for i, step in enumerate(steps):
             try:   # accounting / alerts are secondary: a bug there must not stop control
                 r = step()
@@ -1017,6 +1018,10 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
                     await asyncio.wait_for(self._release_heat(), HANDBACK_TIMEOUT_S)    # heating targets put back (#413)
                 except Exception:  # noqa: BLE001 - stopping must still finish
                     _LOGGER.warning("could not put the heating targets back while stopping", exc_info=True)
+                try:
+                    await asyncio.wait_for(self.release_curtail(), HANDBACK_TIMEOUT_S)    # solar output limits put back (#498)
+                except Exception:  # noqa: BLE001 - stopping must still finish
+                    _LOGGER.warning("could not put the solar output limits back while stopping", exc_info=True)
             await self._release_all(force)
         finally:
             if got:

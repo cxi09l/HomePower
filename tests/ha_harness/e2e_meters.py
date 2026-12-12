@@ -112,6 +112,17 @@ async def main():
     assert dup[0] == "err" and "already exists" in dup[2], dup
     bad = await call("homepower/meter/save", meter={**anker, "meter_id": "x", "connection": {}})
     assert bad[0] == "err" and "IP address" in bad[2], bad
+    import aiohttp
+    from homeassistant.helpers import aiohttp_client
+    session = aiohttp.ClientSession()                # (Home Assistant's own needs its network set up: a plain one here)
+    real_session, aiohttp_client.async_get_clientsession = aiohttp_client.async_get_clientsession, lambda hass: session
+    dtu = await must("homepower/meter/save", meter={"meter_id": "dtu", "name": "DTU", "kind": "opendtu",
+                                                    "connection": {"host": "127.0.0.1", "port": 1, "password": "s3cret"}}, new=True)
+    assert dtu["connection"]["password"] == "" and dtu["connection"]["secret_saved"], dtu       # (#496: never back to the browser)
+    assert mgr.meters["dtu"]["connection"]["password"] == "s3cret"
+    await must("homepower/meter/delete", meter_id="dtu")
+    aiohttp_client.async_get_clientsession = real_session
+    await session.close()
 
     # a Shelly Pro EM as Home Assistant's Shelly integration registers it: two clamps, plus a relay with a power reading
     assert (await must("homepower/meter/shelly"))["devices"] == []        # none yet: nothing listed, no error

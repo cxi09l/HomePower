@@ -91,18 +91,42 @@ class MetersMixin:
         self._meter_srcs = keep
         return out
 
+    @staticmethod
+    def public_meter(m: dict[str, Any]) -> dict[str, Any]:
+        """A meter for the panel: a password (OpenDTU's admin one) is never sent to the browser."""
+        conn = m.get("connection") or {}
+        return {**m, "connection": {**conn, "password": "", "secret_saved": True}} if conn.get("password") else m
+
+    def public_meters(self) -> list[dict[str, Any]]:
+        return [self.public_meter(m) for m in self.meters.values()]
+
     async def save_meter(self, raw: dict[str, Any], new: bool = False) -> dict[str, Any]:
+        raw = self._meter_with_saved_secret(raw)
         m = meter_from_dict(raw)
         if new and m["meter_id"] in self.meters:
             raise ValidationError("A meter with that name already exists. Give this one a different name.")
         self._check_x1_meter(m)
         had = {c.get("entity") for c in (self.meters.get(m["meter_id"]) or {}).get("channels", [])}     # only a newly picked one
+        old = self.meters.get(m["meter_id"])
+        if old is not None and old != m and self.coordinator is not None:
+            # an output limit HomePower lowered goes back first, through the meter as it was (#498; never raises)
+            await self.coordinator.release_curtail(m["meter_id"])
         self.check_not_a_socket([c.get("entity") for c in m.get("channels", []) if c.get("entity") not in had], "a smart meter's reading")
         gone = self._circuit_ids()
         self.meters[m["meter_id"]] = m
         self._drop_circuits(gone - self._circuit_ids())
         await self._apply()
         return m
+
+    def _meter_with_saved_secret(self, raw: Any) -> Any:
+        """When editing, a blank password keeps the one already stored (the panel never has it), at the same address."""
+        if not isinstance(raw, dict) or not isinstance(raw.get("connection"), dict):
+            return raw
+        conn = {k: v for k, v in raw["connection"].items() if k != "secret_saved"}
+        old = (self.meters.get(str(raw.get("meter_id") or "")) or {}).get("connection") or {}
+        if not conn.get("password") and old.get("password") and old.get("host") == conn.get("host"):
+            conn["password"] = old["password"]
+        return {**raw, "connection": conn}
 
     def _circuit_ids(self) -> set[str]:
         from .core.meters import circuit_sockets
@@ -118,6 +142,8 @@ class MetersMixin:
     async def delete_meter(self, meter_id: str) -> None:
         if meter_id not in self.meters:
             raise ValidationError("unknown meter")
+        if self.coordinator is not None:                 # an output limit HomePower lowered goes back first (#498; never raises)
+            await self.coordinator.release_curtail(meter_id)
         gone = self._circuit_ids()
         self.meters.pop(meter_id)
         self._drop_circuits(gone - self._circuit_ids())
@@ -134,15 +160,17 @@ class MetersMixin:
 
     async def probe_meter(self, raw: dict[str, Any]) -> dict[str, Any]:
         """Read a meter once with the given settings (the form's Test button); never changes anything."""
-        from .meter_sources import AnkerMeterSource, X1MeterSource, make_source, reading_view
+        from .meter_sources import AnkerMeterSource, Ez1MeterSource, OpenDtuMeterSource, X1MeterSource, make_source, reading_view
 
-        m = meter_from_dict(raw)
+        m = meter_from_dict(self._meter_with_saved_secret(raw))
         cached = self._meter_srcs.get(m["meter_id"])
         live = cached is not None and cached[0]["kind"] == m["kind"] and self._same_address(cached[0], m)
         src = make_source(self.hass, m, self._x1_driver)
         if live and cached is not None and isinstance(src, AnkerMeterSource) and isinstance(cached[1], AnkerMeterSource):
             src.client = cached[1].client           # a meter may take one Modbus client: reuse the connection the loop has
         try:
+            if isinstance(src, (Ez1MeterSource, OpenDtuMeterSource)):
+                return reading_view(m, await src.probe())                          # a real answer, even at night
             return reading_view(m, await (src.read(force=True) if isinstance(src, X1MeterSource) else src.read()))   # an X1's: now
         finally:
             if not live:

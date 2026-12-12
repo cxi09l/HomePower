@@ -69,7 +69,7 @@ def _payload(hass: HomeAssistant) -> dict[str, Any]:
         "goals": list(mgr.goals.values()),
         "settings": _settings(entry) if entry else {},
         "catalogue": catalogue(),
-        "meters": list(mgr.meters.values()), "meter_catalogue": meter_catalogue(),
+        "meters": mgr.public_meters(), "meter_catalogue": meter_catalogue(),
         "sockets": list(mgr.sockets.values()),
         # the meters' circuit channels, shown as sockets (read-only: edited on the Meters tab)
         "meter_circuits": [c for c in circuit_sockets(list(mgr.meters.values())) if c["socket_id"] not in mgr.sockets],
@@ -165,7 +165,8 @@ async def ws_save_device(hass: HomeAssistant, msg: dict[str, Any]) -> Any:
 @websocket_api.async_response
 @_guard
 async def ws_save_meter(hass: HomeAssistant, msg: dict[str, Any]) -> Any:
-    return await _mgr(hass).save_meter(msg["meter"], new=msg["new"])
+    m = await _mgr(hass).save_meter(msg["meter"], new=msg["new"])
+    return _mgr(hass).public_meter(m)          # (an OpenDTU's admin password never goes back to the browser)
 
 
 @websocket_api.websocket_command(

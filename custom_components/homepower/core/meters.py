@@ -12,7 +12,15 @@ reads such meters as devices of their own, next to the batteries:
                           Modbus connection, which HomePower already has, so there is no address to give and no second client.
   shelly                  A Shelly energy meter (Pro 3EM, Pro EM, 3EM, EM...), read through Home Assistant's Shelly integration,
                           e.g. the one an EcoFlow STREAM is paired with. Each clamp / phase is a channel.
-  entities                Any other meter or solar inverter that Home Assistant already shows as power (or energy) sensors.
+  apsystems_ez1           An APsystems EZ1 microinverter (plug-in solar, no battery), read over its own local API (#496).
+  opendtu                 Hoymiles microinverters through an OpenDTU radio bridge, read over OpenDTU's web API (#497).
+  entities                Any other meter or solar inverter that Home Assistant already shows as power (or energy) sensors;
+                          found by themselves when another integration reads them (integration_meters: OpenDTU / AhoyDTU over
+                          MQTT, Hoymiles Wi-Fi, APsystems, EcoFlow PowerStream, Enphase, Anker and EcoFlow meters).
+
+A solar inverter may also take an output limit (core/curtail.py, #498): an EZ1 and OpenDTU natively, any other through a
+number entity ("limit_entity", in W, or in % of "rated_w"). HomePower only lowers it, with that setting on, while exporting
+costs money or goes over the export limit, and puts it back afterwards.
 
 Each channel measures the grid (+ importing), solar, the house's whole use (a clamp on the house's own supply, after the
 batteries), one circuit, or nothing HomePower uses. The meter's grid reading is the sum of its grid channels; its solar the
@@ -72,6 +80,8 @@ SOLAR_FLOOR_W = 10.0          # an inverter's standby draw, or a clamp's noise: 
 MAX_METER_W = 200_000.0       # anything bigger is a misread, not a house
 HOUSE_MAX_W = 65_536          # a house's power is under this: a 32-bit pair read in the wrong order is a multiple of it
 _ENTITY_ID = re.compile(r"[a-z0-9_]+\.[a-z0-9_]+")
+NETWORK_DRIVERS = ("anker_meter", "ez1", "opendtu")      # read at an address on the network
+RATED_MAX_W = 20000
 
 # Anker SOLIX Smart Meter Gen 2: input registers (FC04), big-endian words; power in W (+ from the grid), energy in 0.1 kWh.
 ANKER_METER_BLOCKS = ((10620, 28), (10648, 48), (10696, 17))
@@ -113,6 +123,32 @@ KINDS: dict[str, dict[str, Any]] = {
         "setup_help": (
             "Add the Shelly to Home Assistant's own Shelly integration first. Then pick it here: HomePower lists its clamps "
             "and phases, and you say which measures the grid connection and which the solar."),
+    },
+    "apsystems_ez1": {
+        "vendor": "APsystems", "label": "APsystems EZ1 microinverter (plug-in solar, local API)", "driver": "ez1", "limit": True,
+        "connection": [
+            {"k": "host", "label": "IP address of the EZ1", "type": "text", "req": True},
+            {"k": "port", "label": "Port", "type": "number", "req": False, "default": 8050},
+        ],
+        "channels": [{"key": "pv", "label": "Solar output (both panels)", "role": "solar"}],
+        "setup_help": (
+            "In the AP EasyPower app switch the EZ1 to Local Mode (its local API answers only then) and give its IP address here. "
+            "HomePower reads its solar output every few seconds. With 'Limit plug-in solar output' on in Settings it may lower "
+            "the EZ1's output limit while exporting costs money or goes over your export limit, and puts it back afterwards."),
+    },
+    "opendtu": {
+        "vendor": "Hoymiles", "label": "Hoymiles microinverters through OpenDTU (plug-in solar)", "driver": "opendtu", "limit": True,
+        "connection": [
+            {"k": "host", "label": "IP address of the OpenDTU", "type": "text", "req": True},
+            {"k": "port", "label": "Port", "type": "number", "req": False, "default": 80},
+            {"k": "password", "label": "Admin password (only to limit the output)", "type": "password", "req": False},
+        ],
+        "channels": [{"key": "pv", "label": "Solar output (all its inverters)", "role": "solar"}],
+        "setup_help": (
+            "OpenDTU is the radio bridge most Hoymiles HM / HMS microinverters are read through. Give its IP address: every "
+            "inverter on it is added up. The admin password is needed only for 'Limit plug-in solar output' in Settings, which "
+            "uses OpenDTU's non-persistent limit (the inverter's working memory, never its EEPROM). If OpenDTU already sends to "
+            "Home Assistant over MQTT, 'Look for meters' offers each inverter from there instead."),
     },
     "entities": {
         "vendor": "Other", "label": "Other meter or solar inverter (Home Assistant sensors)", "driver": "entities",
@@ -171,7 +207,7 @@ def meter_from_dict(raw: Any) -> dict[str, Any]:
     if spec is None:
         raise ValidationError(f"'{kind}' is not a meter HomePower knows")
     out: dict[str, Any] = {"meter_id": mid, "name": name, "kind": kind}
-    if spec["driver"] in ("anker_meter", "x1_meter"):
+    if spec["driver"] in (*NETWORK_DRIVERS, "x1_meter"):
         conn = raw.get("connection") or {}
         if not isinstance(conn, dict):
             raise ValidationError("the connection settings are not valid")
@@ -184,10 +220,21 @@ def meter_from_dict(raw: Any) -> dict[str, Any]:
             host = _field_text(conn.get("host"), "IP address")
             if not host:
                 raise ValidationError("the meter's IP address is required")
-            out["connection"] = {"host": host, "port": _int(conn.get("port"), "port", 1, 65535, 502),
-                                 "unit_id": _int(conn.get("unit_id"), "unit id", 0, 255, 1)}
-            if serial := _field_text(conn.get("serial"), "serial")[:64]:
-                out["connection"]["serial"] = serial
+            if spec["driver"] != "anker_meter" and (len(host) > 253 or not re.fullmatch(r"[A-Za-z0-9._:\-\[\]%]+", host)):
+                # (it goes into a web address; an Anker meter's, saved before this check, is left as it was)
+                raise ValidationError("the meter's IP address should be an address or a host name")
+            port = next((f.get("default") for f in spec["connection"] if f["k"] == "port"), 502)
+            out["connection"] = {"host": host, "port": _int(conn.get("port"), "port", 1, 65535, port)}
+            if spec["driver"] == "anker_meter":
+                out["connection"]["unit_id"] = _int(conn.get("unit_id"), "unit id", 0, 255, 1)
+                if serial := _field_text(conn.get("serial"), "serial")[:64]:
+                    out["connection"]["serial"] = serial
+            if spec["driver"] == "opendtu":
+                pw = conn.get("password")
+                if pw not in (None, "") and (not isinstance(pw, str) or len(pw) > 64):
+                    raise ValidationError("the OpenDTU admin password is not valid (up to 64 characters)")
+                if pw:
+                    out["connection"]["password"] = pw          # kept exactly as typed
         known = {c["key"]: c for c in spec["channels"]}
         chans = raw.get("channels") or []
         if not isinstance(chans, list) or not all(isinstance(c, dict) for c in chans):
@@ -209,6 +256,14 @@ def meter_from_dict(raw: Any) -> dict[str, Any]:
             raise ValidationError("the same sensor is listed twice")
         if device := _field_text(raw.get("ha_device"), "Home Assistant device")[:64]:
             out["ha_device"] = device       # the Shelly picked in the form (to list its channels again when editing)
+        if limit := _field_text(raw.get("limit_entity"), "output limit"):
+            if not re.fullmatch(r"(number|input_number)\.[a-z0-9_]+", limit):
+                raise ValidationError("the output limit must be a number entity (number.* or input_number.*)")
+            if not measures(out, "solar"):
+                raise ValidationError("an output limit needs a solar sensor on the same meter (it limits that inverter)")
+            out["limit_entity"] = limit
+            if raw.get("rated_w") not in (None, ""):
+                out["rated_w"] = _int(raw.get("rated_w"), "inverter's most output", 30, RATED_MAX_W, 800)
     if not any(c["role"] != "none" for c in out["channels"]):
         raise ValidationError("say what a channel measures (the grid, solar, the house or a circuit): this meter would measure "
                               "nothing HomePower uses")
@@ -432,32 +487,67 @@ def looks_like_anker_meter(model: str | None, serial: str | None, phases: int | 
     return bool(model) and phases in (1, 2) and all(c.isalnum() or c in " -_." for c in str(model))
 
 
-# Meters another integration already reads: their sensors are used as they are (that integration keeps its connection to the
-# meter; an Anker meter takes one Modbus client).
-_OTHER_INTEGRATIONS: dict[str, dict[str, Any]] = {
-    "anker_solix_official": {"source": "Anker SOLIX integration", "channels": (
+# Meters and solar inverters another integration already reads: their sensors are used as they are (that integration keeps its
+# connection; an Anker meter takes one Modbus client). Each: the platform, the unique_id patterns of its channels and, for a
+# solar inverter, of a non-persistent output limit (core/curtail.py) where it has one. A persistent limit (Hoymiles Wi-Fi's,
+# written to the inverter's EEPROM) is never offered: frequent writes would wear it out.
+_HEX_SERIAL = r"^[0-9a-f]{8,16}"
+_OTHER_INTEGRATIONS: tuple[dict[str, Any], ...] = (
+    {"platform": "anker_solix_official", "source": "Anker SOLIX integration", "channels": (
         (re.compile(r"_primary_total_active_power$"), "CT1", "grid"), (re.compile(r"_secondary_total_active_power$"), "CT2", "solar"))},
-    "ecoflow_cloud": {"source": "EcoFlow-Cloud integration", "model": re.compile(r"smart.?meter", re.I), "channels": (
+    {"platform": "ecoflow_cloud", "source": "EcoFlow-Cloud integration", "model": re.compile(r"smart.?meter", re.I), "channels": (
         (re.compile(r"-powGetSysGrid$"), "Grid", "grid"),)},
-}
+    {"platform": "ecoflow_cloud", "source": "EcoFlow-Cloud integration", "model": re.compile(r"power.?stream", re.I), "channels": (
+        # its two solar inputs, not its AC output: with an EcoFlow battery attached that is solar plus the battery
+        (re.compile(r"-20_1\.pv1InputWatts$"), "Solar input 1", "solar"), (re.compile(r"-20_1\.pv2InputWatts$"), "Solar input 2", "solar"))},
+    # OpenDTU (tbnobody/OpenDTU, MqttHandleHass.cpp: "<serial>_ch0_<field>") and AhoyDTU (lumapu/ahoy: "<serial hex>_ch0_P_AC"),
+    # each inverter its own device; channel 0 is the AC side. OpenDTU's non-persistent absolute limit is in W.
+    {"platform": "mqtt", "source": "OpenDTU / AhoyDTU (MQTT)", "channels": (
+        (re.compile(_HEX_SERIAL + r"_ch0_(power|p_ac)$", re.I), "Solar output", "solar"),),
+     "limit": re.compile(_HEX_SERIAL + r"_limit_nonpersistent_absolute$", re.I)},
+    # suaveolent/ha-hoymiles-wifi: "hoymiles_<entry>_sgs_data[<n>].active_power" (tgs_ three-phase), one per inverter
+    {"platform": "hoymiles_wifi", "source": "Hoymiles Wi-Fi integration", "channels": (
+        (re.compile(r"_[st]gs_data\[\d+\]\.active_power$"), "Solar output", "solar"),)},
+    # Home Assistant's own APsystems integration (EZ1): "<device id>_total_power", its output limit "<device id>_output_limit"
+    # (W; working memory on current EZ1 firmware)
+    {"platform": "apsystems", "source": "APsystems integration", "channels": (
+        (re.compile(r"_total_power$"), "Solar output", "solar"),), "limit": re.compile(r"_output_limit$")},
+    # Home Assistant's own Enphase Envoy integration: "<serial>_production", the solar made now
+    {"platform": "enphase_envoy", "source": "Enphase Envoy integration", "channels": (
+        (re.compile(r"^\d+_production$"), "Solar output", "solar"),)},
+)
+INTEGRATION_PLATFORMS = tuple(dict.fromkeys(spec["platform"] for spec in _OTHER_INTEGRATIONS))
 
 
 def integration_meters(sensors: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Meters set up in Anker's official integration or the EcoFlow-Cloud integration, from Home Assistant's sensors
-    ({entity_id, unique_id, platform, device_id, device_name, device_model}), as meters ready to add."""
+    """Meters and solar inverters set up in other integrations, from Home Assistant's entities ({entity_id, unique_id, platform,
+    device_id, device_name, device_model, domain}: sensors, and number entities for an output limit), as meters ready to add."""
     by_dev: dict[str, dict[str, Any]] = {}
+    limits: dict[str, str] = {}
     for s in sensors:
-        spec = _OTHER_INTEGRATIONS.get(str(s.get("platform")))
-        if spec is None or not s.get("device_id"):
+        if not s.get("device_id"):
             continue
-        if "model" in spec and not spec["model"].search(str(s.get("device_model") or "")):
-            continue          # an EcoFlow battery has a grid figure too: only its Smart Meter is a meter
-        for rx, label, role in spec["channels"]:
-            if rx.search(str(s.get("unique_id") or "")):
-                d = by_dev.setdefault(s["device_id"], {"kind": "entities", "name": s.get("device_name") or "Smart meter",
-                                                       "source": spec["source"], "ha_device": s["device_id"], "channels": []})
-                d["channels"].append({"entity": s["entity_id"], "label": label, "role": role, "invert": False})
-    return [d for d in by_dev.values() if d["channels"]]
+        uid = str(s.get("unique_id") or "")
+        for spec in _OTHER_INTEGRATIONS:
+            if spec["platform"] != s.get("platform"):
+                continue
+            if "model" in spec and not spec["model"].search(str(s.get("device_model") or "")):
+                continue          # an EcoFlow battery has a grid figure too: only its Smart Meter is a meter
+            if s.get("domain", "sensor") != "sensor":
+                if "limit" in spec and spec["limit"].search(uid):
+                    limits.setdefault(s["device_id"], s["entity_id"])
+                continue
+            for rx, label, role in spec["channels"]:
+                if rx.search(uid):
+                    d = by_dev.setdefault(s["device_id"], {"kind": "entities", "name": s.get("device_name") or "Smart meter",
+                                                           "source": spec["source"], "ha_device": s["device_id"], "channels": []})
+                    if all(c["entity"] != s["entity_id"] for c in d["channels"]):
+                        d["channels"].append({"entity": s["entity_id"], "label": label, "role": role, "invert": False})
+    out = [d for d in by_dev.values() if d["channels"]]
+    for d in out:
+        if d["ha_device"] in limits and measures(d, "solar"):
+            d["limit_entity"] = limits[d["ha_device"]]
+    return out
 
 
 def not_added(found: list[dict[str, Any]], meters: list[dict[str, Any]]) -> list[dict[str, Any]]:

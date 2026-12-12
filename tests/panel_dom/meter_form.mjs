@@ -1,5 +1,6 @@
 // The Meters tab and its form: an Anker Smart Meter Gen 2 (address and what each clamp set
-// measures), a Shelly found in Home Assistant (its channels with their usual roles), and any other meter's sensors.
+// measures), a Shelly found in Home Assistant (its channels with their usual roles), any other meter's sensors (and an output limit),
+// and plug-in solar read at an address (an APsystems EZ1, an OpenDTU) with the card's "Output limited" chip.
 // usage: node meter_form.mjs [payload.json]
 import fs from "fs";
 import { JSDOM } from "jsdom";
@@ -254,5 +255,71 @@ must("Test of a house meter: its house figure, no grid check", /House 900 W/.tes
 el._hass.callWS = callWas; el._closeModal();
 el.live = { ...el.live, meters: { sub: { online: true, missing: ["house", "circuit"], channels: {}, info: {} } } }; el.tab = "meters"; el._render();
 must("a part with no reading is named in words", /No house use or circuit reading/.test(root.textContent), root.textContent.slice(0, 600));
+// plug-in solar (#496-#498): an EZ1 and an OpenDTU read at an address; the OpenDTU password never comes back to the panel
+el._closeModal();
+el.data = { ...el.data, meter_catalogue: payload.get.meter_catalogue };
+must("the backend sends the EZ1 and OpenDTU kinds", payload.get.meter_catalogue.kinds.apsystems_ez1?.driver === "ez1" && payload.get.meter_catalogue.kinds.opendtu?.driver === "opendtu");
+el._meterModal({ kind: "apsystems_ez1", name: "", channels: [], connection: {} }, true); await wait(30);
+must("EZ1: address and port 8050, no password, no clamp hint", !!root.getElementById("mc-host") && root.getElementById("mc-port").value === "8050" && !root.getElementById("mc-password")
+  && !/CT1 is normally/.test(root.getElementById("mt-form").textContent), root.getElementById("mt-form").innerHTML.slice(0, 300));
+root.getElementById("mc-host").value = "192.168.1.60"; root.getElementById("mc-port").value = ""; root.getElementById("mt-name").value = "Balcony";
+m = el._collectMeter();
+must("EZ1: collected with its port when left empty, and its solar part", m.kind === "apsystems_ez1" && m.connection.host === "192.168.1.60" && m.connection.port === 8050
+  && !("password" in m.connection) && m.channels.length === 1 && m.channels[0].key === "pv" && m.channels[0].role === "solar", JSON.stringify(m));
+el._closeModal();
+el._meterModal({ kind: "opendtu", name: "", channels: [], connection: {} }, true); await wait(30);
+const pw = root.getElementById("mc-password");
+must("OpenDTU: port 80 and a password box, empty with no 'saved' hint", root.getElementById("mc-port").value === "80" && pw && pw.type === "password" && pw.value === "" && !pw.placeholder);
+root.getElementById("mc-host").value = "10.0.0.9"; pw.value = "s3cret";
+m = el._collectMeter();
+must("OpenDTU: the password typed is sent", m.connection.host === "10.0.0.9" && m.connection.port === 80 && m.connection.password === "s3cret", JSON.stringify(m));
+el._closeModal();
+el._meterModal({ meter_id: "dtu", name: "DTU", kind: "opendtu", connection: { host: "10.0.0.9", port: 80, secret_saved: true, password: "should-not-show" }, channels: [{ key: "pv", label: "Solar output (all its inverters)", role: "solar" }] }, false); await wait(30);
+must("OpenDTU edit: the box stays empty and says one is saved", root.getElementById("mc-password").value === "" && /Saved/.test(root.getElementById("mc-password").placeholder)
+  && !root.getElementById("mt-form").innerHTML.includes("should-not-show"));
+m = el._collectMeter();
+must("...and saving with it empty sends empty (the server keeps the saved one)", m.connection.password === "" && m.connection.host === "10.0.0.9", JSON.stringify(m));
+el._closeModal();
+
+// a meter of Home Assistant sensors with an output limit, and its most output
+el._hass.states["number.inverter_limit"] = { state: "800", attributes: { friendly_name: "Inverter limit", unit_of_measurement: "W" } };
+el._meterModal({ kind: "entities", name: "", channels: [], connection: {} }, true); await wait(30);
+must("Other: a limit picker of number entities, none picked", root.getElementById("mt-limit")?.value === "" && [...root.querySelectorAll("#mt-limit option")].some((o) => o.value === "number.inverter_limit")
+  && ![...root.querySelectorAll("#mt-limit option")].some((o) => o.value === "sensor.inverter_power"));
+root.getElementById("mt-solar").value = "sensor.inverter_power"; root.getElementById("mt-rated").value = "800"; root.getElementById("mt-name").value = "Balcony";
+m = el._collectMeter();
+must("Other: no limit picked sends no limit and no most output", !("limit_entity" in m) && !("rated_w" in m), JSON.stringify(m));
+root.getElementById("mt-limit").value = "number.inverter_limit";
+m = el._collectMeter();
+must("Other: the limit and its most output are sent", m.limit_entity === "number.inverter_limit" && m.rated_w === 800, JSON.stringify(m));
+el._closeModal();
+el._meterModal({ meter_id: "bal", name: "Balcony", kind: "entities", limit_entity: "number.gone_limit", rated_w: 600, channels: [{ key: "sensor.inverter_power", entity: "sensor.inverter_power", role: "solar" }] }, false); await wait(30);
+must("Other edit: a saved limit Home Assistant does not show now is kept, with its most output",
+  root.getElementById("mt-limit").value === "number.gone_limit" && /not found now/.test(root.getElementById("mt-limit").textContent) && root.getElementById("mt-rated").value === "600");
+m = el._collectMeter();
+must("...and saved again", m.limit_entity === "number.gone_limit" && m.rated_w === 600, JSON.stringify(m));
+el._closeModal();
+
+// the card: the limit HomePower set, and an inverter's own energy counts
+el.data = { ...el.data, meters: [{ meter_id: "bal", name: "Balcony", kind: "apsystems_ez1", connection: { host: "x" }, channels: [{ key: "pv", label: "Solar output (both panels)", role: "solar" }] }] };
+el.live = { ...el.live, meters: { bal: { online: true, solar_w: 640, channels: { pv: 640 }, info: { today_kwh: 1.234, lifetime_kwh: 456.78 } } }, curtail: { bal: { limit_w: 300, why: "price", export_limit_w: null } } };
+el.tab = "meters"; el._render();
+const chip = root.querySelector(".chip.warn");
+must("card: an 'Output limited to' chip with why", chip && /Output limited to 300 W: exporting costs money now/.test(chip.textContent), chip && chip.outerHTML);
+el.live = { ...el.live, curtail: { bal: { limit_w: 300, why: "limit", export_limit_w: 600 } } }; el._render();
+must("card: over the export limit, with the limit", /Output limited to 300 W: over the export limit \(600 W\)/.test(root.textContent));
+must("card: the inverter's energy today and in all", /1\.23 kWh today, 456\.8 kWh in all/.test((root.querySelector(".mt-details") || {}).textContent || ""), (root.querySelector(".mt-details") || {}).textContent);
+el.live = { ...el.live, meters: { bal: { online: true, solar_w: 0, channels: { pv: 0 }, info: { asleep: true } } } }; el._render();
+must("card: an inverter asleep says so", /Asleep \(it runs on its panels\)/.test((root.querySelector(".mt-details") || {}).textContent || ""));
+el.live = { ...el.live, curtail: {} }; el._render();
+must("card: no chip once the limit is put back", !/Output limited/.test(root.textContent));
+el.live = { ...el.live, curtail: undefined }; el._render();
+must("card: no chip from a backend that sends no curtail", !/Output limited/.test(root.textContent));
+
+// Settings: the switch, off by default, sent with the rest
+el.tab = "settings"; el._render(); await wait(30);
+const sw = root.getElementById("st-solar_curtail");
+must("Settings: a 'Limit plug-in solar output' switch, off by default", sw && sw.type === "checkbox" && sw.checked === !!(payload.get.settings || {}).solar_curtail && !(payload.get.settings || {}).solar_curtail
+  && /Limit plug-in solar output/.test(sw.parentElement.textContent));
 console.log(failures ? `${failures} FAILED` : "all meter form checks passed");
 process.exit(failures ? 1 : 0);

@@ -28,6 +28,7 @@ if TYPE_CHECKING:
 METER_MAX_RISE_KWH = 50.0
 METER_DIP_S = 600.0         # an Anker meter's counter read lower than before: a misread until it has stayed lower this long
 METER_HOLD_S = 60          # a smart meter's last reading is kept this long through failed reads
+CURTAIL_TIMEOUT_S = 10.0   # an inverter's output limit read or set
 
 
 class CoordMetersMixin:
@@ -44,6 +45,8 @@ class CoordMetersMixin:
         meters: list[tuple[dict[str, Any], Any]]
         settings: AppSettings
         solar_ext_source: str
+        _export_price_now: Any
+        _live_grid: Any
 
     def set_meters(self, meters: list[tuple[dict[str, Any], Any]]) -> None:
         """The smart meters to read (manager.build_meters): readings of a removed meter are forgotten."""
@@ -272,3 +275,109 @@ class CoordMetersMixin:
                     continue                                       # the first count, a reset, or a jump (x10 steps): a new start
                 into = ("_out" if end == "import" else "_in") if c.get("invert") else ("_in" if end == "import" else "_out")
                 totals[gkey + into] = totals.get(gkey + into, 0.0) + rise
+
+    # ------------------------------------------------------------------ limiting plug-in solar output (#498, core/curtail.py)
+
+    def _init_curtail(self, d: dict[str, Any]) -> None:
+        from .core import curtail
+
+        raw = d.get("curtail")
+        kept: dict[Any, Any] = raw if isinstance(raw, dict) else {}
+        self.curtail_held: dict[str, curtail.Held] = {k: h for k, v in kept.items() if isinstance(k, str) and (h := curtail.held_from(v))}
+        self._curtail_at = -1e18
+        self._curtail_over = 0
+        self._curtail_why = ""
+        self._curtail_code = ""
+
+    def curtail_dump(self) -> dict[str, Any]:
+        from .core.curtail import held_dump
+
+        return held_dump(getattr(self, "curtail_held", {}))
+
+    def _limiters(self) -> dict[str, Any]:
+        """The meters whose solar inverter takes an output limit HomePower can set: meter id -> its reader."""
+        from .core.meters import measures
+
+        return {m["meter_id"]: src for m, src in self.meters
+                if measures(m, "solar") and getattr(src, "can_limit", None) is not None and src.can_limit()}
+
+    async def _curtail_solar(self, now: Any, wall: float, rates: Any) -> None:
+        """Every half minute: plug-in solar turned down while exporting does harm, and back up afterwards (core/curtail.py)."""
+        from .core import curtail
+
+        held: dict[str, curtail.Held] = getattr(self, "curtail_held", {})
+        s = self.settings
+        if not s.solar_curtail and not held:
+            return
+        if wall - self._curtail_at < curtail.EVERY_S:
+            return
+        self._curtail_at = wall
+        srcs = self._limiters()
+        if not srcs and not held:
+            return
+        exp = self._export_price_now(rates, now) if rates is not None else None
+        active = bool(s.solar_curtail and not getattr(self, "paused", False) and not s.dry_run)
+        allow = curtail.allowance(active, exp, s.engine.export_limit_w)
+        if allow is not None:
+            self._curtail_why = curtail.reason(exp, s.engine.export_limit_w)
+            self._curtail_code = curtail.reason_code(exp)
+        invs: list[curtail.Inverter] = []
+        for mid, src in srcs.items():
+            r = self.meter_readings.get(mid)
+            if mid not in held and (allow is None or (r is not None and r.info.get("asleep"))):
+                continue                                    # nothing to do with this one: not asked, or asleep for the night
+            try:
+                lim, lo, hi = await asyncio.wait_for(src.limit_get(), CURTAIL_TIMEOUT_S)
+            except Exception as err:  # noqa: BLE001 - one inverter that cannot be read is left alone, never stops control
+                self._log_failure(f"curtail {mid}", "could not read the output limit of %s: %s", mid, err)
+                continue
+            invs.append(curtail.Inverter(mid, lim, lo, hi, r.solar_w if r is not None and r.online else None))
+        for mid in [m for m in held if m not in srcs]:
+            held.pop(mid)        # (removed, or no longer limited: delete_meter / save_meter put its limit back, or could not)
+        actions, new_held, self._curtail_over = curtail.decide(allow, self._live_grid(), invs, held, self._curtail_over)
+        names = {m["meter_id"]: m["name"] for m, _src in self.meters}
+        for mid, watts in actions:
+            try:
+                await asyncio.wait_for(srcs[mid].limit_set(watts), CURTAIL_TIMEOUT_S)
+            except Exception as err:  # noqa: BLE001 - tried again at the next check
+                self._log_failure(f"curtail {mid}", "could not set the output limit of %s: %s", mid, err)
+                if mid in held:
+                    new_held[mid] = held[mid]               # still HomePower's: put back at a later check
+                else:
+                    new_held.pop(mid, None)                 # never set: nothing to put back
+                continue
+            what = f"limited to {watts:.0f} W ({self._curtail_why})" if mid in new_held else f"put back to {watts:.0f} W"
+            self._log("solar", f"{names.get(mid, mid)} output {what}")
+        self.curtail_held = new_held
+
+    async def release_curtail(self, only: str | None = None) -> None:
+        """Every output limit HomePower lowered put back (or one meter's, `only`, before it is removed). A limit that cannot be
+        put back stays held (and saved), to be put back next time."""
+        from .core import curtail
+
+        held: dict[str, curtail.Held] = getattr(self, "curtail_held", {})
+        srcs = {m["meter_id"]: src for m, src in self.meters}
+        names = {m["meter_id"]: m["name"] for m, _src in self.meters}
+        for mid, h in list(held.items()):
+            if only is not None and mid != only:
+                continue
+            src = srcs.get(mid)
+            if src is None or getattr(src, "limit_get", None) is None:
+                held.pop(mid)
+                continue
+            try:
+                lim, _lo, hi = await asyncio.wait_for(src.limit_get(), CURTAIL_TIMEOUT_S)
+                inv = curtail.Inverter(mid, lim, 0.0, hi, None)
+                if curtail.is_ours(inv, h):
+                    await asyncio.wait_for(src.limit_set(curtail.back_to(inv, h)), CURTAIL_TIMEOUT_S)
+                    self._log("solar", f"{names.get(mid, mid)} output limit put back to {curtail.back_to(inv, h):.0f} W")
+                held.pop(mid)
+            except Exception:  # noqa: BLE001 - stopping must still finish
+                _LOGGER.warning("could not put the output limit of %s back", mid, exc_info=True)
+
+    def curtail_view(self) -> dict[str, Any]:
+        """For the panel: each meter whose output HomePower holds lower now, and why ('price' or 'limit', said by the panel)."""
+        held = getattr(self, "curtail_held", {})
+        lim = self.settings.engine.export_limit_w
+        return {mid: {"limit_w": round(h.set_to), "base_w": None if h.base is None else round(h.base), "why": self._curtail_code,
+                      "export_limit_w": lim} for mid, h in held.items()}

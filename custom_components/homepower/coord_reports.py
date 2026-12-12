@@ -64,6 +64,7 @@ class ReportsMixin:
         alert_label: Any
         _meters_for_report: Any
         meters_view: Any
+        curtail_view: Any
         sockets_view: Any
         sockets: list[dict[str, Any]]
         socket_readings: dict[str, dict[str, Any]]
@@ -629,7 +630,7 @@ class ReportsMixin:
         house_w = self._house_now(actuals)
         return {
             "devices": out,
-            "meters": self.meters_view(),
+            "meters": self.meters_view(), "curtail": self.curtail_view(),
             "sockets": self.sockets_view(now), "socket_flow": self.socket_flow(house_w),
             "solar_ext_w": None if self.solar_ext_w is None else round(self.solar_ext_w), "solar_ext_source": self.solar_ext_source,
             "events": [list(e) for e in list(self._snap.events)[-60:]],

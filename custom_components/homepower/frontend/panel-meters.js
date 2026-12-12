@@ -5,6 +5,7 @@ export default (U) => {
   const { esc, fmtW, slug, _t, en } = U;
   const ROLE_LABEL = { grid: _t("meters.grid_connection_importing"), solar: _t("meters.solar_another_inverter"), house: _t("meters.house_use_all_of_it_after"),
     circuit: _t("meters.a_circuit_shown_as_a_socket"), none: _t("meters.not_used") };
+  const NETWORK = ["anker_meter", "ez1", "opendtu"];      // meters read at an address on the network (core/meters.NETWORK_DRIVERS)
   const hint = (t) => `<span class="hint" style="font-size:12px;color:var(--secondary-text-color)">${t}</span>`;
   return {
   get _meterCat() { return this.data.meter_catalogue || { kinds: {}, roles: ["grid", "solar", "house", "circuit", "none"] }; },
@@ -25,6 +26,9 @@ export default (U) => {
       if (r.grid_w != null) chips.push(`<span class="chip">${_t("meters.grid", { p0: fmtW(Math.abs(r.grid_w)), p1: r.grid_w >= 0 ? _t("meters.import") : _t("meters.export") })}</span>`);
       if (r.solar_w != null) chips.push(`<span class="chip"><ha-icon icon="mdi:solar-power" style="--mdc-icon-size:14px"></ha-icon>${_t("meters.solar", { p0: fmtW(r.solar_w) })}</span>`);
       if (r.house_w != null) chips.push(`<span class="chip"><ha-icon icon="mdi:home-lightning-bolt" style="--mdc-icon-size:14px"></ha-icon>${_t("meters.house", { p0: fmtW(r.house_w) })}</span>`);
+      const cut = ((this.live && this.live.curtail) || {})[m.meter_id];
+      const why = !cut ? "" : cut.why === "price" ? _t("meters.exporting_costs_money_now") : cut.why === "limit" ? _t("meters.over_the_export_limit", { p0: fmtW(cut.export_limit_w || 0) }) : "";
+      if (cut) chips.push(`<span class="chip warn" title="${esc(why)}"><ha-icon icon="mdi:solar-power-variant" style="--mdc-icon-size:14px"></ha-icon>${esc(_t("meters.output_limited_to", { p0: fmtW(cut.limit_w) }))}${why ? esc(`: ${why}`) : ""}</span>`);
       const chans = (m.channels || []).map((c) => `${esc(c.label || c.key)}: ${ROLE_LABEL[c.role] ? esc(ROLE_LABEL[c.role].split(" (")[0]) : esc(c.role)}${r.channels && r.channels[c.key] != null ? " · " + fmtW(r.channels[c.key]) : ""}`).join("<br>");
       const info = r.info || {};
       const via = m.kind === "anker_x1_meter" && (this.data.devices || []).find((d) => d.device_id === (m.connection || {}).battery);
@@ -62,6 +66,8 @@ export default (U) => {
     const v = (info.voltage || []).filter((x) => n(x) && x > 0);
     if (v.length) rows.push(`${_t("meters.voltage", { p0: v.map((x) => `${Math.round(x)} V`).join(" / ") })}`);
     if (n(info.ct1_pf)) rows.push(_t("meters.power_factor", { p0: info.ct1_pf.toFixed(2) }));
+    if (info.asleep) rows.push(_t("meters.asleep_for_the_night_it_runs"));
+    if (n(info.today_kwh) || n(info.lifetime_kwh)) rows.push(`${n(info.today_kwh) ? _t("meters.kwh_today", { p0: info.today_kwh.toFixed(2) }) : ""}${n(info.today_kwh) && n(info.lifetime_kwh) ? ", " : ""}${n(info.lifetime_kwh) ? _t("meters.kwh_in_all", { p0: info.lifetime_kwh.toFixed(1) }) : ""}`);
     if (n(info.ct1_import_kwh) || n(info.ct1_export_kwh)) rows.push(_t("meters.meter_s_own_count", { p0: n(info.ct1_import_kwh) ? info.ct1_import_kwh.toFixed(1) + _t("meters.kwh_imported") : "", p1: n(info.ct1_import_kwh) && n(info.ct1_export_kwh) ? ", " : "", p2: n(info.ct1_export_kwh) ? info.ct1_export_kwh.toFixed(1) + _t("meters.kwh_exported") : "" }));
     return rows.length ? `<div class="sub mt-details" style="font-size:12px;color:var(--secondary-text-color);margin-top:6px">${rows.map(esc).join(" · ")}</div>` : "";
   },
@@ -107,6 +113,13 @@ export default (U) => {
     return `<option value="">${_t("meters.none")}</option>` + missing + list.replace(`value="${esc(sel)}"`, `value="${esc(sel)}" selected`);
   },
 
+  // An output limit: a number entity (a saved one Home Assistant does not show right now is kept, as for a sensor).
+  _meterLimitOpts(sel) {
+    const list = this._entityOptions(["number", "input_number"]);
+    const missing = sel && !list.includes(`value="${esc(sel)}"`) ? `<option value="${esc(sel)}" selected>${_t("meters.not_found_now", { p0: esc(sel) })}</option>` : "";
+    return `<option value="">${_t("meters.none")}</option>` + missing + list.replace(`value="${esc(sel)}"`, `value="${esc(sel)}" selected`);
+  },
+
   // Any other meter's circuits: a sensor and a name each (each is shown as a socket).
   _renderCircuitRows() {
     const box = this.shadowRoot.getElementById("mt-circs");
@@ -127,13 +140,16 @@ export default (U) => {
     const r = this.shadowRoot, k = this._meterCat.kinds[kind] || {}, d = this._meterDraft || {};
     r.getElementById("mt-help").innerHTML = k.setup_help ? `<p class="hint" style="font-size:13px;color:var(--secondary-text-color)">${esc(k.setup_help)}</p>` : "";
     const box = r.getElementById("mt-form");
-    if (k.driver === "anker_meter") {
+    if (NETWORK.includes(k.driver)) {     // read at an address: an Anker meter, an EZ1, an OpenDTU
       const conn = d.kind === kind ? d.connection || {} : {};
       const given = Object.fromEntries((d.kind === kind ? d.channels || [] : []).map((c) => [c.key, c]));
       this._meterChannels = k.channels.map((c) => ({ key: c.key, label: (given[c.key] || {}).label || c.label, role: (given[c.key] || c).role, invert: !!(given[c.key] || {}).invert }));
-      box.innerHTML = `<div class="three">${k.connection.map((f) => `<div class="f"><label>${esc(f.label)}</label><input type="${f.type === "number" ? "number" : "text"}" id="mc-${f.k}" value="${esc(conn[f.k] ?? f.default ?? "")}"></div>`).join("")}</div>
+      const field = (f) => f.type === "password"
+        ? `<div class="f"><label>${esc(f.label)}</label><input type="password" id="mc-${f.k}" autocomplete="new-password" value="" placeholder="${conn.secret_saved ? _t("meters.saved_leave_empty_to_keep_it") : ""}"></div>`
+        : `<div class="f"><label>${esc(f.label)}</label><input type="${f.type === "number" ? "number" : "text"}" id="mc-${f.k}" value="${esc(conn[f.k] ?? f.default ?? "")}"></div>`;
+      box.innerHTML = `<div class="three">${k.connection.map(field).join("")}</div>
         ${this._meterChannels.map((c, i) => this._channelRow(i, c, esc(c.label))).join("")}
-        ${hint(_t("meters.ct1_is_normally_the_grid_connection"))}`;
+        ${k.driver === "anker_meter" ? hint(_t("meters.ct1_is_normally_the_grid_connection")) : ""}`;
       return;
     }
     if (k.driver === "x1_meter") {        // the X1's own meter: pick the X1; read through it, so no address
@@ -174,6 +190,9 @@ export default (U) => {
       ${hint(_t("meters.either_one_is_enough_the_solar"))}
       <div class="f" style="margin-top:10px"><label for="mt-house">${_t("meters.house_use_sensor_the_house_s")}</label><select id="mt-house">${opts((by.house || {}).entity || "")}</select></div>
       <label style="display:flex;gap:6px;align-items:center;margin:4px 0 10px"><input type="checkbox" id="mt-house-inv" ${(by.house || {}).invert ? "checked" : ""}>${_t("meters.reverse_it_reads_negative_while_the")}</label>
+      <div class="two" style="margin-top:10px"><div class="f"><label for="mt-limit">${_t("meters.output_limit_of_that_solar_inverter")}</label><select id="mt-limit">${this._meterLimitOpts(d.kind === kind ? d.limit_entity || "" : "")}</select></div>
+        <div class="f"><label for="mt-rated">${_t("meters.its_most_output_w_needed_for")}</label><input type="number" id="mt-rated" min="30" max="20000" value="${esc(d.kind === kind && d.rated_w ? d.rated_w : "")}"></div></div>
+      ${hint(_t("meters.only_used_with_limit_plug_in"))}
       <div id="mt-circs"></div><button class="btn sm" data-act="add-circuit-meter"><ha-icon icon="mdi:plus" style="--mdc-icon-size:16px"></ha-icon>${_t("meters.add_a_circuit")}</button>
       ${hint(_t("meters.a_meter_that_measures_the_house"))}`;
     this._renderCircuitRows();
@@ -197,6 +216,10 @@ export default (U) => {
       out.connection = { host: v("mc-host"), port: +v("mc-port") || 502, unit_id: v("mc-unit_id") === "0" ? 0 : +v("mc-unit_id") || 1 };
       const old = (this._meterDraft || {}).connection || {};
       if (old.serial && old.host === out.connection.host) out.connection.serial = old.serial;
+    } else if (NETWORK.includes(k.driver)) {
+      const port = (k.connection.find((f) => f.k === "port") || {}).default;
+      out.connection = { host: v("mc-host"), port: +v("mc-port") || port };
+      if (k.connection.some((f) => f.k === "password")) out.connection.password = (r.querySelector("#mc-password") || {}).value || "";
     }
     if (k.driver === "x1_meter") out.connection = { battery: v("mc-battery") };
     if (this._meterChannels) {
@@ -206,6 +229,7 @@ export default (U) => {
       if (v("mt-grid")) out.channels.push({ entity: v("mt-grid"), label: _t("meters.grid_2"), role: "grid", invert: !!(r.getElementById("mt-grid-inv") || {}).checked });
       if (v("mt-solar") && v("mt-solar") !== v("mt-grid")) out.channels.push({ entity: v("mt-solar"), label: _t("meters.solar_2"), role: "solar", invert: false });
       const taken = () => new Set(out.channels.map((c) => c.entity));
+      if (v("mt-limit")) { out.limit_entity = v("mt-limit"); if (v("mt-rated")) out.rated_w = +v("mt-rated"); }
       if (v("mt-house") && !taken().has(v("mt-house"))) out.channels.push({ entity: v("mt-house"), label: _t("meters.house_2"), role: "house", invert: !!(r.getElementById("mt-house-inv") || {}).checked });
       this._keepCircuitRows();
       for (const c of this._meterCircuits || []) {

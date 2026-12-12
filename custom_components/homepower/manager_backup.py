@@ -92,7 +92,9 @@ class BackupMixin:
             devices.append(d)
         if not include_secrets:          # Pushover's keys (#294) blanked like the EcoFlow ones
             settings = {**settings, **{k: "" for k in ("pushover_user", "pushover_token") if settings.get(k)}}
-        return {"homepower_export": 1, "includes_secrets": include_secrets, "devices": devices, "meters": list(self.meters.values()),
+        meters = [m if include_secrets or not (m.get("connection") or {}).get("password")
+                  else {**m, "connection": {**m["connection"], "password": ""}} for m in self.meters.values()]
+        return {"homepower_export": 1, "includes_secrets": include_secrets, "devices": devices, "meters": meters,
                 "sockets": list(getattr(self, "sockets", {}).values()),
                 "schedules": list(self.schedules.values()), "goals": list(self.goals.values()),
                 "scenes": list(self.scenes.values()), "settings": settings,
