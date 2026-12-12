@@ -81,6 +81,17 @@ async def main():
         await coord.async_refresh()
         diag = coord.diagnostics()
         assert diag["sessy"]["connection"]["password"] == "***", diag["sessy"]
+
+        # a deleted HomeWizard battery's paired tokens go with it (#486), unless another battery uses that address
+        hw = {"kind": "homewizard_plugin_battery", "capacity_wh": 2700, "max_charge_w": 800, "max_discharge_w": 800}
+        await mgr.save_device({**hw, "device_id": "hw1", "name": "HW1", "connection": {"host": "10.0.0.20", "battery_host": "10.0.0.21"}})
+        await mgr.save_device({**hw, "device_id": "hw2", "name": "HW2", "connection": {"host": "10.0.0.20"}})
+        for host in ("10.0.0.20", "10.0.0.21"):
+            mgr._keep_hw_token(host, "T" + host[-1])
+        await mgr.delete_device("hw1")
+        assert "10.0.0.21" not in mgr.hw_tokens and mgr.hw_tokens["10.0.0.20"] == {"token": "T0"}     # (hw2's meter stays)
+        await mgr.delete_device("hw2")
+        assert "10.0.0.20" not in mgr.hw_tokens and mgr.hw_tokens == {"10.0.0.15": {"token": "BATTOKEN"}}
     finally:
         await h.stop()
     print("VENDOR BATTERIES OK")

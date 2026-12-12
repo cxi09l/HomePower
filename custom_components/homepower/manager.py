@@ -315,6 +315,13 @@ class HomePowerManager(MetersMixin, SocketsMixin, IhdMixin, DetailsMixin, Backup
             return
         self.hass.async_create_task(self._save())
 
+    def _forget_hw_tokens(self, gone: dict[str, Any]) -> None:
+        """A deleted HomeWizard battery's paired tokens (#486), unless another battery still uses that address."""
+        conn = gone.get("connection") or {}
+        used = {(d.get("connection") or {}).get(k) for d in self.devices.values() for k in ("host", "battery_host")}
+        for host in {conn.get("host"), conn.get("battery_host")} - used - {None, ""}:
+            self.hw_tokens.pop(str(host), None)
+
     def _keep_orig(self, device_id: str, value: dict[str, Any] | None) -> None:
         """An EcoFlow battery's own settings were remembered (or handed back): keep them across a restart."""
         if value:
@@ -695,7 +702,8 @@ class HomePowerManager(MetersMixin, SocketsMixin, IhdMixin, DetailsMixin, Backup
                 raise ValidationError("this battery is being held by HomePower and could not be handed back to its own control just now. "
                                       "Try again in a minute (or use Safe mode first); it was not deleted.")
         self.register_notes.pop(device_id, None)
-        self.devices.pop(device_id, None)
+        gone = self.devices.pop(device_id, None) or {}
+        self._forget_hw_tokens(gone)
         self.forced.discard(device_id)
         self.tests.pop(device_id, None)
         self.ecoflow_orig.pop(device_id, None)

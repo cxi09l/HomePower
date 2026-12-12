@@ -934,7 +934,9 @@ state, so a Home Assistant restart while a battery is held does not lose it.
 When no schedule, goal or override needs it any more; when you switch control off for it (monitor-only); when you delete
 it; on **Safe mode**; when HomePower is reloaded, removed or Home Assistant shuts down; after a restart if it was left
 held; from the *Hand back to Auto* button on a phone alert. **Pause** does not hand back: it leaves batteries as they are
-(except that an Anker X1 is no longer kept alive while paused, so its watchdog returns it to its own control after 10 minutes).
+(except that an Anker X1 is no longer kept alive while paused, so its watchdog returns it to its own control after 10 minutes;
+likewise a command that runs out on the battery's side is no longer renewed, so an AlphaESS, Huawei, Solis, SolaX, FoxESS,
+SolarEdge, Victron or Hoymiles battery goes back to its own control within minutes).
 
 A hand-back that fails (the battery is offline, EcoFlow's cloud refuses or rate-limits it) is retried until it works,
 and a *command failed* alert says so meanwhile. If Home Assistant stops while a battery is held, nothing is handed back

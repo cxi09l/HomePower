@@ -165,8 +165,12 @@ def test_held_command_is_sent_again(monkeypatch):
     fake.put("i", 33133, [0] * 8)
     run(d.apply(Desired(Mode.CHARGE, 1000)))
     n = len(fake.writes)
+    run(d.renew())
+    assert len(fake.writes) == n                      # (not due yet)
     d._sent_at -= 61
     run(d.read())
+    assert len(fake.writes) == n                      # reading never writes (#492): the controller renews
+    run(d.renew())
     assert len(fake.writes) == n + 3                  # force mode, power, timeout again
     run(d.apply(Desired(Mode.AUTO)))
     assert d._held is None
@@ -209,6 +213,21 @@ def test_alphaess():
 
 
 # ---------------------------------------------------------------- Huawei
+def test_a_failed_command_never_has_the_old_one_renewed():
+    """#491: a hand-back that fails part-way (the stop written, the tidy-up refused) must not leave the forced charge being
+    sent again by the renewal: the battery's own timeout ends it, and the controller retries."""
+    d, fake, _ = make(HuaweiDriver)
+    run(d.apply(Desired(Mode.CHARGE, 2000)))
+    fake.fail[("w", 47249)] = 4
+    with pytest.raises(ModbusError):
+        run(d.apply(Desired(Mode.AUTO)))
+    assert fake.h[47100] == 0 and d._held is None
+    d._sent_at -= 999
+    n = len(fake.writes)
+    run(d.renew())
+    assert len(fake.writes) == n and fake.h[47100] == 0
+
+
 def test_huawei():
     d, fake, _ = make(HuaweiDriver)
     fake.put("h", 37000, [2, *words32(800), 0, 512])
@@ -274,6 +293,14 @@ def test_marstek(model):
     assert p["serial"] == "VE" and p["capacity_wh"] == 5120 and p["max_charge_w"] == 2500 and "Marstek" in p["model"]
     fake.fail[("h", 31000)] = fake.fail[("h", 32105)] = 2
     assert run(d.probe())["capacity_wh"] is None
+
+
+def test_marstek_lifetime_counters_are_unsigned():
+    """#484: both lifetime counters are unsigned (the discharged one was read signed: a large count showed negative)."""
+    d, fake, _ = make(MarstekDriver, conn={"model": "e_v3"})
+    fake.put("h", 33000, [0x8000, 0, 0x8000, 0])
+    a = run(d.read())
+    assert a.own_kwh == (0x80000000 / 100, 0x80000000 / 100) and d.last_quota["discharged"] > 0
 
 
 # ---------------------------------------------------------------- Solis
@@ -606,12 +633,9 @@ def test_sunsynk_three_phase_switches_on_today():
     _ss(fake, "three")                                        # 2026-12-12 (YY 0x1A, month 12, day 12): a Saturday
     m = MAPS["three"]
     run(d.apply(Desired(Mode.HOLD)))
-    assert fake.h[m["timer"]] == 1 | (1 << 6)
+    assert fake.h[m["timer"]] == 0xFF                         # every weekday, not only today's (#485: a slot past midnight)
     run(d.apply(Desired(Mode.AUTO)))
     assert fake.h[m["timer"]] == 0
-    fake.put("h", 22, [0x1A0D, (40 << 8) | 10, 30 << 8])     # an impossible date: this machine's weekday
-    run(d.apply(Desired(Mode.HOLD)))
-    assert fake.h[m["timer"]] & 1
     d2, fake2, _ = make(SunsynkDriver)
     _ss(fake2)
     run(d2.apply(Desired(Mode.HOLD)))

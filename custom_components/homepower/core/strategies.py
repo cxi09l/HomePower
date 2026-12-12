@@ -98,13 +98,13 @@ def _interpret_goodwe(extra: dict[str, Any], caps: Capabilities, st: dict[str, s
     a = _interpret_generic(extra, caps, st)
     pct = num(st.get("set_power"))
     top = max(caps.max_charge_w, caps.max_discharge_w)
-    return a if pct is None or not a.online else _with_set(a, int(round(pct / 100 * top)))
+    return a if pct is None or not a.online else _with_set(a, int(round(pct / 100 * top)), top / 100)
 
 
-def _with_set(a: Actual, w: int) -> Actual:
+def _with_set(a: Actual, w: int, step: float) -> Actual:
     from dataclasses import replace
 
-    return replace(a, set_power_w=w)
+    return replace(a, set_power_w=w, set_power_step_w=step)
 
 
 def _plan_goodwe(extra: dict[str, Any], caps: Capabilities, d: Desired) -> list[Command]:

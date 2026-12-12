@@ -101,20 +101,13 @@ class SunsynkDriver(VendorModbusDriver):
     async def _settings(self) -> list[int]:
         return await self.holding(self._m()["block"], BLOCK)
 
-    async def _when(self) -> tuple[int, int]:
-        """The inverter's own time as (HHMM, weekday 0 = Monday): its schedule runs on it; this machine's if it cannot be read."""
+    async def _clock(self) -> int:
+        """The inverter's own time as HHMM (its schedule runs on it); this machine's if it cannot be read."""
         r = await self.optional(self.holding, 22, 3)
         if r and 0 <= (r[1] & 0xFF) < 24 and 0 <= (r[2] >> 8) < 60:
-            try:
-                day = dt.date(2000 + (r[0] >> 8), r[0] & 0xFF, r[1] >> 8).weekday()
-            except ValueError:
-                day = dt.date.today().weekday()
-            return (r[1] & 0xFF) * 100 + (r[2] >> 8), day
+            return (r[1] & 0xFF) * 100 + (r[2] >> 8)
         now = dt.datetime.now()
-        return now.hour * 100 + now.minute, now.weekday()
-
-    async def _clock(self) -> int:
-        return (await self._when())[0]
+        return now.hour * 100 + now.minute
 
     async def _flow(self) -> dict[str, Any]:
         m = self._m()
@@ -177,13 +170,14 @@ class SunsynkDriver(VendorModbusDriver):
         if not own:                                                # the user's own settings, before the first change
             own = {b + i: regs[i] for i in range(BLOCK)}
         times = regs[m["time"] - b:m["time"] - b + 6]
-        hhmm, weekday = await self._when()
-        slot = slot_now(times, hhmm)
+        slot = slot_now(times, await self._clock())
         cap, flag, ppow = m["pcap"] + slot, m["pflag"] + slot, m["ppow"] + slot
         watts = self.watts(desired)
         flow = self.last_quota if "soc" in self.last_quota else await self._flow()      # (a command before the first read)
-        # the program slots must apply: Use Timer on, and on the three-phase models today's own bit too (bits 1-7, Monday on)
-        want[m["timer"]] = own[m["timer"]] | 1 | ((1 << (weekday + 1)) if self._family == "three" else 0)
+        # the program slots must apply: Use Timer on, and on the three-phase models every weekday's bit too (bits 1-7, Monday
+        # on), not only today's: a slot that runs past midnight is not commanded again, and must go on applying the next day
+        # (#480, #485). They go back as they were on Auto.
+        want[m["timer"]] = own[m["timer"]] | 1 | (0xFE if self._family == "three" else 0)
         if desired.mode is Mode.HOLD:
             soc = flow.get("soc")
             want[cap] = max(int(math.ceil(soc)) if soc is not None else own[cap], self.config.caps.min_soc)

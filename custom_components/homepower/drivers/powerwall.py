@@ -83,13 +83,15 @@ class PowerwallDriver:
             return Actual(online=False)
         self.last_error = None
         power, grid, solar = self._watts("power"), self._watts("grid"), self._watts("solar")
-        q: dict[str, Any] = {"soc": soc, "power": power, "grid": self._watts("grid"), "solar": self._watts("solar"),
+        q: dict[str, Any] = {"soc": soc, "power": power, "grid": grid, "solar": solar,
              "reserve": num(self._value("reserve")), "mode": self._value("mode"), "grid_charge": self._value("grid_charge")}
         self.last_quota = q
         held = (self.orig or {}).get("held")
         mode = Mode(held) if held in ("hold", "charge") else Mode.AUTO
+        # (the backup reserve is how HomePower holds or charges this battery, not the plan's floor: it is not reported as the
+        # reserve to compare, or a plan's Hold with its own floor would be sent again every cooldown, #489; it is on the sheet)
         return Actual(online=True, soc=soc if 0 <= soc <= 100 else None, power_w=None if power is None else -power,
-                      grid_w=grid, pv_w=solar, mode=mode, reserve_soc=None if q["reserve"] is None else int(q["reserve"]))
+                      grid_w=grid, pv_w=solar, mode=mode)
 
     async def probe(self) -> dict[str, Any]:
         a = await self.read()

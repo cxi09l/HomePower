@@ -33,13 +33,13 @@ The battery's sheet (the cog on its card) lists every value read, named as in th
 
 | Wanted | What HomePower sends |
 |---|---|
-| Hold | The slot in force: capacity = charge level now, its grid-charge flag off; Use Timer on (and today's weekday bit on the three-phase models). |
+| Hold | The slot in force: capacity = charge level now, its grid-charge flag off; Use Timer on (and every weekday's bit on the three-phase models). |
 | Charge to T % | The slot: capacity = T, grid-charge flag on; grid charge enabled and its current ≈ P / battery voltage. |
 | Discharge at P W | Load limit = selling first, the slot's power = P, capacity = the reserve, sell flag on. |
 | Auto | Every register HomePower changed back as it was (saved before the first change, kept across a restart); nothing else. |
 
 Only registers that differ are written (they are kept in the inverter's settings memory). One Modbus client at a time on RS485.
 
-Only the registers HomePower changed go back on Auto: a setting changed in the inverter's menu while it held the battery is yours, and stays. On the three-phase models today's bit in register 146 (bits 1-7, Monday first) is switched on with Use Timer, or the slot would not apply.
+Only the registers HomePower changed go back on Auto: a setting changed in the inverter's menu while it held the battery is yours, and stays. On the three-phase models every weekday's bit in register 146 (bits 1-7, Monday first) is switched on with Use Timer, or the slot would not apply (a slot that runs past midnight must still apply the next day).
 
 See also: [the list of batteries](README.md), [`docs/DESIGN.md`](../DESIGN.md).

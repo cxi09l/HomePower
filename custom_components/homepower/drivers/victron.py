@@ -11,7 +11,7 @@ Multi / Quattro (VE.Bus: 227 on most GX devices; Settings > Services > Modbus TC
 
 Control uses ESS external control (mode 3): HomePower sets the Multi's AC-in power so that the battery charges or discharges
 as asked: setpoint = wanted battery power (+ charging) + what the AC output's loads take - the solar on the AC output and the
-MPPTs. It is worked out again at every read, and the Multi drops a setpoint it is not sent again within a minute or so, which is
+MPPTs. It is worked out again every few seconds while HomePower may write (not while paused), and the Multi drops a setpoint it is not sent again within a minute or so, which is
 also the safety net if Home Assistant stops. Auto puts back the ESS mode the system had (kept across a restart).
 
 Needs the ESS assistant on the Multi. The registers are from Victron's published Modbus TCP register list (CCGX-Modbus-TCP)

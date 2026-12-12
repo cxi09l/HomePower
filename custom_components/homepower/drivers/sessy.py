@@ -90,7 +90,7 @@ class SessyDriver(LocalHttpDriver):
         sessy, solar = await self._status()
         await self._strategy()                      # (its login is checked here too)
         soc_raw, power = num(sessy.get("state_of_charge")), num(sessy.get("power"))
-        return {"soc": None if soc_raw is None else round(soc_raw * 100, 1), "power_w": None if power is None else -power,
+        return {"soc": None if soc_raw is None or not 0 <= soc_raw <= 1 else round(soc_raw * 100, 1), "power_w": None if power is None else -power,
                 "pv_w": solar, "model": "Sessy", "max_charge_w": MAX_CHARGE_W, "max_discharge_w": MAX_DISCHARGE_W}
 
     async def _command(self, desired: Desired) -> None:

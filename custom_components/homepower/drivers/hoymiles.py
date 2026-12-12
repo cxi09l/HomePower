@@ -127,12 +127,15 @@ class HoymilesDriver:
         limit = caps.max_charge_w if desired.mode is Mode.CHARGE else caps.max_discharge_w
         return int(max(0, min(desired.power_w if desired.power_w is not None else limit, limit, TOP_W)))
 
+    async def renew(self) -> None:
+        """The set point again: the battery wants to hear it. Called by the controller only while it may write (#492)."""
+        if self._held is not None and time.monotonic() - self._sent_at >= KEEP_S:
+            await self._publish(self._held)
+            self._sent_at = time.monotonic()
+
     async def read(self) -> Actual:
         try:
             await self._subscribe()
-            if self._held is not None and time.monotonic() - self._sent_at >= KEEP_S:
-                await self._publish(self._held)                 # it wants to hear the set point again
-                self._sent_at = time.monotonic()
         except Exception as err:  # noqa: BLE001 - shown as offline with the reason
             self.last_error = str(err)
             return Actual(online=False)
@@ -171,6 +174,7 @@ class HoymilesDriver:
         if desired.mode not in self.config.caps.supported_modes:
             raise ValueError(f"cannot {desired.mode.value}")
         await self._subscribe()
+        self._held = None                 # (#491) a command that fails part-way never has the previous one renewed over it
         await self._publish(desired)
         self._held = None if desired.mode is Mode.AUTO else desired
         self._sent_at = time.monotonic()

@@ -621,6 +621,8 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
                     keep.append((a, job))
             to_send = keep
             results = await asyncio.gather(*(job for _a, job in to_send), return_exceptions=True)
+            if not getattr(self, "_closing", False):
+                await self._renew(adapters)
         for (a, _job), outcome in zip(to_send, results):
             if isinstance(outcome, BaseException) and not isinstance(outcome, asyncio.CancelledError):
                 try:
@@ -659,6 +661,20 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
             except Exception:  # noqa: BLE001
                 self._log_failure("save", "could not save HomePower state")
         return self._snap
+
+    async def _renew(self, adapters: list[DeviceAdapter]) -> None:
+        """A command that runs out on the battery's side (a dispatch, a remote-control timeout) sent again before it does, only
+        while HomePower may write to the battery (#492): never while paused, with its control off, or under Test control (the
+        test sends its own commands, outside the send lock)."""
+        due = [a for a in adapters if not (self.paused or a.config.device_id in self.testing
+                                           or not a.config.extra.get("control_enabled", True))]
+
+        async def one(a: DeviceAdapter) -> None:
+            try:
+                await asyncio.wait_for(a.renew(), APPLY_TIMEOUT_S)
+            except Exception:  # noqa: BLE001 - tried again next cycle; the battery's own timeout is the safe side
+                _LOGGER.debug("renewing the command failed for %s", a.config.device_id, exc_info=True)
+        await asyncio.gather(*(one(a) for a in due))
 
     async def _keepalive(self, mono: float, adapters: list[DeviceAdapter]) -> None:
         """Feed device-side comms watchdogs while we hold a battery in forced control."""

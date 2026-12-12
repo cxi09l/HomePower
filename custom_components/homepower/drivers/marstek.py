@@ -64,7 +64,7 @@ class MarstekDriver(VendorModbusDriver):
         force = (await self.holding(42010, 1))[0]
         powers = await self.holding(42020, 2)
         q: dict[str, Any] = {"soc": soc, "battery_power": bat, "ac_power": ac, "charged": u32(energy) / 100,
-                             "discharged": s32(energy, 2) / 100, "rs485_control": "on" if rs == RS485_ON else "off",
+                             "discharged": u32(energy, 2) / 100, "rs485_control": "on" if rs == RS485_ON else "off",
                              "force_mode": {0: "none", 1: "charge", 2: "discharge"}.get(force, force),
                              "set_charge": powers[0], "set_discharge": powers[1]}
         if temp is not None:

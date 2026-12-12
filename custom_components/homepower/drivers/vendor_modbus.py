@@ -7,7 +7,8 @@ connections for a while after rapid reconnects), turns a failed read into "offli
 to a failed probe.
 
 Commands that expire on the battery's side (a dispatch or remote-control timeout: the battery returns to its own control by
-itself when Home Assistant stops) are sent again from `read` while HomePower holds the battery, every `REFRESH_S`.
+itself when Home Assistant stops) are sent again by `renew` while HomePower holds the battery, every `REFRESH_S`; the
+controller calls it only while it may write (not paused, control on), so a pause lets the command run out (#492).
 """
 from __future__ import annotations
 from collections.abc import Callable
@@ -121,11 +122,15 @@ class VendorModbusDriver:
         raise NotImplementedError
 
     # ------------------------------------------------------------------ the driver contract
+    async def renew(self) -> None:
+        """The held command again, before it runs out on the battery's side. Called by the controller only while it may write
+        (not paused, control on): reading never writes (#492)."""
+        if self._held is not None and self.REFRESH_S and time.monotonic() - self._sent_at >= self.REFRESH_S:
+            await self._command(self._held)
+            self._sent_at = time.monotonic()
+
     async def read(self) -> Actual:
         try:
-            if self._held is not None and self.REFRESH_S and time.monotonic() - self._sent_at >= self.REFRESH_S:
-                await self._command(self._held)              # before it runs out on the battery's side
-                self._sent_at = time.monotonic()
             actual = await self._read()
         except (ModbusError, ValueError) as err:          # ValueError: a model this driver cannot read (said in the error)
             self.last_error = describe_failure(err)
@@ -147,6 +152,7 @@ class VendorModbusDriver:
     async def apply(self, desired: Desired) -> None:
         if desired.mode not in self.config.caps.supported_modes:
             raise ValueError(f"cannot {desired.mode.value}")
+        self._held = None                 # (#491) a command that fails part-way never has the previous one renewed over it
         await self._command(desired)
         self._held = None if desired.mode is Mode.AUTO else desired
         self._sent_at = time.monotonic()

@@ -196,10 +196,11 @@ class FakeSessy(FakeServer):
         super().__init__()
         self.strategy, self.setpoint = "POWER_STRATEGY_NOM", 0
         self.energy_ok = True
+        self.soc = 0.42
 
     def handle(self, method, path, query, body):
         if path == "/api/v1/power/status":
-            return 200, {"status": "ok", "sessy": {"state_of_charge": 0.42, "power": -500, "power_setpoint": self.setpoint,
+            return 200, {"status": "ok", "sessy": {"state_of_charge": self.soc, "power": -500, "power_setpoint": self.setpoint,
                                                    "pack_voltage": 51000},
                          "renewable_energy_phase1": {"power": 100}, "renewable_energy_phase2": {"power": 50}, "renewable_energy_phase3": None}
         if path == "/api/v1/power/active_strategy":
@@ -349,6 +350,13 @@ def test_left_over_from_before_a_restart_is_handed_back(monkeypatch):
     assert run(again.read()).mode is Mode.HOLD
     run(again.apply(Desired(Mode.AUTO)))
     assert f.cmd == [0, 0, 0] and again.orig is None
+
+
+def test_sessy_probe_ignores_an_odd_charge_level():
+    """#487: Test connection checks the charge level's range as a read does (0-1 from the API)."""
+    s = FakeSessy()
+    s.soc = 55
+    assert run(SessyDriver(cfg("sessy"), s).probe())["soc"] is None
 
 
 def test_sessy_odd_firmware_answer_is_not_a_failed_reading():

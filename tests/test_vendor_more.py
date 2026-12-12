@@ -176,7 +176,11 @@ def test_hoymiles(monkeypatch):
     n = len(m.published)
     d._sent_at -= 31
     run(d.read())
+    assert len(m.published) == n                             # reading never writes (#492)
+    run(d.renew())
     assert len(m.published) == n + 2                         # the set point again, as the battery wants
+    run(d.renew())
+    assert len(m.published) == n + 2                         # (not due again yet)
     run(d.apply(Desired(Mode.DISCHARGE, 600)))
     assert m.published[-1][1] == "600"
     run(d.apply(Desired(Mode.HOLD)))
@@ -188,6 +192,20 @@ def test_hoymiles(monkeypatch):
     assert not run(d.read()).online
     with pytest.raises(ValueError):
         run(HoymilesDriver(cfg("hoymiles", {"device_id": "x"}, frozenset({Mode.AUTO})), None, m).apply(Desired(Mode.CHARGE)))
+
+
+def test_hoymiles_failed_command_is_not_renewed():
+    """#491: a command that fails to go out leaves nothing held to renew."""
+    m = FakeMqtt()
+    d = hoymiles(m)
+    run(d.apply(Desired(Mode.CHARGE, 500)))
+
+    async def refuse(*a, **kw):
+        raise RuntimeError("broker gone")
+    m.async_publish = refuse
+    with pytest.raises(RuntimeError):
+        run(d.apply(Desired(Mode.AUTO)))
+    assert d._held is None
 
 
 def test_hoymiles_probe_and_failures(monkeypatch):
@@ -256,12 +274,15 @@ def test_powerwall():
     d = PowerwallDriver(cfg("tesla_powerwall", modes=frozenset({Mode.AUTO, Mode.CHARGE, Mode.HOLD}), extra={"entities": PW_ENT}),
                         hass, on_orig=saved.append)
     a = run(d.read())
-    assert a.soc == 61.4 and a.power_w == -1500 and a.grid_w == 300 and a.pv_w is None and a.reserve_soc == 20 and a.mode is Mode.AUTO
+    assert a.soc == 61.4 and a.power_w == -1500 and a.grid_w == 300 and a.pv_w is None and a.mode is Mode.AUTO
+    assert a.reserve_soc is None and d.last_quota["reserve"] == 20        # (on the sheet, not compared: #489)
     run(d.apply(Desired(Mode.HOLD)))
     assert saved[-1] == {"reserve": 20, "mode": "autonomous", "grid_charge": "off", "held": "hold"}
     assert hass.calls[-2:] == [("select", "select_option", {"entity_id": "select.pw_mode", "option": "self_consumption"}),
                                ("number", "set_value", {"entity_id": "number.pw_reserve", "value": 62})]
     assert run(d.read()).mode is Mode.HOLD
+    from core.reconcile import diff
+    assert diff(Desired(Mode.HOLD, reserve_soc=20), run(d.read())) == []    # #489: a plan's floor is not re-sent every cooldown
     run(d.apply(Desired(Mode.CHARGE, target_soc=90)))
     assert ("switch", "turn_on", {"entity_id": "switch.pw_grid"}) in hass.calls and hass.st["number.pw_reserve"].state == "90"
     assert saved[-1]["reserve"] == 20                     # the user's own, not HomePower's
@@ -329,6 +350,20 @@ def test_goodwe_strategy():
     assert a.mode is Mode.AUTO and a.set_power_w == 1000
     assert strategies.interpret(extra, CAPS, {"mode": "general", "set_power": None}).set_power_w is None
     assert not strategies.interpret(extra, CAPS, {"mode": "unavailable", "set_power": "20"}).online
+
+
+def test_goodwe_small_power_reads_back_as_the_same():
+    """#490: the eco mode power is a whole percent of the inverter's: a small power reads back up to half a step off, and
+    that is the setpoint asked for, not one to send again every cooldown."""
+    from core.reconcile import diff
+    extra = {"strategy": "goodwe", "entities": {"mode": "select.m", "set_power": "number.e"},
+             "mode_map": {"auto": "general", "charge": "eco_charge", "discharge": "eco_discharge", "hold": "eco_discharge"}}
+    caps = Capabilities(10000, 10000, 10000, 10)
+    want = Desired(Mode.DISCHARGE, 350)
+    sent = [c for c in strategies.plan(extra, caps, want) if c[2]["entity_id"] == "number.e"][0][2]["value"]
+    a = strategies.interpret(extra, caps, {"mode": "eco_discharge", "set_power": str(sent)})
+    assert sent == 4 and a.set_power_w == 400 and a.set_power_step_w == 100 and diff(want, a) == []
+    assert [d.field for d in diff(Desired(Mode.DISCHARGE, 600), a)] == ["power_w"]    # (a real change still differs)
 
 
 def test_powerwall_hold_never_charges_from_the_grid():

@@ -24,5 +24,10 @@ class DirectAdapter(DeviceAdapter):
         if fn:
             await fn()
 
+    async def renew(self) -> None:
+        fn = getattr(self.driver, "renew", None)
+        if fn:
+            await fn()
+
     async def close(self) -> None:
         await self.driver.close()
