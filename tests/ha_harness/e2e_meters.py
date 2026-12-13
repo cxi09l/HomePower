@@ -304,6 +304,15 @@ async def main():
     coord.async_update_listeners()
     assert sorted(e.unique_id for e in added[before:]) == ["e1_inverter:shed_solar", "e1_inverter:shed_solar_in"], [e.unique_id for e in added[before:]]
     assert ereg.async_get_entity_id("sensor", "homepower", "e1_meter:shed_grid") is None and dreg.async_get(meter_dev.id) is None
+    # the old device cannot be removed (the device registry failing): the sensors are still made again under the new name
+    from unittest import mock as _m2
+    before = len(added)
+    with _m2.patch.object(S.dr, "async_get", side_effect=RuntimeError("device registry")):
+        await must("homepower/meter/save", meter={**shed_was, "channels": [{**shed_was["channels"][0], "role": "grid"}, shed_was["channels"][1]]})
+        coord.async_update_listeners()
+    assert "e1_meter:shed_grid" in [e.unique_id for e in added[before:]], [e.unique_id for e in added[before:]]
+    await must("homepower/meter/save", meter=shed_was)
+    coord.async_update_listeners()
     await coord.async_refresh()
 
     # solar energy and the house's use include the other solar
