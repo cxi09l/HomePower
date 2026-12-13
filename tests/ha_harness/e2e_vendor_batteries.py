@@ -61,13 +61,15 @@ async def main():
         assert mgr.ecoflow_orig["zh"]["output_limit"] == 100
         assert a.driver._manager_mode() is None                             # Zendure-HA not set up: nothing to check
         from homeassistant.helpers import device_registry as dr
-        try:
-            dr.async_get(h.hass)
-        except Exception:  # noqa: BLE001 - newer Home Assistant: the entity registry needs the device registry loaded first
-            await dr.async_load(h.hass)
+        for mod, loaded in ((dr, "devices"), (er, "entities")):      # the device registry first: the entity registry needs it
+            try:
+                got = mod.async_get(h.hass)
+            except Exception:  # noqa: BLE001 - newer releases set each registry up before it can be had
+                mod.async_setup(h.hass)
+                got = mod.async_get(h.hass)
+            if not hasattr(got, loaded):
+                await got.async_load()                                      # (the harness makes them without loading them)
         reg = er.async_get(h.hass)
-        if not hasattr(reg, "entities"):
-            await reg.async_load()                                          # (the harness makes it without loading it)
         op = reg.async_get_or_create("select", "zendure_ha", "zendure_manager_operation", suggested_object_id="zendure_manager_operation")
         h.hass.states.async_set(op.entity_id, "smart")
         a.driver._manager = None
