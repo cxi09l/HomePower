@@ -5,7 +5,7 @@ export default (U) => {
   const { esc, fmtW, slug, _t, en } = U;
   const ROLE_LABEL = { grid: _t("meters.grid_connection_importing"), solar: _t("meters.solar_another_inverter"), house: _t("meters.house_use_all_of_it_after"),
     circuit: _t("meters.a_circuit_shown_as_a_socket"), none: _t("meters.not_used") };
-  const NETWORK = ["anker_meter", "ez1", "opendtu"];      // meters read at an address on the network (core/meters.NETWORK_DRIVERS)
+  const NETWORK = ["anker_meter", "ez1", "opendtu", "zendure_solar"];      // meters read at an address on the network (core/meters.NETWORK_DRIVERS)
   const hint = (t) => `<span class="hint" style="font-size:12px;color:var(--secondary-text-color)">${t}</span>`;
   return {
   get _meterCat() { return this.data.meter_catalogue || { kinds: {}, roles: ["grid", "solar", "house", "circuit", "none"] }; },
@@ -84,6 +84,7 @@ export default (U) => {
     if (v.length) rows.push(`${_t("meters.voltage", { p0: v.map((x) => `${Math.round(x)} V`).join(" / ") })}`);
     if (n(info.ct1_pf)) rows.push(_t("meters.power_factor", { p0: info.ct1_pf.toFixed(2) }));
     if (info.asleep) rows.push(_t("meters.asleep_for_the_night_it_runs"));
+    if (n(info.panels_w)) rows.push(_t("meters.panels_now", { p0: fmtW(info.panels_w) }));     // a SolarFlow's panels, before its own use
     if (n(info.today_kwh) || n(info.lifetime_kwh)) rows.push(`${n(info.today_kwh) ? _t("meters.kwh_today", { p0: info.today_kwh.toFixed(2) }) : ""}${n(info.today_kwh) && n(info.lifetime_kwh) ? ", " : ""}${n(info.lifetime_kwh) ? _t("meters.kwh_in_all", { p0: info.lifetime_kwh.toFixed(1) }) : ""}`);
     if (n(info.ct1_import_kwh) || n(info.ct1_export_kwh)) rows.push(_t("meters.meter_s_own_count", { p0: n(info.ct1_import_kwh) ? info.ct1_import_kwh.toFixed(1) + _t("meters.kwh_imported") : "", p1: n(info.ct1_import_kwh) && n(info.ct1_export_kwh) ? ", " : "", p2: n(info.ct1_export_kwh) ? info.ct1_export_kwh.toFixed(1) + _t("meters.kwh_exported") : "" }));
     return rows.length ? `<div class="sub mt-details" style="font-size:12px;color:var(--secondary-text-color);margin-top:6px">${rows.map(esc).join(" · ")}</div>` : "";
@@ -163,7 +164,7 @@ export default (U) => {
     const help = this._meterSolar && kind === "entities" ? _t("meters.pick_the_sensor_for_the_inverter_s") : k.setup_help ? esc(k.setup_help) : "";
     r.getElementById("mt-help").innerHTML = help ? `<p class="hint" style="font-size:13px;color:var(--secondary-text-color)">${help}</p>` : "";
     const box = r.getElementById("mt-form");
-    if (NETWORK.includes(k.driver)) {     // read at an address: an Anker meter, an EZ1, an OpenDTU
+    if (NETWORK.includes(k.driver)) {     // read at an address: an Anker meter, an EZ1, an OpenDTU, a SolarFlow
       const conn = d.kind === kind ? d.connection || {} : {};
       const given = Object.fromEntries((d.kind === kind ? d.channels || [] : []).map((c) => [c.key, c]));
       this._meterChannels = k.channels.map((c) => ({ key: c.key, label: (given[c.key] || {}).label || c.label, role: (given[c.key] || c).role, invert: !!(given[c.key] || {}).invert }));

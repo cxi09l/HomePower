@@ -14,6 +14,8 @@ reads such meters as devices of their own, next to the batteries:
                           e.g. the one an EcoFlow STREAM is paired with. Each clamp / phase is a channel.
   apsystems_ez1           An APsystems EZ1 microinverter (plug-in solar, no battery), read over its own local API (#496).
   opendtu                 Hoymiles microinverters through an OpenDTU radio bridge, read over OpenDTU's web API (#497).
+  zendure_solarflow_solar A Zendure SolarFlow 800 / 800 Pro with no battery pack, as a plug-in solar inverter, over its local
+                          API (#502).
   entities                Any other meter or solar inverter that Home Assistant already shows as power (or energy) sensors;
                           found by themselves when another integration reads them (integration_meters: OpenDTU / AhoyDTU over
                           MQTT, Hoymiles Wi-Fi, APsystems, EcoFlow PowerStream, Enphase, Anker and EcoFlow meters).
@@ -80,7 +82,7 @@ SOLAR_FLOOR_W = 10.0          # an inverter's standby draw, or a clamp's noise: 
 MAX_METER_W = 200_000.0       # anything bigger is a misread, not a house
 HOUSE_MAX_W = 65_536          # a house's power is under this: a 32-bit pair read in the wrong order is a multiple of it
 _ENTITY_ID = re.compile(r"[a-z0-9_]+\.[a-z0-9_]+")
-NETWORK_DRIVERS = ("anker_meter", "ez1", "opendtu")      # read at an address on the network
+NETWORK_DRIVERS = ("anker_meter", "ez1", "opendtu", "zendure_solar")      # read at an address on the network
 RATED_MAX_W = 20000
 
 # Anker SOLIX Smart Meter Gen 2: input registers (FC04), big-endian words; power in W (+ from the grid), energy in 0.1 kWh.
@@ -149,6 +151,20 @@ KINDS: dict[str, dict[str, Any]] = {
             "inverter on it is added up. The admin password is needed only for 'Limit plug-in solar output' in Settings, which "
             "uses OpenDTU's non-persistent limit (the inverter's working memory, never its EEPROM). If OpenDTU already sends to "
             "Home Assistant over MQTT, 'Look for meters' offers each inverter from there instead."),
+    },
+    "zendure_solarflow_solar": {
+        "vendor": "Zendure", "label": "Zendure SolarFlow with no battery pack (plug-in solar, local API)", "driver": "zendure_solar",
+        "limit": True,
+        "connection": [
+            {"k": "host", "label": "IP address of the SolarFlow", "type": "text", "req": True},
+            {"k": "port", "label": "Port", "type": "number", "req": False, "default": 80},
+        ],
+        "channels": [{"key": "pv", "label": "Solar output (what it gives the house)", "role": "solar"}],
+        "setup_help": (
+            "A SolarFlow 800 or 800 Pro used as the inverter alone, with no battery pack yet. Switch its local API on first: in "
+            "the Zendure app add HEMS for the device, then leave HEMS again. With a battery pack it is a battery: add it under "
+            "Inverters > With a battery instead. With 'Limit plug-in solar output' on in Settings HomePower may lower its output "
+            "limit (in its working memory only) while exporting costs money or goes over your export limit."),
     },
     "entities": {
         "vendor": "Other", "label": "Other meter or solar inverter (Home Assistant sensors)", "driver": "entities",
@@ -521,6 +537,11 @@ _OTHER_INTEGRATIONS: tuple[dict[str, Any], ...] = (
     # (W; working memory on current EZ1 firmware)
     {"platform": "apsystems", "source": "APsystems integration", "channels": (
         (re.compile(r"_total_power$"), "Solar output", "solar"),), "limit": re.compile(r"_output_limit$")},
+    # Zendure-HA (Zendure's own integration): "<device name>_solar_input_power". Only a device with no battery pack is a
+    # solar inverter ("<device name>_pack_num" reads 0: see integration_meters); its output limit is not offered (Zendure-HA
+    # may write it to the device's flash, which frequent writes would wear out)
+    {"platform": "zendure_ha", "source": "Zendure-HA integration", "channels": (
+        (re.compile(r"_solar_input_power$"), "Solar input", "solar"),), "packs": re.compile(r"_pack_num$")},
     # Home Assistant's own Enphase Envoy integration: "<serial>_production", the solar made now
     {"platform": "enphase_envoy", "source": "Enphase Envoy integration", "channels": (
         (re.compile(r"^\d+_production$"), "Solar output", "solar"),)},
@@ -530,9 +551,13 @@ INTEGRATION_PLATFORMS = tuple(dict.fromkeys(spec["platform"] for spec in _OTHER_
 
 def integration_meters(sensors: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Meters and solar inverters set up in other integrations, from Home Assistant's entities ({entity_id, unique_id, platform,
-    device_id, device_name, device_model, domain}: sensors, and number entities for an output limit), as meters ready to add."""
+    device_id, device_name, device_model, domain, state}: sensors, and number entities for an output limit), as meters ready
+    to add. A device whose integration also reports its battery packs is offered only while it reads none (a Zendure with a
+    pack is a battery: its solar is the battery's)."""
     by_dev: dict[str, dict[str, Any]] = {}
     limits: dict[str, str] = {}
+    pack_counts: dict[str, float | None] = {}
+    needs_no_pack: set[str] = set()
     for s in sensors:
         if not s.get("device_id"):
             continue
@@ -546,13 +571,20 @@ def integration_meters(sensors: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 if "limit" in spec and spec["limit"].search(uid):
                     limits.setdefault(s["device_id"], s["entity_id"])
                 continue
+            if "packs" in spec:
+                needs_no_pack.add(s["device_id"])
+                if spec["packs"].search(uid):
+                    try:
+                        pack_counts[s["device_id"]] = float(str(s.get("state")))
+                    except (TypeError, ValueError):
+                        pack_counts[s["device_id"]] = None              # unknown: not offered (it may have packs)
             for rx, label, role in spec["channels"]:
                 if rx.search(uid):
                     d = by_dev.setdefault(s["device_id"], {"kind": "entities", "name": s.get("device_name") or "Smart meter",
                                                            "source": spec["source"], "ha_device": s["device_id"], "channels": []})
                     if all(c["entity"] != s["entity_id"] for c in d["channels"]):
                         d["channels"].append({"entity": s["entity_id"], "label": label, "role": role, "invert": False})
-    out = [d for d in by_dev.values() if d["channels"]]
+    out = [d for dev, d in by_dev.items() if d["channels"] and (dev not in needs_no_pack or pack_counts.get(dev) == 0)]
     for d in out:
         if d["ha_device"] in limits and measures(d, "solar"):
             d["limit_entity"] = limits[d["ha_device"]]

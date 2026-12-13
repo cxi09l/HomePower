@@ -150,6 +150,8 @@ class LocalHttpDriver:
         try:
             info = await self._probe()
         except LocalApiError as err:
+            if getattr(err, "answered", False):
+                raise                     # it answered, with a reason of its own: the address is right
             raise LocalApiError(f"{err}. {self.PROBE_HINT}".strip()) from err
         base: dict[str, Any] = {"soc": None, "power_w": None, "grid_w": None, "pv_w": None, "load_w": None, "ac_w": None,
                                 "mode": None, "model": None, "serial": None, "firmware": None, "capacity_wh": None,

@@ -23,5 +23,5 @@
   "issue_tracker": "https://github.com/raymondjstone/HomePower/issues",
   "requirements": ["aiomqtt>=2.5.0"],
   "version": "0.3.26",
-  "zeroconf": ["_ecoflow._tcp.local.", "_anker_power._udp.local."]
+  "zeroconf": ["_ecoflow._tcp.local.", "_anker_power._udp.local.", "_zendure._tcp.local."]
 }

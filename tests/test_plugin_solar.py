@@ -452,3 +452,78 @@ def test_an_ipv6_address_with_a_zone_goes_into_the_web_address_escaped():
     assert Ez1Client(None, "fe80::1%eth0").base == "http://[fe80::1%25eth0]:8050"
     assert OpenDtuClient(None, "fe80::2").base == "http://[fe80::2]:80"
     assert OpenDtuClient(None, "[fe80::2]", 81).base == "http://[fe80::2]:81"
+
+
+# ---------------------------------------------------------------- a Zendure SolarFlow with no battery pack (#502)
+class FakeSolarFlow:
+    def __init__(self):
+        self.props = {"solarInputPower": 420, "outputHomePower": 400, "outputLimit": 800, "inverseMaxPower": 800, "packNum": 0}
+        self.packs, self.asked, self.fail = [], [], None
+
+    def request(self, method, url, json=None, headers=None, timeout=None):
+        path = url.split(":80", 1)[1]
+        self.asked.append((method, path, json))
+        if self.fail is not None:
+            if isinstance(self.fail, BaseException):
+                raise self.fail
+            return self.fail
+        if path == "/properties/report":
+            return Resp(200, {"sn": "SF800ABC", "product": "SolarFlow 800", "properties": dict(self.props), "packData": self.packs})
+        if path == "/properties/write":
+            assert json["sn"] == "SF800ABC"
+            self.props.update(json["properties"])
+            return Resp(200, {})
+        return Resp(404, {})
+
+
+def test_a_solarflow_with_no_battery_is_a_solar_inverter():
+    from hp.drivers.zendure import ZendureSolarClient, ZendureSolarError
+    from hp.meter_sources import ZendureSolarSource
+    fake = FakeSolarFlow()
+    m = meter_from_dict({"meter_id": "sf", "name": "Balcony", "kind": "zendure_solarflow_solar", "connection": {"host": "10.0.0.9"}})
+    assert m["connection"] == {"host": "10.0.0.9", "port": 80} and m["channels"][0]["role"] == "solar"
+    src = make_source(None, m, session=fake)
+    assert isinstance(src, ZendureSolarSource) and src.can_limit()
+    r = run(src.read())
+    assert r.online and r.solar_w == 400 and r.info["serial"] == "SF800ABC" and r.info["model"] == "Zendure SolarFlow 800"
+    assert r.info["panels_w"] == 420
+    assert run(src.limit_get()) == (800, 0.0, 800.0)
+    run(src.limit_set(300.4))
+    assert fake.asked[-1] == ("POST", "/properties/write", {"sn": "SF800ABC", "properties": {"outputLimit": 300, "smartMode": 1}})
+    fake.props.update(outputHomePower=None, inverseMaxPower=0)
+    assert run(src.read(force=True)).solar_w == 420                                     # no AC figure: its panels'
+    assert run(src.limit_get())[2] == 800.0
+    c = ZendureSolarClient(fake, "10.0.0.9")
+    run(c.set_limit(100))                                                              # its serial asked first
+    assert [p for _m, p, _b in fake.asked[-2:]] == ["/properties/report", "/properties/write"]
+    # with a battery pack it is a battery: refused, never read as solar
+    fake.packs = [{"sn": "AB1", "socLevel": 50}]
+    with pytest.raises(ZendureSolarError, match="With a battery"):
+        run(c.output())
+    fake.packs, fake.props["packNum"] = [], 1
+    r = run(src.read(force=True))
+    assert not r.online and "battery pack" in r.error
+    for f, msg in ((Resp(500, {}), "HTTP 500"), (Resp(200, {"sn": "x"}), "without its properties"), (Resp(200, ValueError("bad")), "HEMS"),
+                   (aiohttp.ClientError("refused"), "refused")):
+        fake.fail = f
+        with pytest.raises(ZendureSolarError, match=msg):
+            run(c.output())
+    assert ZendureSolarClient(fake, "fe80::2").base == "http://[fe80::2]:80"
+
+
+def test_a_zendure_ha_device_is_solar_only_with_no_pack():
+    e = lambda eid, uid, dev, **kw: {"entity_id": eid, "unique_id": uid, "platform": "zendure_ha", "device_id": dev, **kw}
+    sensors = [
+        e("sensor.sf800_solar_input_power", "solarflow_800_solar_input_power", "z1", device_name="SolarFlow 800"),
+        e("sensor.sf800_pack_num", "solarflow_800_pack_num", "z1", state="0"),
+        e("number.sf800_output_limit", "solarflow_800_output_limit", "z1", domain="number"),      # (not offered: may be flash)
+        e("sensor.hyper_solar_input_power", "hyper_2000_solar_input_power", "z2", device_name="Hyper 2000"),
+        e("sensor.hyper_pack_num", "hyper_2000_pack_num", "z2", state="2"),                         # a battery
+        e("sensor.sf2_solar_input_power", "sf2_solar_input_power", "z3", device_name="SF2"),
+        e("sensor.sf2_pack_num", "sf2_pack_num", "z3", state="unknown"),                            # not known: not offered
+        e("sensor.sf3_solar_input_power", "sf3_solar_input_power", "z4", device_name="SF3"),         # no count at all
+    ]
+    found = integration_meters(sensors)
+    assert [f["ha_device"] for f in found] == ["z1"] and "limit_entity" not in found[0]
+    assert found[0]["channels"] == [{"entity": "sensor.sf800_solar_input_power", "label": "Solar input", "role": "solar", "invert": False}]
+    assert found[0]["source"] == "Zendure-HA integration"

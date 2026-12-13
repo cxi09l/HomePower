@@ -215,6 +215,38 @@ async def main():
     assert r["reason"] == "discovery_off", r
     print("mdns     : Anker batteries offered or moved; Anker meters to the Meters tab, a read one moved")
 
+    # ---- Zendure SolarFlows announce themselves (mDNS _zendure._tcp, as Zendure-<model>-<MAC>) (#500)
+    def zendure_info(name, props=None):
+        return SimpleNamespace(type="_zendure._tcp.local.", name=f"{name}._zendure._tcp.local.", host="127.0.0.1", port=1,
+                               properties=props or {})
+    f = flow_for(hass, "zeroconf")
+    r = await f.async_step_zeroconf(zendure_info("Zendure-SolarFlow800Pro-a1b2c3d4e5f6"))
+    assert r["step_id"] == "discovery_confirm" and "kind" not in {str(k) for k in r["data_schema"].schema}, r
+    assert f.unique_id == "zendure_A1B2C3D4E5F6" and r["description_placeholders"]["name"] == "Zendure SolarFlow800Pro E5F6", r
+    probed, real_probe = [], mgr.probe
+
+    async def no_solarflow(raw):            # (the harness loads no network component, so no web session can be made)
+        from custom_components.homepower.core.serde import ValidationError
+        probed.append(raw)
+        raise ValidationError("could not read the battery: refused")
+    mgr.probe = no_solarflow
+    r = await f.async_step_discovery_confirm({"name": "Balcony", "control_enabled": False})
+    mgr.probe = real_probe
+    assert r["errors"] == {"base": "cannot_connect_battery"} and probed[0]["kind"] == "zendure_solarflow", (r, probed)
+    assert f._raw["connection"] == {"host": "127.0.0.1", "port": 1, "serial": "A1B2C3D4E5F6"}, f._raw
+    f = flow_for(hass, "zeroconf")
+    r = await f.async_step_zeroconf(SimpleNamespace(type="_zendure._tcp.local.", name="odd", host="127.0.0.2", port=None,
+                                                    properties={"sn": "zen99"}))
+    assert f.unique_id == "zendure_ZEN99" and f._found["port"] == 80 and f._found["model"] is None, f._found
+    r = await flow_for(hass, "zeroconf").async_step_zeroconf(zendure_info("Zendure-SmartMeter3CT-A1B2C3D4E5F7"))
+    assert r["type"] == "abort" and r["reason"] == "not_a_battery", r
+    mgr.meters["sf"] = {"meter_id": "sf", "name": "Balcony", "kind": "zendure_solarflow_solar", "connection": {"host": "127.0.0.1", "port": 80},
+                        "channels": [{"key": "pv", "role": "solar", "label": "Solar output", "invert": False}]}
+    r = await flow_for(hass, "zeroconf").async_step_zeroconf(zendure_info("Zendure-SolarFlow800-A1B2C3D4E5F8"))
+    assert r["type"] == "abort" and r["reason"] == "solar_known", r                 # read as plug-in solar already (#502)
+    del mgr.meters["sf"]
+    print("zendure  : a SolarFlow offered as one, known by its MAC; a Zendure meter left alone")
+
     srv.close()
     await h.stop()
     print("E2E DISCOVERY OK")

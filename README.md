@@ -5,7 +5,7 @@ batteries **directly** (no vendor integration needed), shows them in a sidebar p
 charge and discharge.
 
 **Supported manufacturers:** Anker SOLIX, EcoFlow STREAM, AlphaESS, APsystems, FoxESS, GoodWe, HomeWizard, Hoymiles, Huawei, Indevolt, Marstek, Sessy, Sigenergy, SolarEdge, Solis (and the Zonneplan Nexus), SolaX, Sungrow, Sunsynk / Deye, Tesla Powerwall, Victron and Zendure, plus any battery with a Modbus TCP register map or Home Assistant entities. Tesla
-Powerwall, GoodWe and the Anker Solarbank 2 / 3 are driven through their own Home Assistant integration's entities; every
+Powerwall, GoodWe, the Anker Solarbank 2 / 3 and the older Zendure models are driven through their own Home Assistant integration's entities; every
 other one is reached on your network. See [Supported batteries](#supported-batteries) for the models and modes.
 
 **Plug-in solar** (a microinverter with no battery): APsystems EZ1, Hoymiles (through OpenDTU, AhoyDTU or the Hoymiles Wi-Fi
@@ -170,7 +170,8 @@ What people set HomePower up to do, and where each is described:
 | HomeWizard Plug-In Battery | HomeWizard's **local API v2**, through the P1 meter (paired by a button press) | Auto, Hold, Charge (own rate) (not yet verified on hardware) |
 | Tesla Powerwall 2 / 3 | The **Tesla Fleet** or **Teslemetry** integration's entities (Tesla's cloud) | Auto, Hold, Charge (own rate, via the backup reserve) (not yet verified on hardware) |
 | Indevolt SolidFlex / PowerFlex | Its own **local API** (Realtime mode in the Indevolt app), no cloud | Auto, Hold, Charge and Discharge in watts (not yet verified on hardware) |
-| Zendure SolarFlow 800 / 1600 / 2400 / Mix | Its own **local API** (HEMS off in the Zendure app), no cloud | Auto, Hold, Charge and Discharge in watts (not yet verified on hardware) |
+| Zendure SolarFlow 800 / 1600 / 2400 / Mix | Its own **local API** (switch it on by adding HEMS in the Zendure app, then leaving HEMS again; HEMS stays off), no cloud. Found on your network by itself; shows each battery pack. | Auto, Hold, Charge and Discharge in watts (not yet verified on hardware) |
+| Zendure Hub 1200 / 2000, Hyper 2000, ACE 1500, AIO 2400 | Zendure's own **Zendure-HA** integration's entities (its power manager set to Off) | Auto, Hold, Charge and Discharge in watts; a Hub or AIO cannot charge from the grid (not yet verified on hardware) |
 | Marstek Venus E / A / D | Local **Modbus TCP** (a gateway on its RS485 port, or the Venus E v3's own) | Auto, Hold, Charge and Discharge in watts (not yet verified on hardware) |
 | Sessy | Its dongle's **local API** (the login printed on it), no cloud | Auto, Hold, Charge and Discharge in watts (not yet verified on hardware) |
 | Hoymiles MS-A2, HiBattery 1920 AC / 4020 AC / X | The S-Miles **MQTT** service on Home Assistant's own MQTT broker | Auto, Hold, Charge and Discharge in watts (not yet verified on hardware) |
@@ -258,6 +259,11 @@ Batteries can be added by hand as above, or found for you:
   *Add battery*, a couple of minutes after Home Assistant starts and then every 12 hours. It reads only, and never contacts an address HomePower
   already talks to, nor one Anker's own integration is set up to read (an Anker battery accepts one Modbus client at a time). It scans your own subnet only (at most a /24),
   and only private addresses.
+- **Zendure SolarFlow** batteries with their local API switched on announce themselves as well (mDNS `_zendure._tcp`, named
+  after their model and MAC address, which tells two apart and follows one that moves to another address). They are added
+  as *Zendure SolarFlow*. One with no battery pack is plug-in solar, not a battery: adding it says so (add it under
+  Inverters > *Solar only*), and once it is read there it is not offered again. A Zendure smart meter announces itself the
+  same way and is left alone.
 
 A battery found this way appears under **Settings > Devices & services** as *Discovered: HomePower*. Press **Add**, give
 it a name (and, for an Anker Solarbank, pick the model: an X1 is recognised by itself), and it is added
@@ -523,7 +529,7 @@ Meters HomePower can read:
 | The meter wired to an **Anker SOLIX X1** | Through the X1 itself: the X1 keeps its own copy of the meter's readings, read over the Modbus connection HomePower already has to the X1 (no address, no second connection) | Add the X1 on the Inverters tab. Its meter is then listed under **Found**. |
 | **Shelly** energy meter (Pro 3EM, Pro EM, 3EM, EM...), for example the one an EcoFlow STREAM is paired with | Through Home Assistant's own Shelly integration | Add the Shelly in Settings > Devices & services (Home Assistant usually finds it by itself). |
 | A meter in **Anker's official integration**, or an **EcoFlow Smart Meter** in the EcoFlow-Cloud integration | Through that integration's sensors | Nothing: it is found by itself (below). |
-| **Plug-in solar**: an APsystems EZ1, Hoymiles through OpenDTU, and microinverters in other integrations | See [Plug-in solar](#plug-in-solar) | |
+| **Plug-in solar**: an APsystems EZ1, Hoymiles through OpenDTU, a Zendure SolarFlow with no battery pack, and microinverters in other integrations | See [Plug-in solar](#plug-in-solar) | |
 | **Any other meter or solar inverter** Home Assistant already shows | Its power (W / kW) or energy (kWh) sensors | Have the sensors in Home Assistant. |
 
 ### Adding a meter
@@ -654,6 +660,7 @@ the forecast comparison, room for solar, diversion and the reports.
 | APsystems EZ1 in Home Assistant's **APsystems** integration | Found by itself | Yes |
 | **EcoFlow PowerStream** 600 / 800 W | Found by itself (EcoFlow-Cloud integration) | No |
 | **Enphase** IQ microinverters behind an Envoy | Found by itself (Enphase Envoy integration) | No |
+| **Zendure SolarFlow 800 / 800 Pro with no battery pack** | Directly, over its local API (or found by itself in Zendure-HA while it has no pack) | Yes, over its local API (working memory only) |
 | **Any other kit** (TSUNESS, UKSOL, Perlight, PatioSun, Deye, Growatt ...) | Plug it into a smart plug that measures power and pick the plug's power sensor, or any sensor for the inverter's output | If you pick a number entity for its limit |
 
 Add one on the **Inverters** tab, under *Solar only*: **Add plug-in solar**, choose the kind and give its IP address (or,
@@ -967,6 +974,7 @@ is allowed, the first Charge, Discharge or Hold command changes:
 | Zendure, Sessy (local API) | Zendure: AC mode and limits (in working memory). Sessy: active strategy set to API, setpoint | Zendure's mode and limits, Sessy's strategy |
 | Indevolt, Hoymiles, HomeWizard | Indevolt: the realtime command (working memory). Hoymiles: EMS mode mqtt_ctrl and its set point. HomeWizard: the group mode | Nothing: hand-back stops Indevolt, puts Hoymiles back on general and HomeWizard on zero |
 | Tesla Powerwall (entities) | Backup reserve, operation mode (self-consumption), grid charging | All three as they were |
+| Zendure through Zendure-HA (entities) | AC mode, AC input limit and output limit | All three as they were |
 | Generic Modbus map / Home Assistant entities | The mode and power registers or entities you mapped | Nothing is saved: hand-back writes the *Auto* value or option you mapped |
 
 What the battery had is read from the battery itself just before the first change, and saved with HomePower's other
@@ -1343,7 +1351,7 @@ battery. It has not been tested against a live EcoFlow account.
 
 | Option | Meaning |
 |---|---|
-| **Add a battery** | Name and model, then how to reach it: an address and port (Anker, EcoFlow local; *reverse sign* for a battery whose charge and discharge are the wrong way round), EcoFlow region and developer keys then the battery, a unit ID and register map (generic Modbus), the battery's own connection fields (address, port, unit ID, model, login, MQTT device id: AlphaESS, APsystems, FoxESS, HomeWizard, Hoymiles, Huawei, Indevolt, Marstek, Sessy, Sigenergy, SolarEdge, Solis, SolaX, Sungrow, Sunsynk / Deye, Victron, Zendure), or the Home Assistant entities to use (Tesla Powerwall, GoodWe, Anker Solarbank 2 / 3, or any other). Then capacity, highest charge and discharge power, lowest charge, and whether HomePower may control it |
+| **Add a battery** | Name and model, then how to reach it: an address and port (Anker, EcoFlow local; *reverse sign* for a battery whose charge and discharge are the wrong way round), EcoFlow region and developer keys then the battery, a unit ID and register map (generic Modbus), the battery's own connection fields (address, port, unit ID, model, login, MQTT device id: AlphaESS, APsystems, FoxESS, HomeWizard, Hoymiles, Huawei, Indevolt, Marstek, Sessy, Sigenergy, SolarEdge, Solis, SolaX, Sungrow, Sunsynk / Deye, Victron, Zendure), or the Home Assistant entities to use (Tesla Powerwall, GoodWe, Anker Solarbank 2 / 3, Zendure through Zendure-HA, or any other). Then capacity, highest charge and discharge power, lowest charge, and whether HomePower may control it |
 | **Allow / stop control** | Whether HomePower sends commands to a battery |
 | **Add / change / remove a schedule** | Name, batteries, mode, start and end time or all day, power, stop level, days, a condition entity, where charging comes from (grid, solar, both), and enabled |
 | **Add / remove a goal** | Name, batteries, the charge level and time to reach it, days, and whether to use less grid energy when solar is forecast |

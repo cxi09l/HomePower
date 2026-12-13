@@ -52,6 +52,7 @@ VENDOR_DRIVERS: dict[str, tuple[str, str, str]] = {
     "indevolt": ("indevolt", "IndevoltDriver", "http"),
     "homewizard_battery": ("homewizard_battery", "HomeWizardBatteryDriver", "homewizard"),
     "hoymiles": ("hoymiles", "HoymilesDriver", "hass"), "tesla_powerwall": ("powerwall", "PowerwallDriver", "hass+orig"),
+    "zendure_ha": ("zendure_ha", "ZendureHaDriver", "hass+orig"),
 }
 from .drivers.modbus_generic import GenericModbusDriver
 from .manager_details import DetailsMixin

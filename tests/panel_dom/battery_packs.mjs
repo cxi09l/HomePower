@@ -68,5 +68,16 @@ check(!t.includes("It reports") && !t.includes("Battery packs"), "nothing at all
 t = show({ packs: [pack(1, { capacity_kwh: null, model: null })], rated_kwh: 5 }, 5000).textContent;
 check(t.includes("1 installed") && t.includes("5.0 kWh"), "packs without their own capacity: the battery's rated capacity");
 
+// a Zendure SolarFlow (#500): each pack reports its warmest cell only, and no model or capacity
+const zen = (n, extra) => ({ n, model: null, serial: "AB" + n, software: "4113", capacity_kwh: null, status: "charging", voltage_v: 48.5,
+  power_w: 300, soc: 70, soh: null, temp_min_c: null, temp_max_c: 23, ...extra });
+app = show({ packs: [zen(1), zen(2, { temp_max_c: 16, soc: 66 })], rated_kwh: null }, 3840);
+t = app.textContent;
+check(t.includes("2 installed") && t.includes("16 to 23 °C") && t.includes("Pack 2: 66%"), "a Zendure's packs: how many, their temperatures, each one's charge");
+const zchip = [...app.querySelectorAll(".chip")].find((c) => c.textContent.includes("Pack 2"));
+check(zchip && zchip.title.includes("16 °C") && !zchip.title.includes(" to "), "a pack that reports one temperature shows that one");
+const zrows = [...new JSDOM(el._detailsHtml(el.data.devices[0], null, null)).window.document.querySelectorAll("table.tbl tr")].filter((r) => r.querySelector("th") && /^\d$/.test(r.querySelector("th").textContent));
+check(zrows.length === 2 && zrows[0].textContent.includes("23 °C") && zrows[0].textContent.includes("AB1") && zrows[0].textContent.includes("48.5 V"), "and in its row on the sheet");
+
 console.log(failures ? `${failures} FAILED` : "BATTERY PACKS OK");
 process.exit(failures ? 1 : 0);

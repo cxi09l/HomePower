@@ -161,7 +161,8 @@ class MetersMixin:
 
     async def probe_meter(self, raw: dict[str, Any]) -> dict[str, Any]:
         """Read a meter once with the given settings (the form's Test button); never changes anything."""
-        from .meter_sources import AnkerMeterSource, Ez1MeterSource, OpenDtuMeterSource, X1MeterSource, make_source, reading_view
+        from .meter_sources import (AnkerMeterSource, Ez1MeterSource, OpenDtuMeterSource, X1MeterSource, ZendureSolarSource, make_source,
+                                    reading_view)
 
         m = meter_from_dict(self._meter_with_saved_secret(raw))
         cached = self._meter_srcs.get(m["meter_id"])
@@ -170,7 +171,7 @@ class MetersMixin:
         if live and cached is not None and isinstance(src, AnkerMeterSource) and isinstance(cached[1], AnkerMeterSource):
             src.client = cached[1].client           # a meter may take one Modbus client: reuse the connection the loop has
         try:
-            if isinstance(src, (Ez1MeterSource, OpenDtuMeterSource)):
+            if isinstance(src, (Ez1MeterSource, OpenDtuMeterSource, ZendureSolarSource)):
                 return reading_view(m, await src.probe())                          # a real answer, even at night
             return reading_view(m, await (src.read(force=True) if isinstance(src, X1MeterSource) else src.read()))   # an X1's: now
         finally:

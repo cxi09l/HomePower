@@ -253,6 +253,26 @@ class OpenDtuMeterSource(_HttpSolarSource):
             await self.client.set_limit(serial, watts / top * 100)
 
 
+class ZendureSolarSource(_HttpSolarSource):
+    """A Zendure SolarFlow with no battery pack, as a plug-in solar inverter (drivers/zendure.ZendureSolarClient, #502)."""
+
+    def __init__(self, cfg: dict[str, Any], session: Any, night: Any = None) -> None:
+        from .drivers.zendure import ZendureSolarClient
+
+        super().__init__(cfg, night)
+        c = cfg["connection"]
+        self.client = ZendureSolarClient(session, c["host"], int(c.get("port") or 80))
+
+    async def _read(self) -> tuple[float | None, dict[str, Any]]:
+        return await self.client.output()
+
+    async def limit_get(self) -> tuple[float | None, float, float]:
+        return await self.client.limit()
+
+    async def limit_set(self, watts: float) -> None:
+        await self.client.set_limit(int(round(watts)))
+
+
 class EntityMeterSource:
     """A meter Home Assistant already reads (Shelly, or any other power / energy sensors): each channel is one sensor."""
 
@@ -357,7 +377,7 @@ def _number(state: Any) -> bool:
     return True
 
 
-MeterSource = AnkerMeterSource | X1MeterSource | Ez1MeterSource | OpenDtuMeterSource | EntityMeterSource
+MeterSource = AnkerMeterSource | X1MeterSource | Ez1MeterSource | OpenDtuMeterSource | ZendureSolarSource | EntityMeterSource
 
 
 def make_source(hass: HomeAssistant, cfg: dict[str, Any], x1_driver: Any = None, session: Any = None) -> MeterSource:
@@ -368,7 +388,7 @@ def make_source(hass: HomeAssistant, cfg: dict[str, Any], x1_driver: Any = None,
         return AnkerMeterSource(cfg)
     if driver == "x1_meter":
         return X1MeterSource(cfg, x1_driver or (lambda _did: None))
-    if driver in ("ez1", "opendtu"):
+    if driver in ("ez1", "opendtu", "zendure_solar"):
         if session is None:
             from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
@@ -380,7 +400,9 @@ def make_source(hass: HomeAssistant, cfg: dict[str, Any], x1_driver: Any = None,
             el = sun.attributes.get("elevation")
             return sun.state == "below_horizon", float(el) if isinstance(el, (int, float)) else None
 
-        return Ez1MeterSource(cfg, session, night) if driver == "ez1" else OpenDtuMeterSource(cfg, session, night)
+        if driver == "ez1":
+            return Ez1MeterSource(cfg, session, night)
+        return OpenDtuMeterSource(cfg, session, night) if driver == "opendtu" else ZendureSolarSource(cfg, session, night)
     return EntityMeterSource(hass, cfg)
 
 
@@ -458,7 +480,7 @@ def integration_meter_list(hass: HomeAssistant) -> list[dict[str, Any]]:
         dev = dreg.async_get(e.device_id)
         sensors.append({"entity_id": e.entity_id, "unique_id": e.unique_id, "platform": e.platform, "device_id": e.device_id,
                         "device_name": (dev.name_by_user or dev.name) if dev else None, "device_model": dev.model if dev else None,
-                        "domain": e.domain})
+                        "domain": e.domain, "state": (st.state if (st := hass.states.get(e.entity_id)) is not None else None)})
     found = integration_meters(sensors)
     for f in found:      # the address Anker's integration reads the meter at: the same meter, found on the network too
         dev = dreg.async_get(f["ha_device"])

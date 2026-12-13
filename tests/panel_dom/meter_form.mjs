@@ -326,6 +326,8 @@ must("card: an 'Output limited to' chip with why", chip && /Output limited to 30
 el.live = { ...el.live, curtail: { bal: { limit_w: 300, why: "limit", export_limit_w: 600 } } }; el._render();
 must("card: over the export limit, with the limit", /Output limited to 300 W: over the export limit \(600 W\)/.test(root.textContent));
 must("card: the inverter's energy today and in all", /1\.23 kWh today, 456\.8 kWh in all/.test((root.querySelector(".mt-details") || {}).textContent || ""), (root.querySelector(".mt-details") || {}).textContent);
+el.live = { ...el.live, meters: { bal: { online: true, solar_w: 380, channels: { pv: 380 }, info: { panels_w: 412 } } } }; el._render();
+must("card: a SolarFlow's panels now (#502)", /Its panels now: 412 W/.test((root.querySelector(".mt-details") || {}).textContent || ""), (root.querySelector(".mt-details") || {}).textContent);
 el.live = { ...el.live, meters: { bal: { online: true, solar_w: 0, channels: { pv: 0 }, info: { asleep: true } } } }; el._render();
 must("card: an inverter asleep says so", /Asleep \(it runs on its panels\)/.test((root.querySelector(".mt-details") || {}).textContent || ""));
 el.live = { ...el.live, curtail: {} }; el._render();
@@ -343,6 +345,10 @@ click('[data-act="add-solar-meter"]'); await wait(40);
 const solarKinds = [...root.querySelectorAll("#mt-kind option")].map((o) => o.value);
 must("Add plug-in solar: the EZ1 first, then OpenDTU and Home Assistant sensors, no grid meters", solarKinds[0] === "apsystems_ez1" && solarKinds.includes("opendtu") && solarKinds.includes("entities")
   && !solarKinds.includes("anker_smart_meter_gen2") && !solarKinds.includes("shelly") && /Add plug-in solar/.test(root.querySelector(".modal h2").textContent), solarKinds.join());
+must("Add plug-in solar: a Zendure SolarFlow with no battery pack (#502)", solarKinds.includes("zendure_solarflow_solar"), solarKinds.join());
+change("mt-kind", "zendure_solarflow_solar"); await wait(30);
+must("SolarFlow: its address and port 80, its solar part only", root.getElementById("mc-host") && root.getElementById("mc-port").value === "80"
+  && [...root.querySelectorAll("#mt-role-0 option")].map((o) => o.value).join() === "solar,none", root.getElementById("mt-form").innerHTML.slice(0, 300));
 change("mt-kind", "entities"); await wait(30);
 must("...Home Assistant sensors: its output sensor and limit only, no grid, house or circuits", !!root.getElementById("mt-solar") && !!root.getElementById("mt-limit")
   && !root.getElementById("mt-grid") && !root.getElementById("mt-house") && !root.querySelector('[data-act="add-circuit-meter"]') && /smart plug/.test(root.getElementById("mt-help").textContent));
@@ -373,7 +379,7 @@ el._hass.callWS = callWas3;
 el._closeModal();
 el.tab = "meters"; el._render(); click('[data-act="add-meter"]'); await wait(40);
 const meterKinds = [...root.querySelectorAll("#mt-kind option")].map((o) => o.value);
-must("Add smart meter: no plug-in solar kinds", !meterKinds.includes("apsystems_ez1") && !meterKinds.includes("opendtu") && meterKinds.includes("entities") && meterKinds.includes("shelly"), meterKinds.join());
+must("Add smart meter: no plug-in solar kinds", !meterKinds.includes("apsystems_ez1") && !meterKinds.includes("opendtu") && !meterKinds.includes("zendure_solarflow_solar") && meterKinds.includes("entities") && meterKinds.includes("shelly"), meterKinds.join());
 el._closeModal();
 // a meter of solar alone saved from the Meters tab is an inverter: the panel goes to the Inverters tab, where its card is
 el.tab = "meters"; el._render(); click('[data-act="add-meter"]'); await wait(40);

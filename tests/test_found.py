@@ -77,3 +77,25 @@ def test_new_device_id_never_overwrites_and_is_always_valid():
     assert new_device_id("  ***  ", {}) == "battery"            # nothing usable in the name
     assert new_device_id(None, {"battery": {}}) == "battery_2"
     assert len(new_device_id("x" * 200, {})) <= 96               # the id limit save_device checks
+
+
+def test_zendure_found_by_its_announced_name():
+    """#500: a SolarFlow announces itself as Zendure-<model>-<MAC>; the MAC tells two apart and follows one that moves."""
+    from hp.core.found import is_zendure_meter, zendure_announced
+    assert zendure_announced("Zendure-SolarFlow800Pro-a1b2c3d4e5f6._zendure._tcp.local.") == ("SolarFlow800Pro", "A1B2C3D4E5F6")
+    assert zendure_announced("Zendure-SolarFlow-2400-AC-A1B2C3D4E5F6") == ("SolarFlow-2400-AC", "A1B2C3D4E5F6")
+    assert zendure_announced("Zendure-SolarFlow-800") == ("SolarFlow-800", None)          # no MAC: all of it is the model
+    assert zendure_announced("Other-thing-A1B2C3D4E5F6") == (None, None) and zendure_announced("") == (None, None)
+    assert zendure_announced("Zendure--A1B2C3D4E5F6") == (None, "A1B2C3D4E5F6")
+    assert is_zendure_meter("SmartMeter3CT") and not is_zendure_meter("SolarFlow800") and not is_zendure_meter(None)
+    assert discovered_name("zendure", None, "A1B2C3D4E5F6") == "Zendure SolarFlow E5F6"
+    zen = {"device_id": "z", "name": "z", "kind": "zendure_solarflow", "connection": {"host": "192.168.1.40", "serial": "A1B2C3D4E5F6"}}
+    did, update = match_known({"z": zen}, "zendure", "192.168.1.41", 80, "A1B2C3D4E5F6")
+    assert did == "z" and update["connection"] == {"host": "192.168.1.41", "port": 80, "serial": "A1B2C3D4E5F6"}
+    # saved without a port: the local API's own 80, not Modbus's 502
+    assert match_known({"z": zen}, "zendure", "192.168.1.40", 80, "A1B2C3D4E5F6") == ("z", None)
+    plain = {**zen, "connection": {"host": "192.168.1.40", "port": 80}}
+    did, update = match_known({"z": plain}, "zendure", "192.168.1.40", 80, "A1B2C3D4E5F6")
+    assert did == "z" and update["connection"]["serial"] == "A1B2C3D4E5F6"      # added by hand: learns its MAC
+    assert match_known({"z": zen}, "anker", "192.168.1.40", 80, "A1B2C3D4E5F6") == (None, None)
+    assert known_hosts({"z": zen}) == {"192.168.1.40"}          # the Anker scan leaves it alone too

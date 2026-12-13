@@ -15,7 +15,7 @@
       },
       "discovery_confirm": {
         "title": "Battery found: {name}",
-        "description": "HomePower found a battery at {host}. Add it to HomePower? It starts monitor-only: HomePower reads and shows it but sends no commands until you allow control. EcoFlow STREAM: switch on Modbus TCP in the EcoFlow app first (STREAM system > Energy management > Device integration > Third-party control). {error}",
+        "description": "HomePower found a battery at {host}. Add it to HomePower? It starts monitor-only: HomePower reads and shows it but sends no commands until you allow control. EcoFlow STREAM: switch on Modbus TCP in the EcoFlow app first (STREAM system > Energy management > Device integration > Third-party control). Zendure SolarFlow: HEMS must be off in the Zendure app while HomePower steers it. {error}",
         "data": {
           "name": "Name",
           "kind": "Model",
@@ -37,10 +37,12 @@
       "already_configured": "HomePower is already set up.",
       "not_loaded": "HomePower is not running yet. Try again in a moment.",
       "reauth_successful": "The new keys are saved.",
-      "battery_added": "{name} was added to HomePower (monitor-only until you allow control). Open HomePower > Batteries to check its readings.",
+      "battery_added": "{name} was added to HomePower (monitor-only until you allow control). Open HomePower > Inverters to check its readings.",
       "battery_known": "HomePower already has this battery (its address was updated if it had changed).",
       "discovery_off": "Finding batteries automatically is switched off in HomePower's settings.",
       "invalid": "The battery could not be added: {error}",
+      "solar_known": "HomePower already reads this Zendure SolarFlow as plug-in solar (Inverters > Solar only).",
+      "not_a_battery": "This Zendure device is not a battery (a Zendure smart meter): HomePower does not read it.",
       "meter_found": "An Anker smart meter was found on your network. Add it in HomePower > Meters (it is listed under Found)."
     },
     "error": {
@@ -154,7 +156,14 @@
           "e_reserve": "Backup reserve number",
           "e_grid_charge": "Allow charging from grid switch (optional)",
           "e_grid": "Grid power sensor (optional)",
-          "e_solar": "Solar power sensor (optional)"
+          "e_solar": "Solar power sensor (optional)",
+          "e_charge": "Battery charge power sensor (W)",
+          "e_discharge": "Battery discharge power sensor (W)",
+          "e_ac_mode": "AC operation mode select",
+          "e_input_limit": "AC input limit number (W)",
+          "e_output_limit": "Output limit number (W)",
+          "e_grid_in": "Grid input power sensor (optional)",
+          "e_home_out": "Output home power sensor (optional)"
         }
       },
       "battery_modes": {

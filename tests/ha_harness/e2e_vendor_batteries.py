@@ -49,6 +49,25 @@ async def main():
                                                                      "set_power": "number.e"},
                                "mode_map": {"auto": "general", "charge": "eco_charge", "discharge": "eco_discharge", "hold": "eco_discharge"}})
         assert type(mgr.make_adapter(gw)).__name__ == "HaEntityAdapter" and gw.extra["strategy"] == "goodwe"
+        # Zendure through Zendure-HA (#501): its own driver, its settings kept, and Zendure-HA's power manager found in the registry
+        from homeassistant.helpers import entity_registry as er
+        zh = device_from_dict({"device_id": "zh", "name": "Hyper", "kind": "zendure_ha", "capacity_wh": 2000, "max_charge_w": 1200,
+                               "max_discharge_w": 1200, "entities": {"soc": "sensor.s", "charge": "sensor.c", "discharge": "sensor.d",
+                                                                     "ac_mode": "select.m", "input_limit": "number.i", "output_limit": "number.o"}})
+        a = mgr.make_adapter(zh)
+        assert type(a.driver).__name__ == "ZendureHaDriver" and a.driver.orig is None
+        a.driver.remember({"ac_mode": "output", "input_limit": 0, "output_limit": 100})
+        await asyncio.sleep(0)
+        assert mgr.ecoflow_orig["zh"]["output_limit"] == 100
+        assert a.driver._manager_mode() is None                             # Zendure-HA not set up: nothing to check
+        reg = er.async_get(h.hass)
+        if not hasattr(reg, "entities"):
+            await reg.async_load()                                          # (the harness makes it without loading it)
+        op = reg.async_get_or_create("select", "zendure_ha", "zendure_manager_operation", suggested_object_id="zendure_manager_operation")
+        h.hass.states.async_set(op.entity_id, "smart")
+        a.driver._manager = None
+        assert a.driver._manager_eid() == op.entity_id and a.driver._manager_mode() == "smart"
+        await a.close()
 
         # HomeWizard tokens: paired ones kept by HomePower, a P1 meter paired on the IHD tab used as it is
         assert mgr._hw_token("10.0.0.14") is None

@@ -9,7 +9,8 @@ from homeassistant.core import callback
 
 from ._schema import vol
 from .const import DOMAIN
-from .core.found import ECOFLOW_LOCAL_KIND, anker_kinds, discovered_name, known_hosts, match_known, new_device_id, norm_serial
+from .core.found import (ECOFLOW_LOCAL_KIND, ZENDURE_KIND, anker_kinds, discovered_name, is_zendure_meter, known_hosts, match_known,
+                         new_device_id, norm_serial, zendure_announced)
 from .core.meters import ANKER_METER_CODES, anker_product_code
 from .core.serde import ValidationError, fill_from_probe
 from .options_flow import HomePowerOptionsFlow, _dropdown, _num, _readings
@@ -48,10 +49,22 @@ class HomePowerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             return self.async_create_entry(title="HomePower", data={})
         return self.async_show_form(step_id="user")
 
-    # ---- a battery found on the network: EcoFlow (_ecoflow._tcp) and Anker (_anker_power._udp, with its serial and part
-    # number, as Anker's own integration finds it) announce themselves; HomePower's own scan finds Anker ones too
+    # ---- a battery found on the network: EcoFlow (_ecoflow._tcp), Anker (_anker_power._udp, with its serial and part
+    # number, as Anker's own integration finds it) and Zendure SolarFlows (_zendure._tcp, its zenSDK local API, named
+    # Zendure-<model>-<MAC>) announce themselves; HomePower's own scan finds Anker ones too
     async def async_step_zeroconf(self, discovery_info: ZeroconfServiceInfo) -> config_entries.ConfigFlowResult:
         props = discovery_info.properties or {}
+        if str(getattr(discovery_info, "type", "") or "").startswith("_zendure."):
+            model, mac = zendure_announced(str(getattr(discovery_info, "name", "") or ""))
+            if is_zendure_meter(model):
+                return self.async_abort(reason="not_a_battery")
+            mgr = running_manager(self.hass)
+            if mgr is not None and str(discovery_info.host) in mgr.meter_hosts():
+                return self.async_abort(reason="solar_known")      # read as plug-in solar already (a SolarFlow with no pack)
+            # its MAC address tells it apart (the same one each time it announces itself; its serial only the API says)
+            return await self._discovered({"vendor": "zendure", "host": str(discovery_info.host), "port": int(discovery_info.port or 80),
+                                           "serial": norm_serial(props.get("sn")) or mac, "kind": ZENDURE_KIND,
+                                           "model": f"Zendure {model}" if model else None})
         if str(getattr(discovery_info, "type", "") or "").startswith("_anker_power."):
             serial = norm_serial(props.get("sn"))
             if anker_product_code(serial) in ANKER_METER_CODES:          # an Anker smart meter: offered on the Meters tab
@@ -117,7 +130,7 @@ class HomePowerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             conn = {"host": found["host"], "port": found["port"], **({"serial": found["serial"]} if found.get("serial") else {})}
             self._raw = {"name": str(user_input["name"]).strip() or discovered_name(found["vendor"], found.get("model"), found.get("serial")),
-                         "kind": user_input.get("kind") or ECOFLOW_LOCAL_KIND, "connection": conn,
+                         "kind": user_input.get("kind") or found.get("kind") or ECOFLOW_LOCAL_KIND, "connection": conn,
                          "control_enabled": bool(user_input.get("control_enabled", False))}
             if mgr is None:
                 # HomePower is not set up yet: set it up, with this battery added as soon as it runs

@@ -1,7 +1,7 @@
 """Limiting plug-in solar output when exporting it does harm (#498). HA-free.
 
 Optional, off by default (Settings > 'Limit plug-in solar output'). A solar inverter with no battery (an APsystems EZ1, Hoymiles
-through OpenDTU, or any inverter whose output limit Home Assistant shows as a number entity) is turned down only while:
+through OpenDTU, a Zendure SolarFlow with no battery pack, or any inverter whose output limit Home Assistant shows as a number entity) is turned down only while:
 
   * the export price is below zero (exporting costs money), or
   * export is over the export limit set in Settings,

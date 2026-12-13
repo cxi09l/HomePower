@@ -12,7 +12,7 @@ when exporting does harm:
 | Over the export limit | *Export limit* in Settings > Limits | That limit |
 
 With neither, a held limit is put back. The inverters that take part are those whose output limit HomePower can set: an [EZ1](apsystems-ez1.md), an
-[OpenDTU](hoymiles-opendtu.md) with its admin password, or any solar inverter (or a meter's solar part) given an output limit
+[OpenDTU](hoymiles-opendtu.md) with its admin password, a [Zendure SolarFlow with no battery pack](zendure-solarflow.md), or any solar inverter (or a meter's solar part) given an output limit
 entity.
 
 ## How it decides
