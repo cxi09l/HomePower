@@ -1,6 +1,6 @@
 # Hoymiles Wi-Fi inverters (Hoymiles Wi-Fi integration)
 
-Found by **Look for meters** · platform `hoymiles_wifi` · reader `EntityMeterSource` (`meter_sources.py`) · presets from
+Found by **Look for plug-in solar** (Inverters tab) · platform `hoymiles_wifi` · reader `EntityMeterSource` (`meter_sources.py`) · presets from
 `core/meters.integration_meters`.
 
 **Models:** Hoymiles HMS-…W-…T microinverters with Wi-Fi built in (HMS-800W-2T, a common UK kit inverter, and the rest of the

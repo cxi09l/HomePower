@@ -1,6 +1,6 @@
 # EcoFlow PowerStream (EcoFlow-Cloud integration)
 
-Found by **Look for meters** · platform `ecoflow_cloud` · reader `EntityMeterSource` (`meter_sources.py`) · presets from
+Found by **Look for plug-in solar** (Inverters tab) · platform `ecoflow_cloud` · reader `EntityMeterSource` (`meter_sources.py`) · presets from
 `core/meters.integration_meters`.
 
 **Models:** EcoFlow PowerStream 600 W and 800 W microinverters, through the community **EcoFlow-Cloud** integration

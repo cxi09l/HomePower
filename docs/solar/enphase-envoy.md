@@ -1,6 +1,6 @@
 # Enphase IQ microinverters (Enphase Envoy integration)
 
-Found by **Look for meters** · platform `enphase_envoy` · reader `EntityMeterSource` (`meter_sources.py`) · presets from
+Found by **Look for plug-in solar** (Inverters tab) · platform `enphase_envoy` · reader `EntityMeterSource` (`meter_sources.py`) · presets from
 `core/meters.integration_meters`.
 
 **Models:** any Enphase IQ microinverter system behind an Envoy or IQ Gateway, through Home Assistant's own **Enphase Envoy**

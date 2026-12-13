@@ -51,7 +51,7 @@ def idle_settings(s: Any, *, all_ids: set[str], controllable: set[str], goals: I
             if covered and not covered & controllable:
                 out.append(Idle(f"idle_{kind}:{r.get('id')}", f"The {kind} '{name}' moves no battery",
                                 f"Every battery it covers is monitor-only, so it is planned but never sent. Allow control on "
-                                f"the Batteries tab, or switch the {kind} off."))
+                                f"the Inverters tab, or switch the {kind} off."))
             elif all_ids and not covered:
                 out.append(Idle(f"idle_{kind}:{r.get('id')}", f"The {kind} '{name}' names no battery that exists",
                                 f"The batteries it was set up for have been removed. Edit the {kind} and pick batteries."))

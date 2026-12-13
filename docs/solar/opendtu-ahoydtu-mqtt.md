@@ -1,6 +1,6 @@
 # OpenDTU or AhoyDTU over MQTT
 
-Found by **Look for meters** · platform `mqtt` · reader `EntityMeterSource` (`meter_sources.py`) · presets from
+Found by **Look for plug-in solar** (Inverters tab) · platform `mqtt` · reader `EntityMeterSource` (`meter_sources.py`) · presets from
 `core/meters.integration_meters`.
 
 **Models:** Hoymiles HM, HMS and HMT microinverters on an **OpenDTU** or an **AhoyDTU** that sends to Home Assistant's MQTT

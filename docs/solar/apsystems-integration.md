@@ -1,6 +1,6 @@
 # APsystems EZ1 (APsystems integration)
 
-Found by **Look for meters** · platform `apsystems` · reader `EntityMeterSource` (`meter_sources.py`) · presets from
+Found by **Look for plug-in solar** (Inverters tab) · platform `apsystems` · reader `EntityMeterSource` (`meter_sources.py`) · presets from
 `core/meters.integration_meters`.
 
 **Models:** EZ1 models with the local API, through Home Assistant's own **APsystems** integration (local; the EZ1 in Local

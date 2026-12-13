@@ -1,4 +1,4 @@
-// The Meters tab and its form: an Anker Smart Meter Gen 2 (address and what each clamp set
+// The Meters tab and its form (and the Inverters tab's solar-only part, #499): an Anker Smart Meter Gen 2 (address and what each clamp set
 // measures), a Shelly found in Home Assistant (its channels with their usual roles), any other meter's sensors (and an output limit),
 // and plug-in solar read at an address (an APsystems EZ1, an OpenDTU) with the card's "Output limited" chip.
 // usage: node meter_form.mjs [payload.json]
@@ -39,7 +39,9 @@ const change = (id, v) => { const e = root.getElementById(id); e.value = v; e.di
 must("the backend sends the meter kinds", !!(payload.get.meter_catalogue && payload.get.meter_catalogue.kinds.anker_smart_meter_gen2 && payload.get.meter_catalogue.kinds.shelly));
 
 el.tab = "batteries"; el._render();
-must("the Batteries tab has no meters (they have their own tab)", !/Smart meters/.test(root.textContent) && !root.querySelector('[data-act="add-meter"]'));
+must("the Inverters tab has no smart meters (they have their own tab)", !/Smart meters/.test(root.textContent) && !root.querySelector('[data-act="add-meter"]'));
+must("...it is called Inverters: with a battery, and solar only", /Inverters/.test(root.querySelector('[data-tab="batteries"]').textContent) && /With a battery/.test(root.textContent)
+  && /Solar only \(no battery\)/.test(root.textContent) && !!root.querySelector('[data-act="add-solar-meter"]') && !!root.querySelector('[data-act="add-battery"]'));
 must("there is a Meters tab", !!root.querySelector('[data-tab="meters"]'));
 el.tab = "meters"; el._render();
 must("the Meters tab has the smart meters", /Smart meters/.test(root.textContent) && !!root.querySelector('[data-act="add-meter"]') && !!root.querySelector('[data-act="find-meter"]'));
@@ -304,6 +306,9 @@ el._closeModal();
 el.data = { ...el.data, meters: [{ meter_id: "bal", name: "Balcony", kind: "apsystems_ez1", connection: { host: "x" }, channels: [{ key: "pv", label: "Solar output (both panels)", role: "solar" }] }] };
 el.live = { ...el.live, meters: { bal: { online: true, solar_w: 640, channels: { pv: 640 }, info: { today_kwh: 1.234, lifetime_kwh: 456.78 } } }, curtail: { bal: { limit_w: 300, why: "price", export_limit_w: null } } };
 el.tab = "meters"; el._render();
+must("a solar-only inverter is not on the Meters tab", !/Balcony/.test(root.textContent) && /No smart meters yet/.test(root.textContent));
+el.tab = "batteries"; el._render();
+must("...it is on the Inverters tab, under Solar only", /Balcony/.test(root.textContent.slice(root.textContent.indexOf("Solar only"))) && !!root.querySelector('[data-act="edit-meter"][data-id="bal"]'));
 const chip = root.querySelector(".chip.warn");
 must("card: an 'Output limited to' chip with why", chip && /Output limited to 300 W: exporting costs money now/.test(chip.textContent), chip && chip.outerHTML);
 el.live = { ...el.live, curtail: { bal: { limit_w: 300, why: "limit", export_limit_w: 600 } } }; el._render();
@@ -315,6 +320,54 @@ el.live = { ...el.live, curtail: {} }; el._render();
 must("card: no chip once the limit is put back", !/Output limited/.test(root.textContent));
 el.live = { ...el.live, curtail: undefined }; el._render();
 must("card: no chip from a backend that sends no curtail", !/Output limited/.test(root.textContent));
+
+// the Inverters tab's solar-only part (#499): add plug-in solar offers only the kinds that read one; found microinverters listed
+el._closeModal();
+el.live = { ...el.live, curtail: {}, meters: {} };
+el.data = { ...el.data, meters: [] };
+el.tab = "batteries"; el._render();
+must("Inverters: no plug-in solar yet says what goes there", /Plug-in solar \(a microinverter with no battery/.test(root.textContent));
+click('[data-act="add-solar-meter"]'); await wait(40);
+const solarKinds = [...root.querySelectorAll("#mt-kind option")].map((o) => o.value);
+must("Add plug-in solar: the EZ1 first, then OpenDTU and Home Assistant sensors, no grid meters", solarKinds[0] === "apsystems_ez1" && solarKinds.includes("opendtu") && solarKinds.includes("entities")
+  && !solarKinds.includes("anker_smart_meter_gen2") && !solarKinds.includes("shelly") && /Add plug-in solar/.test(root.querySelector(".modal h2").textContent), solarKinds.join());
+change("mt-kind", "entities"); await wait(30);
+must("...Home Assistant sensors: its output sensor and limit only, no grid, house or circuits", !!root.getElementById("mt-solar") && !!root.getElementById("mt-limit")
+  && !root.getElementById("mt-grid") && !root.getElementById("mt-house") && !root.querySelector('[data-act="add-circuit-meter"]') && /smart plug/.test(root.getElementById("mt-help").textContent));
+root.getElementById("mt-name").value = "Shed";
+const savesBefore = sent.filter((x) => x.type === "homepower/meter/save").length;
+click('[data-act="save-meter"]'); await wait(30);
+must("...saving with no output sensor says so and sends nothing", /needs its solar output/.test(root.getElementById("m-err").textContent) && sent.filter((x) => x.type === "homepower/meter/save").length === savesBefore, root.getElementById("m-err").textContent);
+root.getElementById("mt-solar").value = "sensor.inverter_power";
+m = el._collectMeter();
+must("...collected as a solar part alone", m.channels.length === 1 && m.channels[0].role === "solar" && m.channels[0].entity === "sensor.inverter_power", JSON.stringify(m));
+el._closeModal();
+el.tab = "meters"; el._render(); click('[data-act="add-meter"]'); await wait(40);
+const meterKinds = [...root.querySelectorAll("#mt-kind option")].map((o) => o.value);
+must("Add smart meter: no plug-in solar kinds", !meterKinds.includes("apsystems_ez1") && !meterKinds.includes("opendtu") && meterKinds.includes("entities") && meterKinds.includes("shelly"), meterKinds.join());
+el._closeModal();
+const micro = { kind: "entities", name: "HM-800", source: "OpenDTU (MQTT)", channels: [{ entity: "sensor.hm_800_power", label: "AC power", role: "solar", invert: false }] };
+const callWas2 = el._hass.callWS;
+el._hass.callWS = async (q) => q.type === "homepower/meter/found" ? { found: [...found, micro] } : callWas2(q);
+el.tab = "batteries"; await el._tabLoad(); await wait(20);
+const solarPart = root.textContent.slice(root.textContent.indexOf("Solar only"));
+must("Inverters: a found microinverter is offered under Solar only, the grid meter is not", /HM-800/.test(solarPart) && !/Garage Anker meter/.test(root.textContent), solarPart.slice(0, 300));
+[...root.querySelectorAll('[data-act="pick-meter"]')].find((b) => /HM-800/.test(b.textContent)).dispatchEvent(new w.MouseEvent("click", { bubbles: true, composed: true })); await wait(40);
+must("...one click opens the plug-in solar form with its sensor", /Add plug-in solar/.test(root.querySelector(".modal h2").textContent) && root.getElementById("mt-solar").value === "sensor.hm_800_power" && !root.getElementById("mt-grid"));
+el._closeModal();
+el.tab = "meters"; await el._tabLoad(); await wait(20);
+must("Meters: the grid meter is offered, the microinverter is not", /Garage Anker meter/.test(root.textContent) && !/HM-800/.test(root.textContent));
+el._hass.callWS = callWas2;
+el.data = { ...el.data, meters: [{ meter_id: "bal", name: "Balcony", kind: "apsystems_ez1", connection: { host: "x" }, channels: [{ key: "pv", label: "Solar output (both panels)", role: "solar" }] }] };
+el.tab = "batteries"; el._render();
+click('[data-act="edit-meter"][data-id="bal"]'); await wait(30);
+must("Inverters: Edit opens the plug-in solar form", /Edit plug-in solar/.test(root.querySelector(".modal h2").textContent) && root.getElementById("mt-kind").value === "apsystems_ez1");
+let asked = "";
+globalThis.confirm = (q) => { asked = q; return false; };
+click('[data-act="del-meter"]'); await wait(10);
+must("...Remove asks about the solar inverter", /Remove this solar inverter/.test(asked), asked);
+globalThis.confirm = () => true;
+el._closeModal();
 
 // Settings: the switch, off by default, sent with the rest
 el.tab = "settings"; el._render(); await wait(30);

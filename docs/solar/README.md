@@ -2,7 +2,7 @@
 
 Plug-in solar is a solar inverter with **no battery**: a microinverter on a balcony, shed or garden panel kit. In the UK a kit
 of up to 800 W can be plugged into an ordinary socket; elsewhere in Europe 800 W "balcony solar" is common. HomePower adds
-each one as a **meter with a solar channel** on the Meters tab. What it measures is counted as solar from another inverter
+each one as a **meter with a solar channel**, shown on the Inverters tab under *Solar only*. What it measures is counted as solar from another inverter
 (not one of your batteries), so the house figure, solar used, the forecast comparison, room for solar, diversion and the
 reports all include it, counted once.
 
@@ -21,7 +21,7 @@ exporting does harm** (optional, off by default): see [Limiting plug-in solar ou
 | [Enphase IQ microinverters](enphase-envoy.md) | Any IQ system behind an Envoy / IQ Gateway | Another integration's entities | No |
 | [Any other kit (Home Assistant entities)](home-assistant-entities.md) | Anything: a smart plug the kit plugs into works for every make | Another integration's entities | Yes, if it shows a number entity |
 
-The pages marked *another integration's entities* are found by themselves: **Look for meters** on the Meters tab offers each
+The pages marked *another integration's entities* are found by themselves: **Look for plug-in solar** on the Inverters tab offers each
 inverter that integration has set up, ready to add, with its output limit where there is a safe one.
 
 Batteries with a solar inverter built in (Zendure SolarFlow, EcoFlow STREAM, Anker Solarbank, APsystems EZHI, Hoymiles MS-A2

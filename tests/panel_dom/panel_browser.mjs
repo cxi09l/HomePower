@@ -177,7 +177,7 @@ await page.evaluate(() => {        // a banner with its buttons, and every newer
     grid_compare: { reference: "glow", reference_name: "Glow display", sources: [
       { key: "glow", name: "Glow display", now_w: 1234, avg_w: 987, agree_pct: null, ok: true, verdict: "reference" },
       { key: `bat.${id}`, name: "Garden X1 on the other building", now_w: -2345, avg_w: -2100, agree_pct: 3, ok: false,
-        verdict: "does not measure the whole house: set Batteries > Edit > Limits > \"Does this battery's meter measure the whole house?\" to No" }] },
+        verdict: "does not measure the whole house: set Inverters > a battery > Edit > Limits > \"Does this battery's meter measure the whole house?\" to No" }] },
     suppressed: [{ key: `alarm:${id}:Meter communication failure`, label: "Garden X1 - battery alarm - Meter communication failure", at: "2026-11-30T10:00", until: "", active: true },
                  { key: "meteroffline:house", label: "smart meter House - smart meter offline", at: "2026-11-30T10:00", until: new Date(Date.now() + 864e5).toISOString(), active: false }],
     solar_room: { ...(p.live.solar_room || {}), base_load_learnt_w: 432, base_load_typed_w: 300, base_load_used: "typed" },

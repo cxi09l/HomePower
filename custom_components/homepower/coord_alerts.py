@@ -595,7 +595,7 @@ class AlertsMixin:
 
     async def _check_unusable(self, now_s: float) -> None:
         """A stored battery whose saved settings no longer pass (damaged, or a check added since) is neither read nor
-        controlled: say so, rather than leave it on the Batteries tab looking merely unread."""
+        controlled: say so, rather than leave it on the Inverters tab looking merely unread."""
         bad = dict(getattr(self.manager, "unusable", {}) or {})
         for key in sorted({f"unusable:{d}" for d in bad} | {k for k in self.alerts.active() if k.startswith("unusable:")}):
             did = key.split(":", 1)[1]
@@ -604,7 +604,7 @@ class AlertsMixin:
                     await self._notify(k, "", False)
                 continue
             name, why = bad.get(did) or (next((a.config.name for a in self.adapters if a.config.device_id == did), did), "")
-            msg = (f"{name} cannot be used: {why}. HomePower is not reading or controlling it. Open it on the Batteries tab, "
+            msg = (f"{name} cannot be used: {why}. HomePower is not reading or controlling it. Open it on the Inverters tab, "
                    "correct that and save it again." if did in bad else f"{name}'s settings can be used again.")
             ev = self.alerts.observe(key, did in bad, now_s, 0)
             if ev:
@@ -686,7 +686,7 @@ class AlertsMixin:
         want: dict[str, str] = {}                          # alert key -> message while it lasts
         mirror: set[str] = set()                           # the pairs that are each other turned round (one reversed)
         use_txt = f"HomePower is using {using or 'neither'}."
-        fix = ('For a battery that only measures itself or another building, set Batteries > Edit > Limits > "Does this battery\'s '
+        fix = ('For a battery that only measures itself or another building, set Inverters > a battery > Edit > Limits > "Does this battery\'s '
                'meter measure the whole house?" to No; or put the right source first in Settings > Grid meter.')
         meter_fix = (" For a smart meter that is not on the grid connection (it measures the house's own supply or a circuit), edit it "
                      "on the Meters tab and set that part to House use or A circuit: it is then no grid reading.")

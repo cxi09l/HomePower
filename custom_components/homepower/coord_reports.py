@@ -222,7 +222,7 @@ class ReportsMixin:
             if len(modes) > 1:
                 allowed = bool(a.config.extra.get("control_enabled", True))
                 add(f"control:{did}", allowed, f"{name}: control allowed", "" if allowed else
-                    "Monitor-only: HomePower reads it but sends no commands. Allow control on the Batteries tab when you are ready.", "tab", "batteries")
+                    "Monitor-only: HomePower reads it but sends no commands. Allow control on the Inverters tab when you are ready.", "tab", "batteries")
                 if allowed:
                     t = self.manager.tests.get(did)
                     add(f"tested:{did}", bool(t and t.get("ok")), f"{name}: control tested",
@@ -256,7 +256,7 @@ class ReportsMixin:
                 "batteries out of EV chargers and heat pumps found automatically'.", "tab", "settings")
         add("grid", self.last_grid is not None, "Grid meter reading available", "" if self.last_grid is not None else
             "Needed for peak shaving, the export limit, solar-only charging and savings. Pick a grid sensor in Settings, add a smart "
-            "meter on the grid connection (Meters tab), or say which battery measures the whole house (Batteries > Edit > Limits).", "tab", "settings")
+            "meter on the grid connection (Meters tab), or say which battery measures the whole house (Inverters > a battery > Edit > Limits).", "tab", "settings")
         if self.last_grid is not None:
             age = self.grid_age_s
             fresh = age is None or age <= GRID_SLOW_AFTER_S
@@ -564,7 +564,7 @@ class ReportsMixin:
                     "backup_w": act.eps_w if act and act.online else None,       # a Solarbank's backup port, giving now (#316)
                     "limits": list(act.limits) if act and act.limits else None,
                     "temp_c": act.temp_c if act else None, "firmware": act.firmware if act else None,
-                    **pack_fields(act),          # its battery packs (an X1's modules) and rated capacity: the Batteries tab
+                    **pack_fields(act),          # its battery packs (an X1's modules) and rated capacity: the Inverters tab
                     "alarms": list(act.alarms) if act else [],
                     # each alarm in plain words with what to do, with Settings > alarm help on (#417)
                     "alarm_help": {x: h for x in act.alarms if (h := explain(x))} if act and getattr(self.settings, "alarm_help", False) else {},

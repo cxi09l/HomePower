@@ -242,7 +242,7 @@ def judge_grid_sources(samples: list[dict[str, float]], names: dict[str, str], p
             verdict = ("disagrees with the reading in use: one of the two does not measure the whole house (with a third reading, "
                        "such as a Glow display, HomePower can tell which)")
         elif k.startswith(("bat.", "cloud.")):
-            verdict = "does not measure the whole house: set Batteries > Edit > Limits > \"Does this battery's meter measure the whole house?\" to No"
+            verdict = "does not measure the whole house: set Inverters > a battery > Edit > Limits > \"Does this battery's meter measure the whole house?\" to No"
         elif k.startswith("meter."):
             verdict = "does not measure the whole house: check which part its grid clamp is on (or set that part to something else)"
         else:

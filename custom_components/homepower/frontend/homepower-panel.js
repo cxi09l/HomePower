@@ -282,7 +282,7 @@ class HomePowerPanel extends HTMLElement {
     this._lastTabLoad = Date.now();
     this._tabError = null;
     try {
-      if (this.tab === "meters") await this._loadFoundMeters(false);
+      if (this.tab === "meters" || this.tab === "batteries") await this._loadFoundMeters(false);     // Inverters lists found plug-in solar too
       else if (this.tab === "plan") this._preview = await this._hass.callWS({ type: "homepower/preview", hours: 24 });
       else if (this.tab === "settings") this._backups = ((await this._hass.callWS({ type: "homepower/backups" }).catch(() => ({ backups: [] }))).backups) || [];
       else if (this.tab === "diagnostics") this._diag = await this._hass.callWS({ type: "homepower/diagnostics" });
