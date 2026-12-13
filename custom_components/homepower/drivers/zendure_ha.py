@@ -60,7 +60,7 @@ class ZendureHaDriver:
         self._sent: dict[str, Any] | None = None
         self._overridden = False
         self._manager: str | None = None          # Zendure-HA's Operation select, once found
-        self._manager_looked = 0.0                # when the registry was last searched for it without finding it
+        self._manager_looked: float | None = None  # when the registry was last searched for it without finding it
 
     async def close(self) -> None:
         """Nothing to release."""
@@ -83,7 +83,8 @@ class ZendureHaDriver:
 
     def _manager_eid(self) -> str | None:
         """Zendure-HA's power manager (the Zendure Manager device's Operation select), found in the entity registry."""
-        if self._manager is None and time.monotonic() - self._manager_looked >= MANAGER_LOOK_S:
+        # (the first time always: the monotonic clock counts from boot, so it can be under 5 minutes on a fresh start)
+        if self._manager is None and (self._manager_looked is None or time.monotonic() - self._manager_looked >= MANAGER_LOOK_S):
             self._manager_looked = time.monotonic()     # (not every reading: the registry can hold thousands of entities)
             try:
                 from homeassistant.helpers import entity_registry as er

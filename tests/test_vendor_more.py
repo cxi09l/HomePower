@@ -484,6 +484,8 @@ def test_zendure_ha_finds_its_power_manager(monkeypatch):
     monkeypatch.setitem(sys.modules, "homeassistant.helpers.entity_registry", er)
     hass = FakeHass(zh_states())
     from hp.drivers.zendure_ha import ZendureHaDriver
+    import hp.drivers.zendure_ha as zh
+    monkeypatch.setattr(zh.time, "monotonic", lambda: 12.0)       # just booted: the first look still happens
     d = ZendureHaDriver(cfg("zendure_ha", extra={"entities": ZH_ENT}), hass)
     reg = NS(entities={"a": NS(entity_id="select.other", platform="zendure_ha", domain="select", unique_id="hyper_ac_mode"),
                        "b": NS(entity_id="select.zendure_manager_operation", platform="zendure_ha", domain="select",
@@ -496,5 +498,5 @@ def test_zendure_ha_finds_its_power_manager(monkeypatch):
     # not there: not searched for again at every reading, only after a while
     er.async_get = lambda h: reg
     assert d2._manager_eid() is None
-    d2._manager_looked -= 301
+    monkeypatch.setattr(zh.time, "monotonic", lambda: 313.0)
     assert d2._manager_eid() == "select.zendure_manager_operation"
