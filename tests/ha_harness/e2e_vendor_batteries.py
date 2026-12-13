@@ -60,6 +60,11 @@ async def main():
         await asyncio.sleep(0)
         assert mgr.ecoflow_orig["zh"]["output_limit"] == 100
         assert a.driver._manager_mode() is None                             # Zendure-HA not set up: nothing to check
+        from homeassistant.helpers import device_registry as dr
+        try:
+            dr.async_get(h.hass)
+        except Exception:  # noqa: BLE001 - newer Home Assistant: the entity registry needs the device registry loaded first
+            await dr.async_load(h.hass)
         reg = er.async_get(h.hass)
         if not hasattr(reg, "entities"):
             await reg.async_load()                                          # (the harness makes it without loading it)
