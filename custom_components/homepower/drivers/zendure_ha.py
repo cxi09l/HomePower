@@ -25,6 +25,7 @@ from collections.abc import Callable
 from typing import Any
 
 import logging
+import time
 
 from ..core.models import Actual, Desired, DeviceConfig, Mode
 from ..core.strategies import BAD, num
@@ -32,6 +33,7 @@ from ..core.strategies import BAD, num
 _LOGGER = logging.getLogger(__name__)
 
 INPUT, OUTPUT = "input", "output"
+MANAGER_LOOK_S = 300.0                    # how often to look again for Zendure-HA's power manager when it was not there
 
 
 class ZendureHaError(Exception):
@@ -58,6 +60,7 @@ class ZendureHaDriver:
         self._sent: dict[str, Any] | None = None
         self._overridden = False
         self._manager: str | None = None          # Zendure-HA's Operation select, once found
+        self._manager_looked = 0.0                # when the registry was last searched for it without finding it
 
     async def close(self) -> None:
         """Nothing to release."""
@@ -80,7 +83,8 @@ class ZendureHaDriver:
 
     def _manager_eid(self) -> str | None:
         """Zendure-HA's power manager (the Zendure Manager device's Operation select), found in the entity registry."""
-        if self._manager is None:
+        if self._manager is None and time.monotonic() - self._manager_looked >= MANAGER_LOOK_S:
+            self._manager_looked = time.monotonic()     # (not every reading: the registry can hold thousands of entities)
             try:
                 from homeassistant.helpers import entity_registry as er
 

@@ -66,9 +66,10 @@ class HomePowerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             if mgr is not None and await mgr.zendure_solar_announced(str(discovery_info.host), int(discovery_info.port or 80), mac,
                                                                      norm_serial(props.get("sn"))):
                 return self.async_abort(reason="solar_known")
-            # its MAC address tells it apart (the same one each time it announces itself; its serial only the API says)
+            # its MAC address tells it apart: in its name every time it announces itself (a serial in its announcement only
+            # when there is no MAC, so a battery known by one is not taken for a new one when an announcement has both)
             return await self._discovered({"vendor": "zendure", "host": str(discovery_info.host), "port": int(discovery_info.port or 80),
-                                           "serial": norm_serial(props.get("sn")) or mac, "kind": ZENDURE_KIND,
+                                           "serial": mac or norm_serial(props.get("sn")), "kind": ZENDURE_KIND,
                                            "model": f"Zendure {model}" if model else None})
         if str(getattr(discovery_info, "type", "") or "").startswith("_anker_power."):
             serial = norm_serial(props.get("sn"))

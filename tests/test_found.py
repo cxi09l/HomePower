@@ -87,6 +87,8 @@ def test_zendure_found_by_its_announced_name():
     assert zendure_announced("Zendure-SolarFlow-800") == ("SolarFlow-800", None)          # no MAC: all of it is the model
     assert zendure_announced("Other-thing-A1B2C3D4E5F6") == (None, None) and zendure_announced("") == (None, None)
     assert zendure_announced("Zendure--A1B2C3D4E5F6") == (None, "A1B2C3D4E5F6")
+    assert zendure_announced("Zendure-SmartMeter3CT") == ("SmartMeter3CT", None)          # one word: still its model (a meter)
+    assert zendure_announced("Zendure-A1B2C3D4E5F6") == (None, "A1B2C3D4E5F6") and zendure_announced("Zendure") == (None, None)
     assert is_zendure_meter("SmartMeter3CT") and not is_zendure_meter("SolarFlow800") and not is_zendure_meter(None)
     assert discovered_name("zendure", None, "A1B2C3D4E5F6") == "Zendure SolarFlow E5F6"
     zen = {"device_id": "z", "name": "z", "kind": "zendure_solarflow", "connection": {"host": "192.168.1.40", "serial": "A1B2C3D4E5F6"}}

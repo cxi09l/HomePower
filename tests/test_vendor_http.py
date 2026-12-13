@@ -415,3 +415,19 @@ def test_zendure_hands_back_before_its_first_read():
     z = FakeZendure()
     run(ZendureDriver(cfg("zendure"), z, orig={"acMode": 1, "inputLimit": 0, "outputLimit": 800}).apply(Desired(Mode.AUTO)))
     assert [p for _, p, *_ in z.asked] == ["/properties/report", "/properties/write"]
+
+
+def test_zendure_charge_at_0_w_and_no_mode_to_hand_back():
+    """A charge HomePower sent at 0 W reads back as that charge (not sent again every cycle); an AC mode the SolarFlow did not
+    report is not written back as 0 on Auto."""
+    z = FakeZendure()
+    d = ZendureDriver(cfg("zendure"), z)
+    run(d.apply(Desired(Mode.CHARGE, 0)))
+    z.props.update(acMode=1, inputLimit=0)
+    a = run(d.read())
+    assert a.mode is Mode.CHARGE and a.set_power_w == 0
+    z.props.update(acMode=2, outputLimit=0)
+    assert run(ZendureDriver(cfg("zendure"), z).read()).mode is Mode.AUTO          # not HomePower's: the device's own
+    d2 = ZendureDriver(cfg("zendure"), z, orig={"acMode": 0, "inputLimit": 0, "outputLimit": 300})
+    run(d2.apply(Desired(Mode.AUTO)))
+    assert z.asked[-1][3]["properties"] == {"inputLimit": 0, "outputLimit": 300, "smartMode": 0}

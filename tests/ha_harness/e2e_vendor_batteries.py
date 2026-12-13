@@ -77,7 +77,7 @@ async def main():
         reg = er.async_get(h.hass)
         op = reg.async_get_or_create("select", "zendure_ha", "zendure_manager_operation", suggested_object_id="zendure_manager_operation")
         h.hass.states.async_set(op.entity_id, "smart")
-        a.driver._manager = None
+        a.driver._manager, a.driver._manager_looked = None, 0.0        # (looked for before it was made: look again now)
         assert a.driver._manager_eid() == op.entity_id and a.driver._manager_mode() == "smart"
         await a.close()
 

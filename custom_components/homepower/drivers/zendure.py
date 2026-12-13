@@ -108,8 +108,8 @@ class ZendureDriver(LocalHttpDriver):
         mode_raw, lim_in, lim_out = num(p.get("acMode")), num(p.get("inputLimit")), num(p.get("outputLimit"))
         mode: Mode | None = None
         set_w: int | None = None
-        if mode_raw == AC_CHARGE and lim_in:
-            mode, set_w = Mode.CHARGE, int(lim_in)
+        if mode_raw == AC_CHARGE:          # (at 0 W too: else a charge sent at 0 W reads as no mode and is sent again each cycle)
+            mode, set_w = Mode.CHARGE, int(lim_in or 0)
         elif mode_raw == AC_DISCHARGE:
             mode, set_w = (Mode.DISCHARGE, int(lim_out)) if lim_out else (Mode.HOLD, 0)
         if self._sent is None and self.orig is None and mode is not None:
@@ -143,8 +143,9 @@ class ZendureDriver(LocalHttpDriver):
 
     async def _command(self, desired: Desired) -> None:
         if desired.mode is Mode.AUTO:
-            if self.orig:
-                await self._write({**{k: int(v) for k, v in self.orig.items()}, "smartMode": 0})
+            if self.orig:                  # (an AC mode it did not report is not written back as 0, which it does not take)
+                put = {k: int(v) for k, v in self.orig.items() if k != "acMode" or int(v) in (AC_CHARGE, AC_DISCHARGE)}
+                await self._write({**put, "smartMode": 0})
             self._sent, self._overridden = None, False
             self.remember(None)
             return

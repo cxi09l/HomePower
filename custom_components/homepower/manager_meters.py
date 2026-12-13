@@ -235,8 +235,10 @@ class MetersMixin:
                 continue
             conn = m.get("connection") or {}
             here = (conn.get("host"), int(conn.get("port") or 80)) == (host, int(port))
-            same = bool((mac and conn.get("mac") == mac) or (serial and str(conn.get("serial") or "").upper() == serial))
-            if not same and not (here and not (mac and conn.get("mac"))):
+            saved_sn = str(conn.get("serial") or "").upper()
+            same = bool((mac and conn.get("mac") == mac) or (serial and saved_sn == serial))
+            other = bool((mac and conn.get("mac") and conn.get("mac") != mac) or (serial and saved_sn and saved_sn != serial))
+            if not same and not (here and not other):
                 continue
             hit = True
             new = {**conn, **({"mac": mac} if mac and not conn.get("mac") else {})}

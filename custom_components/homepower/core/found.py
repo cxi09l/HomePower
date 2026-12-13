@@ -42,7 +42,7 @@ def zendure_announced(name: str) -> tuple[str | None, str | None]:
     (the service's own suffix may follow). Neither when the name is not one of those."""
     base = str(name or "").split("._zendure.")[0].strip()
     parts = base.split("-")
-    if len(parts) < 3 or parts[0].lower() != "zendure":
+    if len(parts) < 2 or parts[0].lower() != "zendure":
         return None, None
     mac = parts[-1].upper()
     if not re.fullmatch(r"[0-9A-F]{12}", mac):

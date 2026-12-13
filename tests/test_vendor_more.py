@@ -493,3 +493,8 @@ def test_zendure_ha_finds_its_power_manager(monkeypatch):
     er.async_get = lambda h: (_ for _ in ()).throw(RuntimeError("no registry"))
     d2 = ZendureHaDriver(cfg("zendure_ha", extra={"entities": ZH_ENT}), hass)
     assert d2._manager_eid() is None and d2._manager_mode() is None
+    # not there: not searched for again at every reading, only after a while
+    er.async_get = lambda h: reg
+    assert d2._manager_eid() is None
+    d2._manager_looked -= 301
+    assert d2._manager_eid() == "select.zendure_manager_operation"
