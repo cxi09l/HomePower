@@ -281,6 +281,15 @@ m = el._collectMeter();
 must("EZ1: collected with its port when left empty, and its solar part", m.kind === "apsystems_ez1" && m.connection.host === "192.168.1.60" && m.connection.port === 8050
   && !("password" in m.connection) && m.channels.length === 1 && m.channels[0].key === "pv" && m.channels[0].role === "solar", JSON.stringify(m));
 el._closeModal();
+// a SolarFlow keeps what it is known by when edited (#503), and not when its address is changed by hand
+el._meterModal({ meter_id: "sf", kind: "zendure_solarflow_solar", name: "Balcony", channels: [{ key: "pv", role: "solar" }],
+  connection: { host: "10.0.0.9", port: 80, serial: "SF1", mac: "A1B2C3D4E5F6" } }, false); await wait(30);
+m = el._collectMeter();
+must("SolarFlow edit: its serial and MAC kept", m.connection.serial === "SF1" && m.connection.mac === "A1B2C3D4E5F6", JSON.stringify(m.connection));
+root.getElementById("mc-host").value = "10.0.0.10";
+m = el._collectMeter();
+must("SolarFlow edit: another address is another device", !("mac" in m.connection) && !("serial" in m.connection), JSON.stringify(m.connection));
+el._closeModal();
 el._meterModal({ kind: "opendtu", name: "", channels: [], connection: {} }, true); await wait(30);
 const pw = root.getElementById("mc-password");
 must("OpenDTU: port 80 and a password box, empty with no 'saved' hint", root.getElementById("mc-port").value === "80" && pw && pw.type === "password" && pw.value === "" && !pw.placeholder);

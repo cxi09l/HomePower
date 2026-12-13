@@ -58,9 +58,14 @@ class HomePowerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             model, mac = zendure_announced(str(getattr(discovery_info, "name", "") or ""))
             if is_zendure_meter(model):
                 return self.async_abort(reason="not_a_battery")
+            home = self._home()
+            if home is not None and not home.options.get("auto_discover", True):
+                return self.async_abort(reason="discovery_off")       # (nothing offered, nothing moved: as for the others)
+            # read as plug-in solar already (a SolarFlow with no pack): followed to its new address if it moved (#503)
             mgr = running_manager(self.hass)
-            if mgr is not None and str(discovery_info.host) in mgr.meter_hosts():
-                return self.async_abort(reason="solar_known")      # read as plug-in solar already (a SolarFlow with no pack)
+            if mgr is not None and await mgr.zendure_solar_announced(str(discovery_info.host), int(discovery_info.port or 80), mac,
+                                                                     norm_serial(props.get("sn"))):
+                return self.async_abort(reason="solar_known")
             # its MAC address tells it apart (the same one each time it announces itself; its serial only the API says)
             return await self._discovered({"vendor": "zendure", "host": str(discovery_info.host), "port": int(discovery_info.port or 80),
                                            "serial": norm_serial(props.get("sn")) or mac, "kind": ZENDURE_KIND,

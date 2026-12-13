@@ -245,6 +245,12 @@ def meter_from_dict(raw: Any) -> dict[str, Any]:
                 out["connection"]["unit_id"] = _int(conn.get("unit_id"), "unit id", 0, 255, 1)
                 if serial := _field_text(conn.get("serial"), "serial")[:64]:
                     out["connection"]["serial"] = serial
+            if spec["driver"] == "zendure_solar":       # its identity, to follow it to a new address (#503)
+                if serial := _field_text(conn.get("serial"), "serial")[:64]:
+                    out["connection"]["serial"] = serial
+                mac = _field_text(conn.get("mac"), "MAC address").upper()
+                if re.fullmatch(r"[0-9A-F]{12}", mac):
+                    out["connection"]["mac"] = mac
             if spec["driver"] == "opendtu":
                 pw = conn.get("password")
                 if pw not in (None, "") and (not isinstance(pw, str) or len(pw) > 64):

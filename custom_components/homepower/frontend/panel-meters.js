@@ -249,6 +249,8 @@ export default (U) => {
     } else if (NETWORK.includes(k.driver)) {
       const port = (k.connection.find((f) => f.k === "port") || {}).default;
       out.connection = { host: v("mc-host"), port: +v("mc-port") || port };
+      const old = (this._meterDraft || {}).connection || {};
+      if (old.host === out.connection.host) for (const k of ["serial", "mac"]) if (old[k]) out.connection[k] = old[k];   // its identity (#503)
       if (k.connection.some((f) => f.k === "password")) out.connection.password = (r.querySelector("#mc-password") || {}).value || "";
     }
     if (k.driver === "x1_meter") out.connection = { battery: v("mc-battery") };

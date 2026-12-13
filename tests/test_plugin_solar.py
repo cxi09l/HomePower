@@ -482,6 +482,9 @@ def test_a_solarflow_with_no_battery_is_a_solar_inverter():
     fake = FakeSolarFlow()
     m = meter_from_dict({"meter_id": "sf", "name": "Balcony", "kind": "zendure_solarflow_solar", "connection": {"host": "10.0.0.9"}})
     assert m["connection"] == {"host": "10.0.0.9", "port": 80} and m["channels"][0]["role"] == "solar"
+    kept = meter_from_dict({**m, "connection": {"host": "10.0.0.9", "serial": " SF1 ", "mac": "a1b2c3d4e5f6"}})["connection"]
+    assert kept == {"host": "10.0.0.9", "port": 80, "serial": "SF1", "mac": "A1B2C3D4E5F6"}            # its identity (#503)
+    assert "mac" not in meter_from_dict({**m, "connection": {"host": "10.0.0.9", "mac": "nope"}})["connection"]
     src = make_source(None, m, session=fake)
     assert isinstance(src, ZendureSolarSource) and src.can_limit()
     r = run(src.read())

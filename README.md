@@ -262,7 +262,7 @@ Batteries can be added by hand as above, or found for you:
 - **Zendure SolarFlow** batteries with their local API switched on announce themselves as well (mDNS `_zendure._tcp`, named
   after their model and MAC address, which tells two apart and follows one that moves to another address). They are added
   as *Zendure SolarFlow*. One with no battery pack is plug-in solar, not a battery: adding it says so (add it under
-  Inverters > *Solar only*), and once it is read there it is not offered again. A Zendure smart meter announces itself the
+  Inverters > *Solar only*), and once it is read there it is not offered again, and is followed to a new address. A Zendure smart meter announces itself the
   same way and is left alone.
 
 A battery found this way appears under **Settings > Devices & services** as *Discovered: HomePower*. Press **Add**, give

@@ -28,6 +28,14 @@ One request per cycle, `GET /properties/report`.
 A SolarFlow that does not answer is asked again after 30 s, then less often (5 minutes at most), as an EZ1 is; with the sun
 down it is read as asleep, not gone.
 
+## Found again at a new address
+
+A SolarFlow announces itself on the network (mDNS `_zendure._tcp`, named `Zendure-<model>-<MAC>`). One HomePower reads as
+plug-in solar is never offered as a battery: announced at its saved address it learns its MAC; announced from another
+address with that MAC (or with its serial, learnt from its readings), its address is updated by itself (#503). Another
+device announced at its old address is not taken for it. Its MAC and serial are kept through an edit of its form, unless its
+address is changed there by hand.
+
 ## Output limit
 
 Only with **Limit plug-in solar output** on in Settings ([how it decides](limiting-output.md)).

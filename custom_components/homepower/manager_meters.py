@@ -222,6 +222,33 @@ class MetersMixin:
         self.found_meters[host] = found
         await self._move_meters([found])
 
+    async def zendure_solar_announced(self, host: str, port: int, mac: str | None, serial: str | None) -> bool:
+        """A Zendure SolarFlow announced itself (mDNS): is it one HomePower reads as plug-in solar (#503)? Known by its MAC
+        address (from the name it announces) or its serial (learnt from its readings): one that has moved gets its new
+        address; one at its saved address not yet known by its MAC learns it. Another device now at that address is not it."""
+        from .core.meters import KINDS
+
+        hit = changed = False
+        mac, serial = (mac or "").upper() or None, (serial or "").upper() or None
+        for m in self.meters.values():
+            if (KINDS.get(str(m.get("kind"))) or {}).get("driver") != "zendure_solar":
+                continue
+            conn = m.get("connection") or {}
+            here = (conn.get("host"), int(conn.get("port") or 80)) == (host, int(port))
+            same = bool((mac and conn.get("mac") == mac) or (serial and str(conn.get("serial") or "").upper() == serial))
+            if not same and not (here and not (mac and conn.get("mac"))):
+                continue
+            hit = True
+            new = {**conn, **({"mac": mac} if mac and not conn.get("mac") else {})}
+            if not here:
+                new.update(host=host, port=int(port))
+                _LOGGER.info("solar inverter %s is now at %s; its address was updated", m.get("name"), host)
+            if new != conn:
+                m["connection"], changed = new, True
+        if changed:
+            await self._apply()
+        return hit
+
     async def _move_meters(self, found: list[dict[str, Any]]) -> None:
         moved = False
         for f in found:
@@ -237,11 +264,16 @@ class MetersMixin:
             await self._apply()
 
     async def learn_meter_serials(self) -> None:
-        """An Anker meter saved without its serial gets it from its last reading, so a later move of address is recognised."""
+        """An Anker meter (or a SolarFlow read as plug-in solar, #503) saved without its serial gets it from its last reading, so a
+        later move of address is recognised."""
+        from .core.meters import KINDS
+
         c, changed = self.coordinator, False
         for mid, m in self.meters.items():
             conn = m.get("connection")
             r = c.meter_readings.get(mid) if c else None
+            if (KINDS.get(str(m.get("kind"))) or {}).get("driver") not in ("anker_meter", "zendure_solar"):
+                continue          # (an EZ1's or OpenDTU's serial is not kept: learning it would save its settings for nothing)
             if conn is not None and not conn.get("serial") and r is not None and r.online and r.info.get("serial"):
                 conn["serial"] = str(r.info["serial"])[:64]
                 changed = True
