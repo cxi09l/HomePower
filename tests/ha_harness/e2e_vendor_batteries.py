@@ -61,6 +61,11 @@ async def main():
         assert mgr.ecoflow_orig["zh"]["output_limit"] == 100
         assert a.driver._manager_mode() is None                             # Zendure-HA not set up: nothing to check
         from homeassistant.helpers import device_registry as dr
+        ce = h.hass.config_entries                                         # (what newer releases ask of it while loading them)
+        for name, fn in (("async_wait_initialized", lambda: asyncio.sleep(0)), ("async_get_entry", lambda i: None),
+                         ("async_get_known_entry", lambda i: None), ("async_entries", lambda *a, **k: [])):
+            if not hasattr(ce, name):
+                setattr(ce, name, fn)
         for mod, loaded in ((dr, "devices"), (er, "entities")):      # the device registry first: the entity registry needs it
             try:
                 got = mod.async_get(h.hass)
