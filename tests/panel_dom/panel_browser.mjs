@@ -82,12 +82,12 @@ const early = await page.evaluate(() => { const r = window.__panel.shadowRoot; r
 must("while the parts are still arriving the panel shows 'Loading' and the sidebar button, not a blank page", /Loading HomePower/.test(early.text) && early.menu, JSON.stringify(early));
 await page.waitForFunction(() => window.__panel._loaded === true, null, { timeout: 15000 });
 
-const parts = ["homepower-panel.js", "panel-util.js", "i18n/en.js", ...["overview", "charts", "schedules", "batteries", "details", "plan", "insights", "diag", "settings", "history", "flow", "meters", "sockets"].map((f) => `panel-${f}.js`)];
+const parts = ["homepower-panel.js", "panel-util.js", "i18n/en.js", ...["overview", "charts", "schedules", "inverters", "details", "plan", "insights", "diag", "settings", "history", "flow", "meters", "sockets"].map((f) => `panel-${f}.js`)];
 const fetched = new Set(requests.map((r) => r.path.slice(1)));
 must("every part of the panel was fetched by the browser", parts.every((p) => fetched.has(p)), parts.filter((p) => !fetched.has(p)).join(", "));
 must("every part was fetched with the version tag", requests.filter((r) => /^\/(panel-.*|homepower-panel|i18n\/[A-Za-z-]+)\.js$/.test(r.path)).every((r) => r.query === "?v=1.2.3-browser"), JSON.stringify(requests.filter((r) => r.query !== "?v=1.2.3-browser")));
 
-const tabs = ["overview", "flow", "plan", "schedules", "batteries", "meters", "sockets", "insights", "diagnostics", "settings"];
+const tabs = ["overview", "flow", "plan", "schedules", "inverters", "meters", "sockets", "insights", "diagnostics", "settings"];
 for (const tab of tabs) {
   await page.evaluate(async (t) => { const p = window.__panel; p.tab = t; await p._tabLoad(); p._render(); }, tab);
   await page.waitForTimeout(150);

@@ -2,7 +2,7 @@
 
 Plug-in solar is a solar inverter with **no battery**: a microinverter on a balcony, shed or garden panel kit. In the UK a kit
 of up to 800 W can be plugged into an ordinary socket; elsewhere in Europe 800 W "balcony solar" is common. HomePower adds
-each one as a **meter with a solar channel**, shown on the Inverters tab under *Solar only*. What it measures is counted as solar from another inverter
+each one as a **solar-only inverter**, on the Inverters tab under *Solar only* (in the code, a meter with a solar channel). What it measures is counted as solar from another inverter
 (not one of your batteries), so the house figure, solar used, the forecast comparison, room for solar, diversion and the
 reports all include it, counted once.
 
@@ -28,7 +28,7 @@ Batteries with a solar inverter built in (Zendure SolarFlow, EcoFlow STREAM, Ank
 and others) are batteries, not plug-in solar: see [the list of batteries](../batteries/README.md).
 
 **Not yet verified on hardware:** the EZ1 and OpenDTU readers and every output limit are tested against simulators built from
-the vendors' API documentation and source. Use **Test** in the meter's form to check the reading first.
+the vendors' API documentation and source. Use **Test** in its form to check the reading first.
 
 Every reading ends up in HomePower's common meter reading (`core/meters.MeterReading`); the code that fills it is named on each
 page (`custom_components/homepower/meter_sources.py`, `drivers/`).

@@ -41,7 +41,7 @@ const ov = p._overview();
 must("overview assembles", ov.includes("Home battery") && ov.includes("Scenes") && ov.includes("Power, last"));
 
 // ---- setup check, price chart, battery role, new settings
-p.live.setup = [{ key: "batteries", ok: true, title: "At least one battery added", detail: "", action: "tab", target: "batteries" },
+p.live.setup = [{ key: "batteries", ok: true, title: "At least one battery added", detail: "", action: "tab", target: "inverters" },
   { key: "tested:a", ok: false, title: "A: control tested", detail: "Run Test control once.", action: "test", target: "a" },
   { key: "tariff", ok: false, title: "Cheap-rate hours confirmed", detail: "Enter them.", action: "tab", target: "settings" }];
 const su = p._setupCard(false);

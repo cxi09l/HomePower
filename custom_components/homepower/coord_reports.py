@@ -211,7 +211,7 @@ class ReportsMixin:
             items.append({"key": key, "ok": bool(ok), "title": title, "detail": detail, "action": action, "target": target,
                           "dismissed": key in dismissed})
 
-        add("batteries", bool(self.adapters), "At least one battery added", "" if self.adapters else "Add your first battery.", "tab", "batteries")
+        add("batteries", bool(self.adapters), "At least one battery added", "" if self.adapters else "Add your first battery.", "tab", "inverters")
         for a in self.adapters:
             did, name, st = a.config.device_id, a.config.name, self._snap.devices.get(a.config.device_id)
             act = self.shown_actual(did) or (st.actual if st else None)     # readings only stale: still reporting
@@ -222,7 +222,7 @@ class ReportsMixin:
             if len(modes) > 1:
                 allowed = bool(a.config.extra.get("control_enabled", True))
                 add(f"control:{did}", allowed, f"{name}: control allowed", "" if allowed else
-                    "Monitor-only: HomePower reads it but sends no commands. Allow control on the Inverters tab when you are ready.", "tab", "batteries")
+                    "Monitor-only: HomePower reads it but sends no commands. Allow control on the Inverters tab when you are ready.", "tab", "inverters")
                 if allowed:
                     t = self.manager.tests.get(did)
                     add(f"tested:{did}", bool(t and t.get("ok")), f"{name}: control tested",

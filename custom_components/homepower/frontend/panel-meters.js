@@ -116,12 +116,13 @@ export default (U) => {
     this._renderMeterForm(m.kind);
   },
 
-  _roleSelect(id, role) {
-    return `<select id="${id}" aria-label="${_t("meters.what_it_measures")}">${this._meterCat.roles.map((r) => `<option value="${r}" ${r === role ? "selected" : ""}>${esc(ROLE_LABEL[r] || r)}</option>`).join("")}</select>`;
+  // only: the roles a part can have (a microinverter's output is solar, or not used), else all of them
+  _roleSelect(id, role, only) {
+    return `<select id="${id}" aria-label="${_t("meters.what_it_measures")}">${this._meterCat.roles.filter((r) => !only || only.includes(r)).map((r) => `<option value="${r}" ${r === role ? "selected" : ""}>${esc(ROLE_LABEL[r] || r)}</option>`).join("")}</select>`;
   },
 
-  _channelRow(i, c, labelHtml) {
-    return `<div class="two mt-ch" data-i="${i}" style="align-items:end;margin-bottom:6px"><div class="f"><label>${labelHtml}</label>${this._roleSelect("mt-role-" + i, c.role)}</div>
+  _channelRow(i, c, labelHtml, only) {
+    return `<div class="two mt-ch" data-i="${i}" style="align-items:end;margin-bottom:6px"><div class="f"><label>${labelHtml}</label>${this._roleSelect("mt-role-" + i, c.role, only)}</div>
       <label style="display:flex;gap:6px;align-items:center;margin-bottom:10px"><input type="checkbox" id="mt-inv-${i}" ${c.invert ? "checked" : ""}>${_t("meters.reverse_it_reads_the_wrong_way")}</label></div>
       <div class="f" style="margin-bottom:10px"><label for="mt-lbl-${i}">${_t("meters.name_a_circuit_is_shown_by")}</label><input type="text" id="mt-lbl-${i}" maxlength="80" value="${esc(c.label || "")}"></div>`;
   },
@@ -170,7 +171,7 @@ export default (U) => {
         ? `<div class="f"><label>${esc(f.label)}</label><input type="password" id="mc-${f.k}" autocomplete="new-password" value="" placeholder="${conn.secret_saved ? _t("meters.saved_leave_empty_to_keep_it") : ""}"></div>`
         : `<div class="f"><label>${esc(f.label)}</label><input type="${f.type === "number" ? "number" : "text"}" id="mc-${f.k}" value="${esc(conn[f.k] ?? f.default ?? "")}"></div>`;
       box.innerHTML = `<div class="three">${k.connection.map(field).join("")}</div>
-        ${this._meterChannels.map((c, i) => this._channelRow(i, c, esc(c.label))).join("")}
+        ${this._meterChannels.map((c, i) => this._channelRow(i, c, esc(c.label), k.channels.every((x) => x.role === "solar") ? ["solar", "none"] : null)).join("")}
         ${k.driver === "anker_meter" ? hint(_t("meters.ct1_is_normally_the_grid_connection")) : ""}`;
       return;
     }
@@ -272,7 +273,7 @@ export default (U) => {
   async _testMeter() {
     const box = this.shadowRoot.getElementById("mt-test"), m = this._collectMeter();
     if (!m.name) m.name = "test";
-    box.innerHTML = `<div class="hint" style="font-size:13px;color:var(--secondary-text-color);margin-top:8px">${_t("meters.reading_the_meter")}</div>`;
+    box.innerHTML = `<div class="hint" style="font-size:13px;color:var(--secondary-text-color);margin-top:8px">${this._meterSolar ? _t("meters.reading_the_inverter") : _t("meters.reading_the_meter")}</div>`;
     try {
       const r = await this._hass.callWS({ type: "homepower/meter/probe", meter: m });
       const ch = Object.entries(r.channels || {}).map(([key, w]) => { const c = m.channels.find((x) => x.key === key || x.entity === key) || {}; return `<span class="chip">${esc(c.label || key)} ${w == null ? "–" : fmtW(w)}</span>`; }).join("");
@@ -281,9 +282,9 @@ export default (U) => {
         ? `<div class="card" style="margin-top:8px;border-color:#16a34a"><b style="color:var(--hp-ok)">${_t("meters.reading")}</b>${info.model ? " · " + esc(info.model) : ""}${info.serial ? " · " + esc(info.serial) : ""}
           <div class="chips">${ch}${r.grid_w != null ? `<span class="chip">${_t("meters.grid", { p0: fmtW(Math.abs(r.grid_w)), p1: r.grid_w >= 0 ? _t("meters.import") : _t("meters.export") })}</span>` : ""}${r.solar_w != null ? `<span class="chip">${_t("meters.solar", { p0: fmtW(r.solar_w) })}</span>` : ""}${r.house_w != null ? `<span class="chip">${_t("meters.house", { p0: fmtW(r.house_w) })}</span>` : ""}</div>
           ${r.grid_w != null ? hint(_t("meters.check_the_grid_figure_says_import")) : ""}</div>`
-        : `<div class="err">${_t("meters.no_reading_2", { p0: esc(r.error || _t("meters.the_meter_did_not_answer")) })}</div>`;
+        : `<div class="err">${_t("meters.no_reading_2", { p0: esc(r.error || (this._meterSolar ? _t("meters.the_inverter_did_not_answer") : _t("meters.the_meter_did_not_answer"))) })}</div>`;
       if (info.model && !this.shadowRoot.getElementById("mt-name").value) this.shadowRoot.getElementById("mt-name").value = info.model;
-    } catch (e) { box.innerHTML = `<div class="err">${_t("meters.could_not_read_the_meter", { p0: esc(e.message || e) })}</div>`; }
+    } catch (e) { box.innerHTML = `<div class="err">${this._meterSolar ? _t("meters.could_not_read_the_inverter", { p0: esc(e.message || e) }) : _t("meters.could_not_read_the_meter", { p0: esc(e.message || e) })}</div>`; }
   },
 
   // Clicks in the meters section and its form; true when the action was one of these.
@@ -311,11 +312,13 @@ export default (U) => {
       case "add-circuit-meter": this._keepCircuitRows(); this._meterCircuits.push({ entity: "", label: "", invert: false }); this._renderCircuitRows(); return true;
       case "save-meter": {
         const m = this._collectMeter();
-        if (!m.name) { this._err(_t("meters.give_the_meter_a_name")); return true; }
+        if (!m.name) { this._err(this._meterSolar ? _t("meters.give_the_inverter_a_name") : _t("meters.give_the_meter_a_name")); return true; }
         if (this._meterSolar && !m.channels.some((c) => c.role === "solar")) { this._err(_t("meters.pick_its_output_sensor")); return true; }
-        if (!this._meterEditing && (this.data.meters || []).some((x) => x.meter_id === m.meter_id)) { this._err(_t("meters.a_meter_with_that_name_already")); return true; }
+        if (!this._meterEditing && (this.data.meters || []).some((x) => x.meter_id === m.meter_id)) { this._err(this._meterSolar ? _t("meters.a_meter_or_inverter_with_that") : _t("meters.a_meter_with_that_name_already")); return true; }
         if (!(await this._call({ type: "homepower/meter/save", meter: m, new: !this._meterEditing }))) return true;
         this._meterEditing = null;
+        // one that is now of solar alone, or no longer, is on the other tab (#499): go there, where its card is
+        if ((this.tab === "meters" || this.tab === "inverters") && this._solarOnly(m) !== (this.tab === "inverters")) this.tab = this._solarOnly(m) ? "inverters" : "meters";
         await this._reload(); await this._loadFoundMeters(false); this._closeModal(); return true;
       }
       case "del-meter":

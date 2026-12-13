@@ -2,8 +2,8 @@
 export default (U) => {
   const { MODES, SERIES, DAYS, esc, fmtW, fmtKwh, slug, CSS, _t, en } = U;
   return {
-  // ---- inverters tab (#499): inverters with a battery, then solar-only ones (plug-in solar, kept as meters) --------------
-  _batteries() {
+  // ---- inverters tab (#499): inverters with a battery, then solar-only ones (plug-in solar) ---------------------------
+  _inverters() {
     return `<h2>${_t("batteries.inverters")}</h2>` + this._batteryCards() + this._solarInverters();
   },
 

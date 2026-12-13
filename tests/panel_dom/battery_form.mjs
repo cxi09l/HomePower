@@ -26,7 +26,7 @@ const must = (name, ok, extra = "") => { console.log(ok ? "ok  " : "FAIL", name,
 const root = el.shadowRoot;
 must("the catalogue has the local EcoFlow profile", payload.get.catalogue.profiles.some((p) => p.id === "ecoflow_stream_5000_local"));
 
-el.tab = "batteries"; el._render();
+el.tab = "inverters"; el._render();
 root.querySelector('[data-act="add-battery"]').dispatchEvent(new w.MouseEvent("click", { bubbles: true, composed: true }));
 await wait(50);
 const kind = root.getElementById("b-kind");
@@ -52,7 +52,7 @@ const out2 = el._collectBattery("es");
 must("saving the edit keeps them", out2.connection.host === "10.0.0.9" && out2.connection.port === 5020 && out2.connection.reverse_sign === true, JSON.stringify(out2.connection));
 
 // a battery reached at an address and port only (APsystems EZHI, #466): the plain local form, its own default port
-el._modal = null; el.tab = "batteries"; el._render();
+el._modal = null; el.tab = "inverters"; el._render();
 root.querySelector('[data-act="add-battery"]').dispatchEvent(new w.MouseEvent("click", { bubbles: true, composed: true }));
 await wait(50);
 const k2 = root.getElementById("b-kind");
@@ -70,7 +70,7 @@ must("EZHI: collected host and default port", ez.kind === "apsystems_ezhi" && ez
 
 // the fields form (#450-#468): a select with the profile's own default, a number with its own, a password never shown back
 const pick = async (kind) => {
-  el._modal = null; el.tab = "batteries"; el._render();
+  el._modal = null; el.tab = "inverters"; el._render();
   root.querySelector('[data-act="add-battery"]').dispatchEvent(new w.MouseEvent("click", { bubbles: true, composed: true }));
   await wait(50);
   const k = root.getElementById("b-kind");
@@ -124,7 +124,7 @@ const out3 = el._collectBattery("m");
 must("unit id 0 survives an edit", root.getElementById("c-unit_id").value === "0" && out3.connection.unit_id === 0, JSON.stringify(out3.connection.unit_id));
 
 // legends: clicking hides a series, clicking again shows it; the scale follows and the choice is remembered
-el._modal = null; el.tab = "batteries"; el._render();
+el._modal = null; el.tab = "inverters"; el._render();
 const pts = (v) => [{ t: 1000, v }, { t: 2000, v }];
 const draw = () => el._lineChart([{ key: "a", name: "A", color: "#111", pts: pts(400) }, { key: "b", name: "B", color: "#222", pts: pts(9000) }], "W", "power");
 const host = () => { let h = root.getElementById("lg-host"); if (!h) { h = document.createElement("div"); h.id = "lg-host"; root.getElementById("app").appendChild(h); } h.innerHTML = draw(); return h; };

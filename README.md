@@ -91,7 +91,7 @@ and temperatures on hovering it); its details sheet has a row per pack with its 
 A Solarbank shows the capacity it reports with its expansion batteries. Where that is not the capacity HomePower is set to
 (an expansion battery added or removed since), the card says so.
 
-![The Inverters tab: add, edit and control each battery](https://raw.githubusercontent.com/raymondjstone/HomePower/develop/docs/images/batteries.png)
+![The Inverters tab: add, edit and control each battery](https://raw.githubusercontent.com/raymondjstone/HomePower/develop/docs/images/inverters.png)
 
 ### Meters
 
@@ -228,8 +228,9 @@ The four modes mean: **Auto** = the battery runs its own logic; **Charge** / **D
    there after HomePower hands the battery back. See [Taking and handing back control](#taking-and-handing-back-control).
 4. **Enter your tariff** (Settings > Tariff & prices) and, if you want peak shaving, the export limit or solar-only
    charging, make sure there is a [grid reading](#grid-reading).
-5. **Add a smart meter** if you have one (the **Meters** tab), and always if you have solar on another inverter:
-   without one HomePower cannot see that solar. See [Smart meters](#smart-meters).
+5. **Add a smart meter** if you have one (the **Meters** tab), and always add solar on another inverter: a clamp on it
+   (a meter's solar part), or the inverter itself (Inverters > *Add plug-in solar*); without one HomePower cannot see that
+   solar. See [Smart meters](#smart-meters) and [Plug-in solar](#plug-in-solar).
 6. **Add schedules or goals.**
 
 The **Setup check** (on Overview until everything is done or dismissed, always on Diagnostics) lists each of these with a
@@ -657,10 +658,12 @@ the forecast comparison, room for solar, diversion and the reports.
 
 Add one on the **Inverters** tab, under *Solar only*: **Add plug-in solar**, choose the kind and give its IP address (or,
 for any other kit, its output sensor), or click it under **Found** (**Look for plug-in solar** offers microinverters other
-integrations have set up). It is kept as a meter with a solar part, so it is not on the Meters tab, which keeps meters of
-the grid, the house and circuits. Use one way in per inverter, or its solar is counted twice. An
-inverter that runs on its panels (an EZ1) and stops answering at night, or at dusk and dawn once its output has faded, is
-read as 0 W, *asleep*, not as a meter gone.
+integrations have set up). It is a solar inverter throughout, not a meter: its own device in Home Assistant with its
+*solar power* and *solar energy* sensors, and alerts that name it one (*Solar inverter Balcony has no reading*, under
+Repairs as *solar inverter offline*). The Meters tab keeps meters of the grid, the house and circuits; a meter of solar
+alone is a solar-only inverter too. Use one way in per inverter, or its solar is counted twice. An inverter that runs on
+its panels (an EZ1) and stops answering at night, or at dusk and dawn once its output has faded, is read as 0 W, *asleep*,
+not as an inverter gone.
 
 **Limit plug-in solar output** (Settings, off by default): while exporting costs money (a negative export price) or goes
 over your export limit, HomePower turns the inverter's output limit down by what is still exported after the batteries
@@ -1283,8 +1286,8 @@ does not take in time is tried again: the next minute, or at the next start). Wi
 | Flow | A live diagram of the house, the grid, solar and each battery, joined by lines whose dots move the way the power is flowing (faster for more), with the live figure on each line and a summary of where the house's power is coming from. A battery's own solar panels are part of that battery: shown in its circle, and in its line into the house, which carries what the battery actually puts out on its AC side (so weak solar its inverter cannot start on is not shown reaching the house). The Solar circle is solar from other inverters. The House figure is what flows in: the grid, plus what each battery puts out, plus other inverters' solar, less what a battery's backup sockets supply. With [sockets](#sockets), a row of them above the house (each by its name, its location under it), those on a battery's backup sockets below that battery, and **Unallocated**, the house's use they do not measure. Click the grid, solar or a battery for its history |
 | Plan | Goals, the price chart with planned charging, planned export, energy kept for dearer hours and grid events, the next 24 hours per battery (as a timeline and *In words*: each instruction with its time and why, and the room left for solar), schedule clashes |
 | Schedules | Add, edit, enable and delete schedules |
-| Batteries | Add, edit and delete batteries; allow control; role, priority, solar panels, whether its meter measures the whole house |
-| Meters | Smart meters on the grid connection or on solar from another inverter: add, test, edit and remove them, the ones found by themselves (*Look for meters* also scans the network), and each one's live readings. See [Smart meters](#smart-meters) |
+| Inverters | **With a battery**: add, edit and delete batteries; allow control; role, priority, solar panels, whether its meter measures the whole house. **Solar only**: plug-in solar (*Add plug-in solar*, *Look for plug-in solar*), each one's live output and the limit HomePower holds. See [Plug-in solar](#plug-in-solar) |
+| Meters | Smart meters on the grid connection, the house or circuits (a meter of solar alone is on the Inverters tab): add, test, edit and remove them, the ones found by themselves (*Look for meters* also scans the network), and each one's live readings. See [Smart meters](#smart-meters) |
 | IHD | **Tariff**: the rate levels the price sensor's last week shows (the Glow display's or the DCC's unit rate), each with its times, price and when it last began, e.g. cheap 23:30–07:30 and peak otherwise, or three or more levels; a price that follows the market is said to have no set times. Your smart meter's in-home display account (Hildebrand Glow) and HomeWizard P1 meters: each meter's usage, cost, export and tariff today, a Glow display's power and register, meter points and displays, Catch up and Clear cache, and taking over from the Hildebrand Glow (DCC) integration. See [In-home displays](#in-home-displays-ihd) |
 | Sockets | Sensors that measure power used inside the house (smart plugs, sub-meters): add, edit and remove them, each one's power now, energy, share of the house and cost today, and the last week. See [Sockets](#sockets) |
 | Insights | Savings today and this month, energy totals, solar forecast against measured solar (by day and by hour), solar self-consumption and cheap-rate share, what exporting pays now, solar strings (Anker X1, EcoFlow), battery health (weekly round-trip efficiency), **Energy check** (each battery's own lifetime counters against what HomePower counted, day by day, and its own round-trip figure: X1, Solarbank, EcoFlow over the cloud), **Readings** (how much of each day each battery could be read, its dropouts and the longest), **Energy dashboard** (which HomePower sensor goes in each slot of Home Assistant's Energy dashboard, whether it is there, and a warning when the same energy is in it twice), long-term history charts. On any chart with a clickable legend, click an item to hide that series and again to show it (also on the Overview power chart). Hover over (or touch) a line chart to see the time and each line's value there; a bar shows its own value |

@@ -4,7 +4,7 @@ Found by **Look for plug-in solar** (Inverters tab) · platform `mqtt` · reader
 `core/meters.integration_meters`.
 
 **Models:** Hoymiles HM, HMS and HMT microinverters on an **OpenDTU** or an **AhoyDTU** that sends to Home Assistant's MQTT
-broker with Home Assistant discovery switched on. Each inverter is its own device and is offered as its own meter.
+broker with Home Assistant discovery switched on. Each inverter is its own device and is offered as its own solar inverter.
 
 | HomePower field | Taken from | Checks and scaling | Used for |
 |---|---|---|---|
@@ -12,7 +12,7 @@ broker with Home Assistant discovery switched on. Each inverter is its own devic
 | Output limit | OpenDTU: the number `<serial>_limit_nonpersistent_absolute` (W) | The non-persistent limit only: the persistent one (`…_limit_persistent_…`, EEPROM) is never offered. | [Limiting plug-in solar output](limiting-output.md). |
 
 AhoyDTU's MQTT entities have no limit HomePower uses, so an AhoyDTU inverter is read only. To limit an AhoyDTU inverter, pick a
-limit entity by hand in the meter's form (one kept in working memory).
+limit entity by hand in its form (one kept in working memory).
 
 The unique ids are from OpenDTU's `MqttHandleHass.cpp` and AhoyDTU's Home Assistant discovery (`lumapu/ahoy`).
 

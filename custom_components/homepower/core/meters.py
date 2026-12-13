@@ -323,10 +323,19 @@ def measures(meter: dict[str, Any], role: str) -> bool:
     return any(c.get("role") == role for c in meter.get("channels", []))
 
 
-def meter_label(name: str) -> str:
+def solar_only(m: dict[str, Any]) -> bool:
+    """A meter of solar alone (every part it uses measures solar): a solar-only inverter, plug-in solar (#499). It is shown on
+    the panel's Inverters tab, is an inverter in Home Assistant and is named one in messages (frontend: _solarOnly)."""
+    chans = m.get("channels")
+    roles = [c.get("role") for c in chans if isinstance(c, dict) and c.get("role") != "none"] if isinstance(chans, list) else []
+    return bool(roles) and all(r == "solar" for r in roles)
+
+
+def meter_label(name: str, solar: bool = False) -> str:
     """How a message names a meter: "smart meter House", but a name that already says it is a meter as it is ("Anker X1 meter",
-    not "smart meter Anker X1 meter")."""
-    return name if "meter" in name.lower() else f"smart meter {name}"
+    not "smart meter Anker X1 meter"); a solar-only inverter: "solar inverter Balcony" (or "Balcony inverter" as it is)."""
+    word = "inverter" if solar else "meter"
+    return name if word in name.lower() else f"{'solar inverter' if solar else 'smart meter'} {name}"
 
 
 def meter_house_key(meter_id: str) -> str:

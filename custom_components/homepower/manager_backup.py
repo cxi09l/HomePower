@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, cast
 import logging
 
 from .core.insights import SceneError, clean_scene
-from .core.meters import meter_from_dict, meter_label
+from .core.meters import meter_from_dict, meter_label, solar_only
 from .core.sockets import clash, socket_from_dict
 from .core.serde import (
     ValidationError,
@@ -174,11 +174,12 @@ class BackupMixin:
                 if check := getattr(self, "_check_x1_meter", None):
                     check(m)                               # an X1's meter: only an X1 that is here, one meter per X1
                 had = {c.get("entity") for c in (self.meters.get(m["meter_id"]) or {}).get("channels", [])}
-                self.check_not_a_socket([c.get("entity") for c in m.get("channels", []) if c.get("entity") not in had], "a smart meter's reading")
+                self.check_not_a_socket([c.get("entity") for c in m.get("channels", []) if c.get("entity") not in had],
+                                        "a solar inverter's reading" if solar_only(m) else "a smart meter's reading")
                 self.meters[m["meter_id"]] = m
                 added["meters"] += 1
             except (ValidationError, KeyError, TypeError, ValueError, AttributeError, OverflowError) as err:
-                skipped.append(f"{meter_label(self._row_name(raw, 'name', 'meter_id'))}: {err}")
+                skipped.append(f"{meter_label(self._row_name(raw, 'name', 'meter_id'), isinstance(raw, dict) and solar_only(raw))}: {err}")
         self._drop_circuits(circuits - self._circuit_ids())
         for raw in data.get("sockets") or []:
             try:

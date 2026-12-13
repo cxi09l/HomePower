@@ -17,24 +17,24 @@ One request per cycle: `GET /api/livedata/status`.
 
 | HomePower field | Taken from | Checks and scaling | Used for |
 |---|---|---|---|
-| `solar_w` (channel `pv`) | `total.Power.v` (W) | Missing → each inverter's `AC["0"].Power.v` added up. | The meter card; solar from another inverter (`solar_ext_w`): the house figure, solar used, forecast against what came, room for solar, diversion, reports. |
-| `inverters` | `inverters[].name` | — | The meter's sheet. |
-| `serial` | `inverters[].serial` | Joined. | The meter's sheet. |
-| `reachable` | `inverters[].reachable` | Counted. | The meter's sheet (an inverter asleep at night is not reachable). |
-| `today_kwh` | `total.YieldDay.v` (Wh) | ÷ 1000. | The meter's sheet. |
-| `lifetime_kwh` | `total.YieldTotal.v` (kWh) | — | The meter's sheet. |
+| `solar_w` (channel `pv`) | `total.Power.v` (W) | Missing → each inverter's `AC["0"].Power.v` added up. | Its card (Inverters tab); solar from another inverter (`solar_ext_w`): the house figure, solar used, forecast against what came, room for solar, diversion, reports. |
+| `inverters` | `inverters[].name` | — | Its card's details. |
+| `serial` | `inverters[].serial` | Joined. | Its card's details. |
+| `reachable` | `inverters[].reachable` | Counted. | Its card's details (an inverter asleep at night is not reachable). |
+| `today_kwh` | `total.YieldDay.v` (Wh) | ÷ 1000. | Its card's details. |
+| `lifetime_kwh` | `total.YieldTotal.v` (kWh) | — | Its card's details. |
 
 A reply that is not HTTP 200 with a JSON object is a failed read: the card says why. An OpenDTU that does not answer is asked
 again after 30 s, then less often (5 minutes at most).
 No answer while the sun is down (Home Assistant's `sun.sun` is `below_horizon`), or while it is under 15° with the last
 output read under 25 W (it faded out at dusk, or is not up yet after dawn), is read as 0 W of solar, *Asleep* on the card,
-not as a meter gone: an EZ1 runs on its panels and switches itself off, and no daily "no reading" alert is raised. One that
+not as an inverter gone: an EZ1 runs on its panels and switches itself off, and no daily "no reading" alert is raised. One that
 stops answering while it made power, or with the sun high, is a failed read. Its output limit is left alone while asleep.
 
 ## Output limit
 
 Only with **Limit plug-in solar output** on in Settings ([how it decides](limiting-output.md)), and only with OpenDTU's
-**admin password** in the meter's form (kept on the server: never sent to the panel, and blanked in a backup unless you ask for
+**admin password** in its form (kept on the server: never sent to the panel, and blanked in a backup unless you ask for
 secrets).
 
 | Wanted | Request |
@@ -42,7 +42,7 @@ secrets).
 | Read the limits | `GET /api/limit/status` → per serial: `limit_relative` (%) and `max_power` (W) |
 | Set a limit | `POST /api/limit/config`, form field `data` = `{"serial", "limit_type": 1, "limit_value": %}` (basic login `admin`) |
 
-The meter's limit is the sum of each inverter's `limit_relative` × `max_power`; a new limit gives every inverter the same
+The OpenDTU's limit is the sum of each inverter's `limit_relative` × `max_power`; a new limit gives every inverter the same
 percentage. `limit_type` 1 is the **non-persistent relative** limit: it lives in the inverter's working memory and is gone
 at its next start-up. HomePower never uses the persistent limit, which is written to the inverter's EEPROM.
 

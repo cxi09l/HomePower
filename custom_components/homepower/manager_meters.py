@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, cast
 import logging
 
 from .core.found import known_hosts
-from .core.meters import meter_from_dict
+from .core.meters import meter_from_dict, solar_only
 from .core.serde import ValidationError
 
 if TYPE_CHECKING:
@@ -111,7 +111,8 @@ class MetersMixin:
         if old is not None and old != m and self.coordinator is not None:
             # an output limit HomePower lowered goes back first, through the meter as it was (#498; never raises)
             await self.coordinator.release_curtail(m["meter_id"])
-        self.check_not_a_socket([c.get("entity") for c in m.get("channels", []) if c.get("entity") not in had], "a smart meter's reading")
+        self.check_not_a_socket([c.get("entity") for c in m.get("channels", []) if c.get("entity") not in had],
+                                "a solar inverter's reading" if solar_only(m) else "a smart meter's reading")
         gone = self._circuit_ids()
         self.meters[m["meter_id"]] = m
         self._drop_circuits(gone - self._circuit_ids())
@@ -193,13 +194,14 @@ class MetersMixin:
             return
         try:  # cosmetic clean-up: it must never stop a meter being removed
             reg, eid = er.async_get(self.hass), cast("ConfigEntry[Any]", c.config_entry).entry_id
-            mine = {meter_unique_id(eid, meter_id, s) for s in METER_SENSOR_SUFFIXES}
+            mine = {meter_unique_id(eid, meter_id, s, solar) for s in METER_SENSOR_SUFFIXES for solar in (False, True)}
             for ent in list(er.async_entries_for_config_entry(reg, eid)):
                 if ent.unique_id in mine:
                     reg.async_remove(ent.entity_id)
             devices = dr.async_get(self.hass)
-            if device := find_device(devices, meter_identifier(eid, meter_id), eid):
-                devices.async_remove_device(device.id)
+            for solar in (False, True):            # a smart meter's device, or a solar-only inverter's
+                if device := find_device(devices, meter_identifier(eid, meter_id, solar), eid):
+                    devices.async_remove_device(device.id)
         except Exception:  # noqa: BLE001
             _LOGGER.debug("could not remove the entities of meter %s", meter_id, exc_info=True)
 

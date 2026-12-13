@@ -6,7 +6,8 @@ Kind `entities` · reader `EntityMeterSource` (`meter_sources.py`).
 the rest): plug the kit into a **smart plug that measures power** (a Shelly Plug, a Tapo, a Zigbee plug) and pick that plug's
 power sensor. Or pick any sensor another integration gives for the inverter's output.
 
-Add a meter of kind *Other meter or solar inverter (Home Assistant sensors)* and give it a channel with the role **Solar**.
+On the Inverters tab click **Add plug-in solar**, choose *Other meter or solar inverter (Home Assistant sensors)* and pick its
+output sensor.
 
 | HomePower field | Taken from | Checks and scaling | Used for |
 |---|---|---|---|

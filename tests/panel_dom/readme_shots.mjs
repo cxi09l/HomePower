@@ -128,7 +128,7 @@ const shot = async (tab, file, height) => {
 await shot("overview", "overview.png", 945);
 await shot("plan", "plan.png", 1000);
 await shot("schedules", "schedules.png", 800);
-await shot("batteries", "batteries.png", 700);
+await shot("inverters", "inverters.png", 700);
 await shot("insights", "insights.png", 1100);
 await shot("flow", "flow.png", 1100);
 await shot("meters", "meters.png", 800);

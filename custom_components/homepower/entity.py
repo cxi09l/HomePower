@@ -67,17 +67,24 @@ def battery_device(hass: HomeAssistant, entry_id: str, config: DeviceConfig) -> 
 METER_SENSOR_SUFFIXES = ("grid", "solar", "house", "ct1", "ct2", "grid_in", "grid_out", "solar_in", "house_in")   # sensor.py's per-meter sensors
 
 
-def meter_identifier(entry_id: str, meter_id: str) -> tuple[str, str]:
-    """A smart meter's device. The ":" keeps it apart from every battery's (battery ids are letters, digits and _ only)."""
-    return (DOMAIN, f"{entry_id}_meter:{meter_id}")
+def _meter_ns(solar: bool) -> str:
+    """A solar-only inverter (plug-in solar, a meter of solar alone: core/meters.solar_only) is an inverter in Home Assistant,
+    not a meter (#499)."""
+    return "inverter" if solar else "meter"
 
 
-def meter_unique_id(entry_id: str, meter_id: str, suffix: str) -> str:
-    return f"{entry_id}_meter:{meter_id}_{suffix}"
+def meter_identifier(entry_id: str, meter_id: str, solar: bool = False) -> tuple[str, str]:
+    """A smart meter's device, or a solar-only inverter's. The ":" keeps it apart from every battery's (battery ids are letters,
+    digits and _ only)."""
+    return (DOMAIN, f"{entry_id}_{_meter_ns(solar)}:{meter_id}")
+
+
+def meter_unique_id(entry_id: str, meter_id: str, suffix: str, solar: bool = False) -> str:
+    return f"{entry_id}_{_meter_ns(solar)}:{meter_id}_{suffix}"
 
 
 def meter_device(hass: HomeAssistant, entry_id: str, meter: dict[str, Any], info: dict[str, Any] | None = None) -> DeviceInfo:
-    from .core.meters import KINDS
+    from .core.meters import KINDS, solar_only
 
     kind = KINDS.get(meter.get("kind", "")) or {}
     info = info or {}
@@ -87,16 +94,17 @@ def meter_device(hass: HomeAssistant, entry_id: str, meter: dict[str, Any], info
     if info.get("firmware"):
         extra["sw_version"] = str(info["firmware"])
     return DeviceInfo(
-        identifiers={meter_identifier(entry_id, meter["meter_id"])}, name=battery_device_name(meter["name"]),
+        identifiers={meter_identifier(entry_id, meter["meter_id"], solar_only(meter))}, name=battery_device_name(meter["name"]),
         manufacturer=kind.get("vendor"), model=info.get("model") or kind.get("label"),
         configuration_url="homeassistant://homepower", **cast(DeviceInfo, {**_under_system(hass, entry_id), **extra}),
     )
 
 
 def battery_ids(entry_id: str, stored: Iterable[str], meters: Iterable[str] = ()) -> set[tuple[str, str]]:
-    """The device identifiers that belong to something HomePower still has: itself, each stored battery and each smart meter."""
+    """The device identifiers that belong to something HomePower still has: itself, each stored battery and each smart meter
+    (as a meter or a solar-only inverter: the sensors drop the one it no longer is)."""
     return ({(DOMAIN, entry_id)} | {battery_identifier(entry_id, d) for d in stored}
-            | {meter_identifier(entry_id, m) for m in meters})
+            | {meter_identifier(entry_id, m, solar) for m in meters for solar in (False, True)})
 
 
 def prepare_devices(hass: HomeAssistant, entry: ConfigEntry, stored: Iterable[str], meters: Iterable[str] = ()) -> None:

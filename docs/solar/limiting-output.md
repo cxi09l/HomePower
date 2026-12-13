@@ -11,9 +11,9 @@ when exporting does harm:
 | Exporting costs money | The export price now is below zero (a negative export rate, from your tariff or a live price) | Nothing |
 | Over the export limit | *Export limit* in Settings > Limits | That limit |
 
-With neither, a held limit is put back. The meters that take part are those with a solar channel whose output limit HomePower
-can set: an [EZ1](apsystems-ez1.md), an [OpenDTU](hoymiles-opendtu.md) with its admin password, or any meter with an output
-limit entity.
+With neither, a held limit is put back. The inverters that take part are those whose output limit HomePower can set: an [EZ1](apsystems-ez1.md), an
+[OpenDTU](hoymiles-opendtu.md) with its admin password, or any solar inverter (or a meter's solar part) given an output limit
+entity.
 
 ## How it decides
 
@@ -24,9 +24,9 @@ limit entity.
 | Raise | When export is more than 150 W under what may go out (or the house imports), the limit goes up by what is spare, step by step; back to your own limit once there is room for it. |
 | Wear | At most one change per inverter per check (every 30 s), and only a move of at least 25 W or 3 % of its size. |
 | Your own change | If the limit is changed while HomePower holds it (in the vendor app, by hand), it is yours: left alone and never put back. |
-| Put back | Your own limit (as read before the first cut; its most output if none could be read) is put back when the reason ends, when HomePower is paused, in a test run, with the setting off, when the meter is edited or removed and when HomePower stops. |
+| Put back | Your own limit (as read before the first cut; its most output if none could be read) is put back when the reason ends, when HomePower is paused, in a test run, with the setting off, when the inverter is edited or removed and when HomePower stops. |
 | Kept | What HomePower lowered is saved, so after a restart it still knows your own limit to put back. An inverter that cannot be reached keeps its entry until it can be put back. |
 
-The meter card shows *Output limited to … W* and why, while a limit is held; each change is in the activity log.
+Its card on the Inverters tab shows *Output limited to … W* and why, while a limit is held; each change is in the activity log.
 
 See also: [the list of plug-in solar](README.md).

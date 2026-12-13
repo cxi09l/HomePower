@@ -35,7 +35,7 @@ check(i && i.getAttribute("icon") === "mdi:power-socket-uk" && /--hp-ok/.test(i.
 check(i && i.getAttribute("title") === "Its own socket is switched on: AC 1, AC 2", "its tooltip names the outlets that are on");
 show(["<b>x</b>"]);
 check(!el.shadowRoot.querySelector("ha-icon.sock-on b") && /&lt;b&gt;/.test(el.shadowRoot.innerHTML), "an outlet's name is escaped");
-el.tab = "batteries"; show(["AC socket"]);
+el.tab = "inverters"; show(["AC socket"]);
 check(icon() && icon().getAttribute("title").endsWith("AC socket"), "and on the Batteries tab");
 show([]);
 check(!icon(), "Batteries tab, all off: no icon");

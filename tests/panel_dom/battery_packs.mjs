@@ -30,7 +30,7 @@ const show = (dev, capWh) => {
   el.data.devices[0].capacity_wh = capWh;
   el.live = { ...clone(payload.get.live), devices: { ...payload.get.live.devices, [id]: { ...base, online: true, ...dev } } };
   el.data.live = el.live;
-  el.tab = "batteries"; el._lastHtml = null; el._render();
+  el.tab = "inverters"; el._lastHtml = null; el._render();
   return el.shadowRoot.getElementById("app");
 };
 

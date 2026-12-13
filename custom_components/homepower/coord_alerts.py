@@ -13,7 +13,7 @@ from homeassistant.util import dt as dt_util
 
 from .adapters.base import DeviceAdapter
 from .const import DOMAIN
-from .core.meters import meter_label
+from .core.meters import meter_label, solar_only
 from .core.models import Actual
 from .core.anker_x1_map import X1_ALARMS
 from .core.alarm_help import FAULT, with_help
@@ -361,7 +361,7 @@ class AlertsMixin:
         kind, _, rest = key.partition(":")
         bats = {did: n for did, (n, _why) in dict(getattr(self.manager, "unusable", {}) or {}).items()}   # (no adapter: not read)
         bats.update({a.config.device_id: a.config.name for a in self.adapters})
-        meters = {m["meter_id"]: m["name"] for m, _s in getattr(self, "meters", [])}
+        meters = {m["meter_id"]: meter_label(m["name"], solar_only(m)) for m, _s in getattr(self, "meters", [])}
         what = REPAIR_KINDS.get(kind, kind)
         if kind == "griddisagree":
             def one(k: str) -> str:
@@ -369,7 +369,7 @@ class AlertsMixin:
                         else "your Glow display" if k == "glow" else "the grid reading in use")
             return f"{what}: " + " and ".join(one(k) for k in rest.split("|"))
         target, _, detail = rest.partition(":")
-        who = bats.get(target) or (meter_label(meters[target]) if target in meters else target)
+        who = bats.get(target) or meters.get(target) or target
         if kind == "pv" and detail:
             detail = f"PV{detail}"
         return " - ".join(x for x in (who, what, detail) if x)

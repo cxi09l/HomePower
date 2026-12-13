@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 import asyncio
 import time as _time
 
-from .core.meters import KINDS as METER_KINDS, SOLAR_FLOOR_W, MeterReading, ext_solar
+from .core.meters import KINDS as METER_KINDS, SOLAR_FLOOR_W, MeterReading, ext_solar, solar_only
 from .core.models import Actual
 from .core.sanity import REVERSED_MIN_W, cannot_export
 from .coord_base import _LOGGER, OFFLINE_ALERT_AFTER_S, OTHER_SOLAR
@@ -57,9 +57,11 @@ class CoordMetersMixin:
         keep = {m["meter_id"] for m, _src in meters}
         self.meter_readings = {k: v for k, v in self.meter_readings.items() if k in keep}
         alerts = getattr(self, "alerts", None)
-        if alerts is not None:          # a removed meter's alert goes with it (and its notification is taken down)
+        if alerts is not None:          # a removed meter's alert goes with it (and its notification is taken down), and so does
+            solo = {m["meter_id"] for m, _src in meters if solar_only(m)}      # one under the name it no longer has (#499)
             for key in alerts.keys():
-                if key.startswith("meteroffline:") and key.split(":", 1)[1] not in keep:
+                kind, _, mid = key.partition(":")
+                if kind in ("meteroffline", "solaroffline") and (mid not in keep or (kind == "solaroffline") != (mid in solo)):
                     for k in alerts.forget(key):
                         self.hass.async_create_task(self._notify(k, "", False))
 
@@ -72,7 +74,7 @@ class CoordMetersMixin:
                 r: MeterReading = await src.read()
                 return r
             except Exception as err:  # noqa: BLE001 - one meter can never stop the cycle
-                self._log_failure(f"meter {m['meter_id']}", "could not read the meter %s", m["name"])
+                self._log_failure(f"meter {m['meter_id']}", "could not read the %s %s", "solar inverter" if solar_only(m) else "meter", m["name"])
                 return MeterReading(online=False, error=str(err) or type(err).__name__)
 
         reads = await asyncio.gather(*(one(m, src) for m, src in meters))
@@ -186,11 +188,12 @@ class CoordMetersMixin:
                        else r.error if r and r.error else "it does not answer")
                 if part and r:
                     what = " and ".join(x for x, role in parts if role in r.missing)
-                msg = (f"Smart meter {name} has no reading: {why}. "
+                who = "Solar inverter" if solar_only(m) else "Smart meter"        # plug-in solar is an inverter (#499)
+                msg = (f"{who} {name} has no reading: {why}. "
                        f"HomePower goes without {what or 'its readings'} from it until it answers again"
                        + (" (the grid reading comes from the next source in Settings > Grid meter meanwhile)." if "grid" in what else ".")
-                       if down else f"Smart meter {name} is reading again.")
-                key = f"meteroffline:{mid}"
+                       if down else f"{who} {name} is reading again.")
+                key = f"{'solaroffline' if solar_only(m) else 'meteroffline'}:{mid}"
                 ev = self.alerts.observe(key, down, now_s, after)
                 if ev:
                     self._log("meters", ("ALERT: " if ev == "raised" else "resolved: ") + msg)

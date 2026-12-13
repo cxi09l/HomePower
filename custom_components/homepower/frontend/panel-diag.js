@@ -65,12 +65,14 @@ export default (U) => {
       count.set(label, (count.get(label) || 0) + 1);
     }
     const batteries = en([...count].map(([label, n]) => `- ${label}${n > 1 ? ` x${n}` : ""}`).join("\n") || "- none added yet");
-    const kinds = ((this.data.meter_catalogue || {}).kinds) || {}, mcount = new Map();
-    for (const m of this.data.meters || []) { const l = (kinds[m.kind] || {}).label || m.kind; mcount.set(l, (mcount.get(l) || 0) + 1); }
-    const meters = [...mcount].map(([label, n]) => `- ${label}${n > 1 ? ` x${n}` : ""}`).join("\n");
+    const kinds = ((this.data.meter_catalogue || {}).kinds) || {};
+    const listOf = (ms) => { const c = new Map(); for (const m of ms) { const l = (kinds[m.kind] || {}).label || m.kind; c.set(l, (c.get(l) || 0) + 1); }
+      return [...c].map(([label, n]) => `- ${label}${n > 1 ? ` x${n}` : ""}`).join("\n"); };
+    const meters = listOf((this.data.meters || []).filter((m) => !this._solarOnly(m)));
+    const solar = listOf((this.data.meters || []).filter((m) => this._solarOnly(m)));      // plug-in solar: inverters, not meters (#499)
     const body = en(`### What happened\n\n\n### What you expected\n\n\n### Steps to reproduce\n\n\n---\n`
       + `- HomePower: ${v.homepower || "unknown"}\n- Home Assistant: ${v.home_assistant || (this._hass.config || {}).version || "unknown"}\n\n**Batteries**\n${batteries}\n`
-      + (meters ? `\n**Smart meters**\n${meters}\n` : ""));
+      + (meters ? `\n**Smart meters**\n${meters}\n` : "") + (solar ? `\n**Solar-only inverters**\n${solar}\n` : ""));
     return `https://github.com/raymondjstone/HomePower/issues/new?body=${encodeURIComponent(body)}`;
   },
 

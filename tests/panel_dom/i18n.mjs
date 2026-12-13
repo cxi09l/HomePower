@@ -158,7 +158,7 @@ document.body.appendChild(el);
 el.hass = hass;
 await wait(300);
 const root = el.shadowRoot, app = () => root.getElementById("app");
-const TABS = ["overview", "flow", "plan", "schedules", "batteries", "meters", "sockets", "insights", "diagnostics", "settings"];
+const TABS = ["overview", "flow", "plan", "schedules", "inverters", "meters", "sockets", "insights", "diagnostics", "settings"];
 const prefixes = [...new Set(Object.keys(EN).map((k) => k.split(".")[0]))];
 const rawKey = new RegExp(`\\b(${prefixes.join("|")})\\.[a-z0-9_]{3,}\\b`);
 // The page's structure: what logic decides (rows, buttons, inputs, cards...), not the words. It must be the same in every
