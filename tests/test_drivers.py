@@ -199,6 +199,40 @@ def test_x1_grid_limits_only_ever_tighten_and_skip_what_is_already_right():
     asyncio.run(go())
 
 
+def test_x1_percent_limit_is_compared_in_watts_of_its_rated_power():
+    """Limit mode 1 is a percentage of the X1's rated power (10124): 80 % of 12 kW is 9600 W, looser than HomePower's 3680 W
+    (so tightened), 10 % is 1200 W, stricter (left alone). With its rated power unknown, a percent limit is left alone."""
+    async def go():
+        async with fake_anker() as dev:
+            for a in range(10060, 10085):
+                dev.hold.setdefault(a, 0)
+            dev.put(10124, 12000)
+            d = AnkerModbusDriver(cfg(dev.port, house_meter=True))
+            d._order = "big"
+            try:
+                dev.hold[10074], dev.hold[10076] = 1, 80                                 # installer: export at most 80 %
+                mine, orig = {}, {}
+                assert await d.set_grid_limits(None, 3680, mine, orig) == ["export limit 3680 W"]
+                assert dev.hold[10074] == 2 and orig["export"] == [1, 80]
+                assert await d.set_grid_limits(None, 20000, mine, orig) == ["export limit 9600 W"]   # never above the 80 % it had
+                assert await d.set_grid_limits(None, None, mine, orig) == ["export limit back to its own setting"]
+                assert dev.hold[10074] == 1 and dev.hold[10076] == 80
+                dev.hold[10076] = 10                                                     # 10 %: 1200 W, stricter
+                assert await d.set_grid_limits(None, 3680, {}, {}) == [] and dev.hold[10074] == 1
+                del dev.inp[10124], dev.inp[10125]; dev.hold[10076] = 80                 # rated power not answered
+                d2 = AnkerModbusDriver(cfg(dev.port, house_meter=True)); d2._order = "big"
+                try:
+                    assert await d2.set_grid_limits(None, 3680, {}, {}) == [] and dev.hold[10074] == 1
+                    m2, o2 = {"export": 3680}, {"export": [1, 80]}                      # ours, taken from a percent limit
+                    dev.hold[10074], dev.hold[10075], dev.hold[10076] = 2, 0, 3680
+                    assert await d2.set_grid_limits(None, 5000, m2, o2) == []            # its watts unknown: left where it is
+                finally:
+                    await d2.close()
+            finally:
+                await d.close()
+    asyncio.run(go())
+
+
 def test_x1_pv_strings_voltage_current_and_total_power():
     async def go():
         async with fake_anker() as dev:

@@ -554,6 +554,20 @@ class AnkerModbusDriver:
         orig = orig if orig is not None else {}
         hold = await self.client.read_holding(10074, 6)
         order, changed = self._order, []
+        rated: list[int | None] = []
+
+        async def watts(m: int, v: int) -> int | None:
+            """A limit slot's value in watts: mode 1 is percent of its rated power (10124), read once; unknown: None."""
+            if m != 1:
+                return v
+            if not rated:
+                try:
+                    r = await self.client.read_input(10124, 2)
+                    rated.append(to_u32(r[0], r[1], order) or None)
+                except ModbusError:
+                    rated.append(None)
+            return round(v * rated[0] / 100) if rated[0] else None
+
         for label, base, want in (("export", 0, export_w), ("import", 3, import_w)):
             if want and want > X1_LIMIT_MAX_W:
                 want = None      # more than the X1's limit takes (Anker's own tools stop at 30 kW): not mirrored, as if none
@@ -576,15 +590,20 @@ class AnkerModbusDriver:
                     orig.pop(label, None)
                 continue
             was = orig.get(label)
-            if (ours and isinstance(was, list) and len(was) == 2 and was[0] != 0 and (was[1] or was[0] == 2)
-                    and int(was[1]) < want):
+            was_w = await watts(int(was[0]), int(was[1])) if isinstance(was, list) and len(was) == 2 and was[0] != 0 else None
+            if ours and isinstance(was, list) and len(was) == 2 and was[0] != 0 and (was[1] or was[0] == 2) and (was_w is None or was_w < want):
                 # taken over from someone else's limit (an installer's, often a grid-code one): HomePower's follows its own
-                # setting up again, but never above the limit that was there before (#323)
-                want = int(was[1])
+                # setting up again, but never above the limit that was there before (#323; a percent one in watts, or left
+                # where it is if its watts cannot be known)
+                if was_w is None:
+                    continue
+                want = was_w
             if mode == 2 and cur == want:
                 continue
-            if mode != 0 and (cur or mode == 2) and cur < want and not ours:
-                continue          # the inverter already has a stricter limit someone else set (0 W fixed: no export at all): leave it alone
+            cur_w = await watts(mode, cur) if mode != 0 else None
+            if mode != 0 and (cur or mode == 2) and (cur_w is None or cur_w < want) and not ours:
+                continue          # the inverter already has a stricter limit someone else set (0 W fixed: no export at all), or a
+                                  # percent one whose watts cannot be known: leave it alone
             if not ours and label not in orig:
                 orig[label] = [int(mode), int(cur)]              # what the slot had before HomePower's first write
             await self.client.write_multiple(10074 + base + 1, from_i32(int(want), order))
