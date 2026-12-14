@@ -18,7 +18,7 @@ from .core.models import Actual
 from .core.anker_x1_map import X1_ALARMS
 from .core.alarm_help import FAULT, with_help
 from .core.rates import RateTable
-from .core.sanity import grid_sign_mismatch, judge_grid_sources, mirror_images, offline_hint, readings_disagree, reverse_fix
+from .core.sanity import CHARGING_W, grid_sign_mismatch, judge_grid_sources, mirror_images, offline_hint, readings_disagree, reverse_fix
 from .core.reconcile import Decision
 from .coord_base import (_LOGGER, OFFLINE_ALERT_AFTER_S, PROTECT_ALERT_AFTER_S, UNCONFIRMED_ALERT_AFTER, ACTION_PAUSE, ACTION_HAND_BACK, ACTION_SNOOZE, ACTION_BACKUP, ACTION_HOLD, REPAIR_KINDS, repair_id)
 
@@ -534,7 +534,9 @@ class AlertsMixin:
                     if own is not None:                 # it stops at its own charge limit (Solarbank): no higher is asked of it
                         tgt = own if tgt is None else min(tgt, own)
                     # a battery that says it can take no charge now (full at its own ceiling, or cold) is not ignoring HomePower
-                    wanted = self._grid_charging(st) and act.avail_charge_w != 0
+                    # (nor one asked for so little power, all a cold or nearly full battery offers, that it reads as not charging)
+                    wanted = (self._grid_charging(st) and act.avail_charge_w != 0
+                              and not (st.desired is not None and st.desired.power_w is not None and st.desired.power_w < 2 * CHARGING_W))
                     stuck = self.charge_watch.stuck(did, wanted, act.soc, act.power_w, tgt, now_s)
                 else:
                     self.charge_watch.forget(did)
