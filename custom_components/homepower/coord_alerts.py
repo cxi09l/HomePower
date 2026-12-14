@@ -106,10 +106,11 @@ class AlertsMixin:
         count, mins = self.grid_events.outages_since(cutoff, now)
         if count:
             parts.append(f"{count} grid outage{'s' if count != 1 else ''}, {mins:.0f} min in total.")
+        last_week = (now - timedelta(days=7)).strftime("%G-W%V")
         for a in self.adapters:
             eff = self.health.efficiency(a.config.device_id)
-            if eff:
-                parts.append(f"{a.config.name}: round-trip efficiency {eff[-1][1]:g}%.")
+            if eff and eff[-1][0] == last_week:      # the week just ended only: an older figure would be repeated every week
+                parts.append(f"{a.config.name}: round-trip efficiency {eff[-1][1]:g}% last week.")
             if (w := self.trend.warning(a.config.device_id, now.strftime("%Y-%m-%d"))):
                 parts.append(f"{a.config.name}: {w}.")
         try:

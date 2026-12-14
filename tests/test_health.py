@@ -89,3 +89,36 @@ def test_a_week_with_more_out_than_in_is_no_figure_and_raises_no_false_warning()
     assert h3.degraded("u") is None
     del h3.weeks["2026-W49"]; h3.weeks["2026-W50"] = {"u": {"in": 10.0, "out": 5.0}}   # a real fall is still found
     assert "fell to 50%" in (h3.degraded("u") or ""), h3.degraded("u")
+
+
+def test_a_busy_week_on_homepowers_young_counting_is_judged():
+    # an X1 two months into HomePower's counting moves more than half its count in a week: no change of steps, judged
+    h = Health()
+    h.update("2026-W50", {"x1": (118.0, 40.0, 20.0, False)})
+    h.update("2026-W51", {"x1": (184.0, 85.0, 20.5, False)})               # 66 in, 45 out, 0.5 kWh more held
+    assert h.efficiency("x1") == [("2026-W50", 68.9)]
+    # the battery's own counters still have the guard: x10 steps after a firmware update are not judged
+    h.update("2026-W52", {"x1": (500.0, 440.0, 20.0, True)})
+    h.update("2026-W53", {"x1": (5000.0, 449.0, 20.0, True)})
+    assert [w for w, _v in h.efficiency("x1")] == ["2026-W50"]
+
+
+def test_overall_round_trip_over_the_weeks_kept():
+    from core.baddata import BadData, parse
+    h = Health({"weeks": {"2026-W46": {"x1": {"in": 40.0, "out": 8.0}},            # a faulty spell: 20 %
+                          "2026-W50": {"x1": {"in": 60.0, "out": 42.0, "stored": 0.0}},
+                          "2026-W51": {"x1": {"in": 40.0, "out": 30.0, "stored": -2.0}},
+                          "2026-W52": {"x1": {"in": 10.0, "out": 12.0}},             # over 105 %: not judged
+                          "2026-W49": {"x1": {"in": 50.0, "out": 45.0, "own": 1.0}}}})  # its own counters: not mixed in
+    assert h.overall("x1") == round(100 * (8 + 42 + 28) / (40 + 60 + 40), 1)
+    h.bad = BadData(parse("x1: 2026-11-09 to 2026-11-15"), {"x1": "X1"})                 # the spell marked as bad data
+    assert h.overall("x1") == 70.0
+    assert h.overall("nobody") is None and Health().overall("x1") is None
+    assert h.overall("x1", 1) == 70.0 and h.overall("x1", 4) == 70.0      # (the last judged week alone: W51, 28 / 40)
+
+
+def test_a_counter_going_back_is_no_week():
+    h = Health()
+    h.update("2026-W50", {"b": (100.0, 80.0, 5.0, False)})
+    h.update("2026-W51", {"b": (10.0, 8.0, 5.0, False)})                   # HomePower's counting started again
+    assert h.efficiency("b") == []

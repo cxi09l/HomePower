@@ -1049,7 +1049,7 @@ battery was "left as it is". EcoFlow's app can take a few minutes to show the se
 - **If the grid went down now (Overview):** how long the batteries could run the house: the usable energy (above each battery's minimum) against your learned usual use for the coming hours, or the current load until that is learned. It ignores solar, so it is the cautious figure. The same estimate is added to the grid-down alert.
 - **Why it did that (Diagnostics):** each time a battery's instruction changes, HomePower keeps what it was told, the reason, and the readings behind it (charge level, grid power, price, cheap rate, backup / away / pause, solar forecast, reserve floor, room-for-solar limit). Click one to open it.
 - **What if I changed the battery settings? (Insights):** HomePower now also records your house load and solar every half-hour. Once it has at least 3 days it replays them through a simple battery model on the first tariff in Compare tariffs, with two sets of reserve and cheap-rate top-up percentages side by side, and shows the cost difference. The what-if side can also add battery capacity (kWh, with power in proportion: another battery like yours) and scale the solar (150 % = half as much again), to see what an expansion would have saved. With a top-up set, the house runs from the grid in cheap hours while the battery fills, as HomePower does. It is an estimate (95% one-way efficiency, all batteries as one, none of HomePower's other rules).
-- **Weekly digest:** tick *Also send a weekly digest* in Settings > Alerts for one message every Monday (at the daily summary time, or 08:00): savings, grid use, outages, battery efficiency and health, and any cheaper-tariff flag.
+- **Weekly digest:** tick *Also send a weekly digest* in Settings > Alerts for one message every Monday (at the daily summary time, or 08:00): savings, grid use, outages, each battery's round-trip efficiency over the week just ended (left out when that week could not be judged) and health, and any cheaper-tariff flag.
 - **Downloads and charts:** the tariff comparison (with its monthly table) and the grid outage list have a *Download CSV* link, and the temperature and pack balance card draws each battery's daily peak temperature as a line over up to 60 days.
 - **A battery's own sockets in use:** a small green socket icon by the battery's name (Overview and Batteries) and on its
   circle in the Flow chart, while one of its own outlets is switched on (EcoFlow: a STREAM's AC 1 / AC 2, or a STREAM
@@ -1214,7 +1214,7 @@ small), so a card has something to show the day it is switched on.
   the battery's own lifetime counter where it reports one, else HomePower's count since it first saw the battery.
 - **Bad data** (Settings > Bad data): a battery that was faulty or misread for a while, one period per line, as
   `X1: 2026-11-20 to 2026-12-03 13:00 # faulty` (the battery's name or id; a date without a time is the whole day). Its
-  weekly round-trip efficiency, measured capacity and daily losses leave out the weeks and days the period touches, and
+  weekly round-trip efficiency (and its round-trip efficiency sensor), measured capacity and daily losses leave out the weeks and days the period touches, and
   Insights says how many. Nothing is deleted: taking the line away brings them back.
 - **Batteries charging from each other** (Settings > Advice and extras): energy one battery gives out while another takes
   it in, beyond what the other solar and any import covers (a battery charging from its own panels is not counted). Insights
@@ -1417,7 +1417,7 @@ sensors there.
   Energy dashboard) and **Battery savings** (the running total of the estimate below).
 - Per battery: charge, power, solar power (the battery's own reading, the same figure as the side panel's *Solar* chip;
   a Solarbank's PV power; on an X1 the total of its PV inputs, the same as *PV input power*), target (what HomePower wants it to do, with the reason in its attributes), energy charged,
-  energy discharged, round-trip efficiency (HomePower's counting on the battery's AC side; the battery's own lifetime counters count at its cells and read near 100 %, so they are used only while HomePower's counting misses energy, as the Energy check shows) and cycles (from the battery's own lifetime discharge counter where it reports one). In the Energy dashboard, add each battery under *Battery systems* with
+  energy discharged, round-trip efficiency (over the weeks the Health card keeps, about six months, leaving out weeks marked as bad data; until a week has been judged, over everything counted so far. HomePower's counting on the battery's AC side; the battery's own lifetime counters count at its cells and read near 100 %, so they are used only while HomePower's counting misses energy, as the Energy check shows) and cycles (from the battery's own lifetime discharge counter where it reports one). In the Energy dashboard, add each battery under *Battery systems* with
   its *energy charged* as "energy going in" and *energy discharged* as "energy coming out". While a battery's readings
   are only stale (see *Readings stale*), its sensors keep their last good value and its target sensor's `stale` attribute
   is true; once it is shown Offline its charge, power, solar and PV sensors

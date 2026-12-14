@@ -887,10 +887,12 @@ class NextCheap(_Base):
 
 
 class Efficiency(_BatteryBase):
-    """Round-trip efficiency: energy discharged / energy charged over the battery's recorded life, as HomePower counts it on
-    the battery's AC side. From the battery's own lifetime counters only while HomePower's counting is shown to miss energy
-    (an X1 whose battery-power register reads 0 W while its charge falls): those count at the cells, so their round trip
-    reads near 100 % (#341, the same choice as the Health card's)."""
+    """Round-trip efficiency over the weeks the Health card keeps (about six months): what came out or was kept over what
+    went in, weeks marked as bad data left out, so a faulty spell does not drag it for good. Until a week can be judged,
+    energy discharged / energy charged over the battery's recorded life, as HomePower counts it on the battery's AC side;
+    from the battery's own lifetime counters only while HomePower's counting is shown to miss energy (an X1 whose
+    battery-power register reads 0 W while its charge falls): those count at the cells, so their round trip reads near
+    100 % (#341, the same choice as the Health card's)."""
 
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_native_unit_of_measurement = PERCENTAGE
@@ -901,6 +903,9 @@ class Efficiency(_BatteryBase):
 
     @property
     def native_value(self) -> float | None:
+        weeks = self.coordinator.health.overall(self._did)
+        if weeks is not None:
+            return weeks
         own = (self.coordinator.__dict__.get("_own_last") or {}).get(self._did)     # ((charged, discharged), when)
         from homeassistant.util import dt as dt_util
 

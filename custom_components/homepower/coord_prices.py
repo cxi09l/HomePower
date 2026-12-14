@@ -13,6 +13,7 @@ from homeassistant.util import dt as dt_util
 
 from .core.rates import SLOT, RateTable, Slot, infer_offpeak, parse_rates, per_kwh_scale, scaled, to_main_units, unit_kind
 from .core.report import window_drift
+from .core.insights import RECENT_WEEKS
 from .core.sanity import cycling_margin
 from .coord_base import _LOGGER, TARIFF_REFRESH_S, TARIFF_HISTORY_DAYS, _real
 
@@ -522,8 +523,8 @@ class PricesMixin:
         ahead = [to_main_units(x.price, self._unit(rates)) for x in rates.slots_between(now, now + timedelta(hours=24))]
         if len(ahead) < 2:
             return None
-        eff = self.health.efficiency(did)
-        measured = bool(eff)
-        out = cycling_margin(min(ahead), max(ahead), (eff[-1][1] / 100) if measured else 0.85, self._wear(rates))
+        eff = self.health.overall(did, RECENT_WEEKS)        # its last few judged weeks: one week alone can be off
+        measured = eff is not None
+        out = cycling_margin(min(ahead), max(ahead), (eff / 100) if eff is not None else 0.85, self._wear(rates))
         out["measured"] = measured
         return out

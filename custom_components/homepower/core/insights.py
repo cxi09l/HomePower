@@ -240,6 +240,9 @@ class UsageHistory:
 # ---------------------------------------------------------------- weekly battery health
 
 
+RECENT_WEEKS = 4      # the planning and the advice take a battery's round trip over its last few judged weeks
+
+
 class Health:
     """Weekly charged/discharged energy per battery (from the lifetime counters) -> round-trip efficiency trend.
 
@@ -296,8 +299,13 @@ class Health:
                     if b is None or b.get("own", 0.0) != float(bool(len(v) > 3 and v[3])):
                         continue
                     d_in, d_out = float(v[0]) - b["in"], float(v[1]) - b["out"]
-                    if d_in < 0 or d_out < 0 or any(d > 50 and d > 0.5 * base for d, base in ((d_in, b["in"]), (d_out, b["out"]))):
-                        continue                 # a counter reset or a change of steps: no week to judge
+                    if d_in < 0 or d_out < 0:
+                        continue                 # a counter reset: no week to judge
+                    # a change of steps (a firmware counting in other units) is only possible in the battery's own counters:
+                    # HomePower's own counting is young and a busy battery moves more than half of it in a week (an X1 at
+                    # 10 kWh a day, two months in), which is no jump
+                    if b.get("own") and any(d > 50 and d > 0.5 * base for d, base in ((d_in, b["in"]), (d_out, b["out"]))):
+                        continue
                     rec = {"in": d_in, "out": d_out, "own": b.get("own", 0.0)}
                     if len(v) > 2 and v[2] is not None and "stored" in b:
                         rec["stored"] = float(v[2]) - b["stored"]
@@ -321,7 +329,8 @@ class Health:
         for w in self.weeks.values():
             w.pop(did, None)
 
-    def _weeks(self, did: str) -> list[tuple[str, float, float]]:
+    def _judged(self, did: str) -> list[tuple[str, float, float, float]]:
+        """(week, kWh in, kWh out plus what it kept, own) for each week that can be judged."""
         out = []
         for w in sorted(self.weeks):
             r = self.weeks[w].get(did)
@@ -329,14 +338,29 @@ class Health:
                 continue                     # marked as bad data (#285): left out, not deleted
             if r and r["in"] >= self.MIN_KWH and r["out"] >= self.MIN_KWH:      # it really cycled that week
                 kept = r.get("stored", 0.0)                                       # (older weeks did not record it)
-                eff = max(0.0, (r["out"] + kept) / r["in"])
-                if eff > self.MAX_EFF:
+                gave = max(0.0, r["out"] + kept)
+                if gave / r["in"] > self.MAX_EFF:
                     # more out than went in: impossible, so something was not counted (what it held at the start, a dropout
                     # in the counting). No figure for that week: shown as 100 %, it would also lift the weeks a later one
                     # is judged against, and warn of a fall that never happened.
                     continue
-                out.append((w, round(100 * min(1.0, eff), 1), r.get("own", 0.0)))
+                out.append((w, r["in"], gave, r.get("own", 0.0)))
         return out
+
+    def _weeks(self, did: str) -> list[tuple[str, float, float]]:
+        return [(w, round(100 * min(1.0, gave / cin), 1), own) for w, cin, gave, own in self._judged(did)]
+
+    def overall(self, did: str, last: int | None = None) -> float | None:
+        """The round trip over the weeks kept that can be judged (the `last` few of them, if given), counted the same way
+        as the latest (HomePower's counting or the battery's own counters): what went in against what came out or was
+        kept. Weeks marked as bad data are left out, so a faulty spell does not drag the figure for good. None with no
+        such week."""
+        weeks = self._judged(did)
+        if not weeks:
+            return None
+        same = [(cin, gave) for _w, cin, gave, own in weeks if own == weeks[-1][3]][-(last or len(weeks)):]
+        cin, gave = sum(c for c, _g in same), sum(g for _c, g in same)
+        return round(100 * min(1.0, gave / cin), 1)
 
     def left_out(self, did: str) -> int:
         """How many of the battery's recorded weeks are left out as bad data (#285)."""
