@@ -554,6 +554,18 @@ class AlertsMixin:
                 # alert clears rather than standing for good
                 checks[f"alarm:{did}:{FAULT}"] = (bool(helpful and act and act.online and act.status == FAULT),
                                                   with_help(name, FAULT, True), 60)
+                # an X1 handed back to a mode the Anker app runs: writing the mode back does not start the app's schedule again
+                # (afewyards/anker-x1-ha, firmware 1.0.19.16), and the X1 still reads that mode, so nothing can tell: say so
+                if a.config.extra.get("house_meter"):
+                    from time import monotonic
+                    from .drivers.anker import APP_RUN_MODES, HANDBACK_NOTE_S
+
+                    hb = getattr(getattr(a, "driver", None), "app_mode_handback", None)
+                    on = hb is not None and monotonic() - hb[1] < HANDBACK_NOTE_S
+                    checks[f"handback:{did}"] = (on, f"{name} was handed back to its {APP_RUN_MODES.get(hb[0], 'own')} mode. On the X1 that "
+                                                 "does not start the Anker app's schedule again: open the Anker app and choose the mode there "
+                                                 "(until then it runs as self-consumption)." if on and hb
+                                                 else f"{name}: the reminder to choose its mode again in the Anker app has ended.", 0)
                 # (a new firmware version is said once, by the firmware log: coord_accounting._watch_firmware, #449)
                 oc = getattr(self, "own_counters", None)
                 gap = oc.gap(did, dt_util.now().strftime("%Y-%m-%d")) if oc is not None else None

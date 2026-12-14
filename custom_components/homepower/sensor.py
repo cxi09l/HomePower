@@ -228,7 +228,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
                          AvailablePower(coord, entry, c.device_id, c.name, "charge"), AvailablePower(coord, entry, c.device_id, c.name, "discharge")]
                 if not c.extra.get("house_meter"):           # a Solarbank: its battery heating
                     ents.append(HeatingPower(coord, entry, c.device_id, c.name))
-                if c.kind in EPS_MODELS:                     # the E5000 Pro: its backup port
+                if c.kind in EPS_MODELS or c.extra.get("house_meter"):     # the E5000 Pro and the X1: the backup port
                     ents.append(BackupPortPower(coord, entry, c.device_id, c.name))
                 if c.kind in TOTALS_MODELS:                  # the models Anker publishes them for: its own lifetime totals
                     ents += [AnkerTotal(coord, entry, c.device_id, c.name, k) for k in ANKER_TOTALS]
@@ -469,7 +469,7 @@ class AvailablePower(_LiveReading):
 
 
 class BackupPortPower(_LiveReading):
-    """What a Solarbank's off-grid (backup) port gives now (Anker 10233-10234; the E5000 Pro has it)."""
+    """What an Anker's off-grid (backup) port gives now (10233-10234; the E5000 Pro and the X1 have it)."""
 
     _attr_device_class = SensorDeviceClass.POWER
     _attr_state_class = SensorStateClass.MEASUREMENT

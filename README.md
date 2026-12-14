@@ -962,7 +962,7 @@ is allowed, the first Charge, Discharge or Hold command changes:
 
 | Battery | Changed while HomePower controls it | Saved first, and put back on hand-back |
 |---|---|---|
-| Anker (Modbus) | Work mode (register 10064) set to *third-party control*; power setpoint (10071). X1: communications watchdog (10080) set to 600 s | The work mode it had, and on the X1 the watchdog it had |
+| Anker (Modbus) | Work mode (register 10064) set to *third-party control*; power setpoint (10071). X1: communications watchdog (10080) set to 600 s | The work mode it had, and on the X1 the watchdog it had. An X1 handed back to *Dynamic Tariff* or *app-managed* does not start the Anker app's schedule again by itself (seen on firmware 1.0.19.16), so an alert asks you to choose the mode again in the Anker app |
 | EcoFlow STREAM Ultra / Ultra X (cloud) | Backup reserve raised (Hold: to the current charge level; Charge: to the target, 95 % at most) | The backup reserve it had. The energy strategy (self-powered, AI, time-of-use, scheduled) is never changed |
 | EcoFlow STREAM 5000 series (cloud) | Operating mode set to *Self-consumption*; backup reserve switched on and raised | The reserve switch and level, and the operating mode it had |
 | EcoFlow ES5000 (local Modbus) | Control point set to *battery*, battery power target; keep-alive written every 20 s | The control point another tool had set, if any; otherwise the battery's own energy management (control point 0) |
@@ -1060,7 +1060,7 @@ battery was "left as it is". EcoFlow's app can take a few minutes to show the se
 - **Battery temperature and pack balance (Insights, X1):** the hottest temperature each day and how far apart the battery pack voltages are (a percentage of their average) for the last 14 days. HomePower alerts you if the spread doubles against its usual or the X1's internal temperature passes 65 °C.
 - **Reserve by solar forecast (Settings > Backup & away):** set a forecast threshold in kWh and a reserve percentage. On a day forecast below the threshold (today's forecast before midday, tomorrow's after) batteries are not drained below the reserve; on a sunny day they go down to their normal minimum. Unlike backup mode it never charges from the grid, it only stops discharging. Needs a solar forecast.
 - **Hold window (Schedules):** a one-day *Hold* schedule with a date, start and end, for an expensive evening event or a planned outage. Batteries neither charge nor discharge for the time. Recurring holds use an ordinary schedule with the Hold mode.
-- **What HomePower reads from Anker batteries:** X1: on-grid / off-grid status, internal temperature, the alarms the X1 reports (inverter, battery or meter communication failure, EEPROM / flash error) and its software version, with an alert if the software changes. Solarbanks (E5000 Pro and others): the battery's own charge limit, discharge limit and backup reserve, shown on its card. All read-only.
+- **What HomePower reads from Anker batteries:** X1: on-grid / off-grid status, internal temperature, the alarms the X1 reports (inverter, battery or meter communication failure, EEPROM / flash error) and its software version, with an alert if the software changes. An X1 with no panels whose *Solar panels attached* setting is *No*: the solar it reports is ignored (some firmware shows grid power as solar). Solarbanks (E5000 Pro and others): the battery's own charge limit, discharge limit and backup reserve, shown on its card. All read-only.
 - **Automatic backup copies:** once a day HomePower writes your batteries, schedules, goals, scenes and settings (no secrets) to `homepower_backups/` in the Home Assistant config folder, keeping the newest 7. Settings > Backup lists them with a *Restore* button each, and *Back up now* makes an extra one. *Download backup* saves a copy you can restore on another Home Assistant.
 - **Backup mode:** tops up to the backup reserve and never discharges below it. Manual, or automatically while a chosen
   entity (a weather alert, for example) is on.
@@ -1428,7 +1428,8 @@ sensors there.
 - Every battery: its state of health where it reports one (X1, Solarbank, EcoFlow) and the usable capacity HomePower measures.
 - Anker batteries, from Anker's published registers (the readings the Anker SOLIX Extras integration adds): battery
   temperature, operating status (on grid, off grid, standby, fault), and the charging and discharging power it can take
-  now (lower when it is cold). Solarbanks also: on the E5000 Pro what the off-grid (backup) port gives now, battery
+  now (lower when it is cold; not on an X1 HomePower is controlling, which then reports its command there instead). The
+  E5000 Pro and the X1: what the off-grid (backup) port gives now. Solarbanks also: battery
   heating power (while it takes power in: what goes in, its own solar included, beyond what charges the battery; its
   backup port is fed past it then), and, on the models Anker publishes them for (Solarbank Max, Max AC, XE, XE AC), the system's own
   lifetime totals: charged, discharged, house use, grid import and export.
