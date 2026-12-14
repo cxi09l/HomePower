@@ -1,4 +1,8 @@
 /* HomePower panel: part of homepower-panel.js (loaded by it; methods are added to the panel class). */
+// Settings' sub-tabs: [id, icon] (their names are in _settingsView)
+const SUBTABS = [["grid", "mdi:transmission-tower"], ["prices", "mdi:cash"], ["solar", "mdi:weather-sunny"], ["backup", "mdi:shield-home"],
+  ["alerts", "mdi:bell"], ["extras", "mdi:lightbulb-on-outline"], ["system", "mdi:cog"]];
+
 export default (U) => {
   const { MODES, SERIES, DAYS, esc, fmtW, fmtKwh, slug, CSS, _t, en } = U;
   return {
@@ -95,21 +99,21 @@ export default (U) => {
     // Pushover's sounds: as loaded from Pushover, else its built-in ones; a saved sound in neither is still offered, once
     const sounds = this._poSounds || Object.fromEntries((this.live.pushover_sounds || []).map((x) => [x, x]));
     const SEC = [
-      [_t("settings.grid_meter"), "mdi:transmission-tower", [
+      [_t("settings.grid_meter"), "mdi:transmission-tower", "grid", [
         { k: "grid_import_entity", t: "entity", dom: ["sensor"], label: _t("settings.smart_meter_import_sensor_optional"), hint: (this.live.meter_entity && !s.grid_import_entity ? `${_t("settings.using_automatically", { meter_entity: this.live.meter_entity })} ` : "") + _t("settings.power_w_kw_or_a_cumulative") },
         { k: "grid_export_entity", t: "entity", dom: ["sensor"], label: _t("settings.smart_meter_export_sensor_optional"), hint: _t("settings.subtracted_from_import_power_or_energy") },
         { k: "grid_invert", t: "bool", label: _t("settings.sensor_is_positive_when_exporting") },
         { k: "grid_order", t: "order", label: _t("settings.where_the_grid_reading_comes_from"), hint: (this.live.grid_source ? `${_t("settings.using_now", { grid_source: this.live.grid_source })} ` : _t("settings.no_grid_reading_right_now")) + _t("settings.the_first_one_with_a_reading"),
           items: [["sensor", _t("settings.the_sensor_chosen_above")], ["meter", _t("settings.a_smart_meter_added_on_the")], ["battery", _t("settings.a_battery_that_measures_the_whole")], ["glow", _t("settings.hildebrand_glow_the_display_s_live")], ["ihd", _t("settings.a_meter_reader_added_on_the_ihd")], ["cloud", _t("settings.ecoflow_s_cloud_figure")]], added: [["meter", "sensor"], ["ihd", "glow", "cloud"]] }]],
-      [_t("settings.limits"), "mdi:shield-check", [
+      [_t("settings.limits"), "mdi:shield-check", "grid", [
         num("import_limit_w", _t("settings.house_import_limit_w"), _t("settings.caps_total_charging_with_peak_shaving")),
         { k: "peak_shaving", t: "bool", label: _t("settings.peak_shaving_discharge_to_keep_import") },
         num("export_limit_w", _t("settings.export_limit_w_0_none"), _t("settings.for_grid_connection_rules_g98_g99")),
         num("total_charge_limit_w", _t("settings.max_total_charge_w_0_none")), num("total_discharge_limit_w", _t("settings.max_total_discharge_w_0_none")),
         num("cooldown_s", _t("settings.re_apply_cooldown_s"), _t("settings.stops_the_same_command_being_re")),
         num("offline_after_min", _t("settings.show_a_battery_offline_after_minutes"), _t("settings.a_failed_read_is_often_just"))]],
-      [_t("settings.zero_import_battery"), "mdi:scale-balance", [{ k: "zero_import_device", t: "device", label: _t("settings.keeps_grid_import_at_0_w") }]],
-      [_t("settings.tariff_prices"), "mdi:cash", [
+      [_t("settings.zero_import_battery"), "mdi:scale-balance", "grid", [{ k: "zero_import_device", t: "device", label: _t("settings.keeps_grid_import_at_0_w") }]],
+      [_t("settings.tariff_prices"), "mdi:cash", "prices", [
         { k: "tariff_presets", t: "presets", label: _t("settings.quick_fill_the_cheap_rate_hours") },
         { k: "rates_entity", t: "entity", dom: ["sensor", "event"], label: _t("settings.tariff_sensor_octopus_agile_nord_pool"), hint: (this.live.rates_entity && !s.rates_entity ? `${_t("settings.using_automatically_2", { rates_entity: this.live.rates_entity })} ` : "") + _t("settings.a_list_of_start_end_value") },
         { k: "rates_unit", t: "select", label: _t("settings.rates_are_in"), options: [["auto", _t("settings.detect_automatically")], ["pence", _t("settings.pence_or_cents")], ["main", _t("settings.pounds_or_euros")]] },
@@ -128,20 +132,20 @@ export default (U) => {
         { k: "paid_import", t: "bool", label: _t("settings.below_zero_prices_agile_plunge_while") + (this.live.paid_now ? _t("settings.right_now_you_are_paid_to") : "") },
         num("wear_cost", _t("settings.battery_wear_per_kwh_optional"), _t("settings.what_cycling_one_kwh_through_the"), "any"),
         { k: "currency", t: "text", label: _t("settings.currency_symbol") }]],
-      [_t("settings.lowest_carbon"), "mdi:leaf", [
+      [_t("settings.lowest_carbon"), "mdi:leaf", "prices", [
         num("carbon_weight", _t("settings.choose_goal_charging_half_hours_by"), _t("settings.goals_pick_the_half_hours_they") + (this.live.carbon && this.live.carbon.now != null ? ` ${_t("settings.now_gco2_kwh", { p0: Math.round(this.live.carbon.now) })}` : "") + (this.live.carbon && this.live.carbon.greenest ? ` ${_t("settings.greenest_in_the_next_24_h", { p0: new Date(this.live.carbon.greenest.start).toLocaleTimeString([], this._tzOpt({ hour: "2-digit", minute: "2-digit" })), p1: Math.round(this.live.carbon.greenest.g) })}` : "")),
         { k: "carbon_entity", t: "entity", dom: ["sensor"], label: _t("settings.carbon_intensity_forecast_sensor_optional"), hint: _t("settings.a_sensor_listing_from_to_intensity") },
         { k: "carbon_online", t: "bool", label: _t("settings.or_ask_national_grid_eso_s") }]],
-      [_t("settings.paid_export"), "mdi:transmission-tower-export", [
+      [_t("settings.paid_export"), "mdi:transmission-tower-export", "prices", [
         { k: "export_rates_entity", t: "entity", dom: ["sensor", "event"], label: _t("settings.export_price_sensor_agile_outgoing_flux"), hint: _t("settings.price_slots_in_its_attributes_or") + (this.live.export && this.live.export.price_now != null ? ` ${_t("settings.now_exporting_pays_buying_back_costs", { p0: this.live.export.price_now.toFixed(3), p1: this.live.export.buyback != null ? this.live.export.buyback.toFixed(3) : "?" })}` : "") },
         { k: "export_discharge", t: "bool", label: _t("settings.discharge_to_the_grid_while_exporting") },
         num("export_keep_pct", _t("settings.but_never_below"), _t("settings.paid_export_also_keeps_enough_for") + (this.live.export && this.live.export.keep_pct != null ? ` ${_t("settings.right_now_it_would_stop_at", { keep_pct: this.live.export.keep_pct })}` : "")),
         { k: "export_note", t: "note", label: _t("settings.only_batteries_that_can_be_told") },
         { k: "solar_curtail", t: "bool", label: _t("settings.limit_plug_in_solar_output_a") }]],
-      [_t("settings.grid_events"), "mdi:calendar-alert", [
+      [_t("settings.grid_events"), "mdi:calendar-alert", "prices", [
         { k: "event_entity", t: "text", label: _t("settings.while_any_of_these_is_on"), hint: (this.live.grid_event ? _t("settings.a_grid_event_is_running_now") : "") + _t("settings.a_binary_sensor_the_octopus_energy") },
         num("event_charge_pct", _t("settings.charge_up_to_before_the_next"), _t("settings.charges_in_the_cheapest_half_hours"))]],
-      [_t("settings.solar_forecast"), "mdi:weather-sunny", [
+      [_t("settings.solar_forecast"), "mdi:weather-sunny", "solar", [
         { k: "solar_room", t: "bool", label: _t("settings.leave_room_for_the_solar_forecast") },
         num("base_load_w", _t("settings.house_base_load_w"), _t("settings.your_steady_use_fridge_standby_outside")),
         { k: "base_load_auto", t: "bool", label: _t("settings.use_the_base_load_homepower_has") },
@@ -150,7 +154,7 @@ export default (U) => {
         num("forecast_use_pct", _t("settings.use_this_much_of_the_solar"), _t("settings.100_takes_the_forecast_as_it")),
         { k: "forecast_entity", t: "entity", dom: ["sensor"], label: _t("settings.tomorrow_s_solar_forecast_kwh_optional"), hint: _t("settings.leave_empty_to_use_forecast_solar") },
         num("forecast_share", _t("settings.share_of_forecast_solar_that_reaches"), "", "0.05")]],
-      [_t("settings.cold_weather"), "mdi:snowflake-thermometer", [
+      [_t("settings.cold_weather"), "mdi:snowflake-thermometer", "solar", [
         { k: "weather_boost", t: "bool", label: _t("settings.charge_more_overnight_before_a_cold") },
         { k: "temp_load", t: "bool", label: _t("settings.goals_following_usual_use_move_that") },
         { k: "temp_load_note", t: "note", label: this._tempLoadText() },
@@ -159,7 +163,7 @@ export default (U) => {
         { k: "forecast_temp_entity", t: "entity", dom: ["sensor"], label: _t("settings.tomorrow_s_temperature_sensor_optional_fallback"), hint: _t("settings.used_only_if_the_weather_entity") },
         { k: "weather_online", t: "bool", label: _t("settings.also_ask_open_meteo_if_nothing") },
         { k: "weather_note", t: "note", label: this._weatherText() }]],
-      [_t("settings.backup_away"), "mdi:shield-home", [
+      [_t("settings.backup_away"), "mdi:shield-home", "backup", [
         num("backup_reserve_pct", _t("settings.backup_reserve"), _t("settings.backup_mode_tops_up_to_this")),
         { k: "forecast_reserve_note", t: "note", label: this._forecastReserveText() },
         num("forecast_reserve_kwh", _t("settings.keep_a_reserve_when_the_day"), _t("settings.before_midday_it_uses_today_s")),
@@ -172,12 +176,12 @@ export default (U) => {
         num("storm_above", _t("settings.backup_mode_while_it_is_above"), "", "any"),
         { k: "away_entity", t: "entity", dom: ["binary_sensor", "input_boolean", "person", "device_tracker", "zone"], label: _t("settings.away_entity_on_away_not_home") },
         num("away_rest_pct", _t("settings.rest_level_while_away"), _t("settings.rest_level_hint"))]],
-      [_t("settings.frost_protection"), "mdi:snowflake-alert", [
+      [_t("settings.frost_protection"), "mdi:snowflake-alert", "solar", [
         num("frost_below_c", _t("settings.keep_a_reserve_on_nights_forecast"), _t("settings.from_midday_until_09_00_on"), "any"),
         { k: "frost_entity", t: "entity", dom: ["sensor", "switch", "binary_sensor", "input_boolean"], label: _t("settings.the_frost_heater_its_power_sensor") },
         num("frost_load_w", _t("settings.its_power_while_switched_on_w"), _t("settings.with_a_switch_used_to_count")),
         { k: "frost_note", t: "note", label: this._frostText() }]],
-      [_t("settings.advice_and_extras"), "mdi:lightbulb-on-outline", [
+      [_t("settings.advice_and_extras"), "mdi:lightbulb-on-outline", "extras", [
         { k: "advice_note", t: "note", label: _t("settings.each_of_these_is_off_until") },
         { k: "losses_report", t: "bool", label: _t("settings.insights_each_battery_s_losses_per") },
         { k: "efficient_first", t: "bool", label: _t("settings.use_the_most_efficient_battery_first") },
@@ -214,14 +218,14 @@ export default (U) => {
         { k: "bill_cost_entity", t: "entity", dom: ["sensor"], label: _t("settings.bill_cost_entity"), hint: _t("settings.bill_cost_hint") },
         num("bill_standing", _t("settings.bill_standing"), _t("settings.bill_standing_hint"), "any"),
         num("bill_drift_pct", _t("settings.bill_drift_pct"))]],
-      [_t("settings.heat_storage"), "mdi:radiator", [
+      [_t("settings.heat_storage"), "mdi:radiator", "solar", [
         { k: "heat_note", t: "note", label: _t("settings.heat_note") },
         { k: "heat_entities", t: "text", label: _t("settings.heat_entities"), hint: _t("settings.heat_entities_hint") + this._heatText() },
         num("heat_boost_c", _t("settings.heat_boost_c"), "", "0.5"),
         num("heat_cut_c", _t("settings.heat_cut_c"), _t("settings.heat_cut_hint"), "0.5")]],
-      [_t("settings.protect_loads"), "mdi:ev-station", [{ k: "load_rules", t: "rules", label: _t("settings.don_t_charge_discharge_the_battery") },
+      [_t("settings.protect_loads"), "mdi:ev-station", "backup", [{ k: "load_rules", t: "rules", label: _t("settings.don_t_charge_discharge_the_battery") },
         { k: "ev_protect", t: "bool", label: _t("settings.ev_protect_label") + (this.live.big_loads && this.live.big_loads.length ? ` ${_t("settings.ev_protect_found", { p0: this.live.big_loads.map(esc).join(", ") })}` : "") }]],
-      [_t("settings.alerts_heads_ups"), "mdi:bell", [{ k: "suppressed_list", t: "suppressed" }, { k: "notify_service", t: "text", label: _t("settings.also_send_alerts_to_e_g"), hint: _t("settings.alerts_always_appear_as_home_assistant") },
+      [_t("settings.alerts_heads_ups"), "mdi:bell", "alerts", [{ k: "suppressed_list", t: "suppressed" }, { k: "notify_service", t: "text", label: _t("settings.also_send_alerts_to_e_g"), hint: _t("settings.alerts_always_appear_as_home_assistant") },
         { k: "phone_actions", t: "bool", label: _t("settings.more_buttons_on_phone_alerts_snooze") },
         { k: "notify_full", t: "bool", label: _t("settings.tell_me_when_the_home_battery") },
         num("notify_low_pct", _t("settings.tell_me_when_the_charge_falls")),
@@ -235,37 +239,37 @@ export default (U) => {
         { k: "preview_time", t: "time", label: _t("settings.preview_time"), hint: _t("settings.preview_hint") },
         { k: "notify_routes", t: "area", label: _t("settings.notify_routes") },
         { k: "notify_routes_note", t: "note", label: _t("settings.notify_routes_hint") }]],
-      [_t("settings.solar_surplus"), "mdi:water-boiler", [
+      [_t("settings.solar_surplus"), "mdi:water-boiler", "solar", [
         { k: "divert_entity", t: "entity", dom: ["switch", "input_boolean"], label: _t("settings.switch_this_on_when_the_batteries"), hint: (this.live.divert ? `${_t("settings.currently", { p0: this.live.divert.on ? _t("settings.on") : _t("settings.off") })} ` : "") + _t("settings.for_example_an_immersion_heater_switched") },
         num("divert_export_w", _t("settings.export_needed_to_switch_it_on"), _t("settings.roughly_the_power_the_device_uses")),
         num("divert_min_soc", _t("settings.only_when_the_home_battery_is")),
         { k: "divert_cheap", t: "bool", label: _t("settings.also_switch_it_on_during_cheap") },
         { k: "divert_power_entity", t: "entity", dom: ["number", "input_number"], label: _t("settings.divert_power_entity"), hint: _t("settings.divert_power_hint") }]],
-      [_t("settings.anker_x1_limits"), "mdi:transmission-tower", [
+      [_t("settings.anker_x1_limits"), "mdi:transmission-tower", "grid", [
         { k: "x1_grid_limits", t: "bool", label: _t("settings.also_set_the_x1_s_own") },
         { k: "x1_grid_limits_note", t: "note", label: _t("settings.writes_the_limit_into_the_x1") }]],
-      [_t("settings.compare_tariffs"), "mdi:scale-balance", [
+      [_t("settings.compare_tariffs"), "mdi:scale-balance", "prices", [
         { k: "compare_tariffs_note", t: "note", label: _t("settings.homepower_records_your_grid_import_and") },
         { k: "compare_tariffs", t: "area", label: _t("settings.tariffs_one_per_line") },
         { k: "compare_tariffs_lines", t: "lines", label: "" },
         { k: "octopus_region", t: "select", label: _t("settings.octopus_region"), options: [["", _t("settings.octopus_region_off")], ...Object.entries(this.live.octopus_regions || {}).map(([r, n]) => [esc(r), `${esc(r)}: ${esc(n)}`])] },
         { k: "octopus_note", t: "note", label: this._octopusText() }]],
-      [_t("settings.ecoflow"), "mdi:flash", [{ k: "ecoflow_live", t: "bool", label: _t("settings.use_ecoflow_s_live_feed_for") },
+      [_t("settings.ecoflow"), "mdi:flash", "system", [{ k: "ecoflow_live", t: "bool", label: _t("settings.use_ecoflow_s_live_feed_for") },
         { k: "ecoflow_live_note", t: "note", label: _t("settings.off_by_default_it_opens_a") + this._liveText() }]],
-      [_t("settings.finding_batteries"), "mdi:lan-pending", [{ k: "auto_discover", t: "bool", label: _t("settings.find_batteries_automatically") },
+      [_t("settings.finding_batteries"), "mdi:lan-pending", "system", [{ k: "auto_discover", t: "bool", label: _t("settings.find_batteries_automatically") },
         { k: "auto_discover_note", t: "note", label: _t("settings.on_anker_batteries_and_smart_meters") }]],
-      [_t("settings.updates"), "mdi:update", [
+      [_t("settings.updates"), "mdi:update", "system", [
         { k: "update_button", t: "bool", label: _t("settings.offer_homepower_s_updates_here_installed") },
         { k: "update_betas", t: "bool", label: _t("settings.include_beta_versions_the_newest_work") },
         num("update_check_min", _t("settings.look_for_a_new_version_every"), _t("settings.1_to_1440_also_when_this")),
         { k: "update_note", t: "note", label: this._updateText() }]],
-      [_t("settings.warranty"), "mdi:shield-check-outline", [
+      [_t("settings.warranty"), "mdi:shield-check-outline", "extras", [
         { k: "warranty_note", t: "note", label: _t("settings.off_until_a_line_is_added_2") },
         { k: "warranty", t: "area", label: _t("settings.one_battery_per_line_battery_from") }]],
-      [_t("settings.bad_data"), "mdi:database-remove-outline", [
+      [_t("settings.bad_data"), "mdi:database-remove-outline", "extras", [
         { k: "bad_data_note", t: "note", label: _t("settings.off_until_a_line_is_added") },
         { k: "bad_data", t: "area", label: _t("settings.one_period_per_line_battery_start") }]],
-      [_t("settings.pushover"), "mdi:cellphone-message", [
+      [_t("settings.pushover"), "mdi:cellphone-message", "alerts", [
         { k: "pushover_on", t: "bool", label: _t("settings.also_send_alerts_to_pushover") },
         { k: "pushover_note", t: "note", label: this.live.pushover_service ? _t("settings.the_pushover_integration_is_set_up", { pushover_service: this.live.pushover_service }) : _t("settings.through_the_pushover_integration_if_you") },
         { k: "pushover_user", t: "secret", label: _t("settings.user_key") },
@@ -274,10 +278,10 @@ export default (U) => {
         { k: "pushover_sound", t: "select", label: _t("settings.alert_sound"), options: [["", _t("settings.your_default_in_the_pushover_app")], ...Object.entries(sounds).map(([v, l]) => [esc(v), esc(l)]), ...(s.pushover_sound && !Object.hasOwn(sounds, s.pushover_sound) ? [[esc(s.pushover_sound), esc(s.pushover_sound)]] : [])], blank: true },
         { k: "pushover_priority", t: "select", label: _t("settings.priority"), options: [["-1", _t("settings.quiet_no_sound")], ["0", _t("settings.normal")], ["1", _t("settings.high_past_quiet_hours")]] },
         { k: "pushover_buttons", t: "pushover" }]],
-      [_t("settings.backup_restore"), "mdi:backup-restore", [{ k: "backup_restore", t: "backup", label: "" }]],
-      [_t("settings.test_run"), "mdi:test-tube", [{ k: "dry_run", t: "bool", label: _t("settings.test_run_dry_run_work_everything") },
+      [_t("settings.backup_restore"), "mdi:backup-restore", "system", [{ k: "backup_restore", t: "backup", label: "" }]],
+      [_t("settings.test_run"), "mdi:test-tube", "system", [{ k: "dry_run", t: "bool", label: _t("settings.test_run_dry_run_work_everything") },
         { k: "dry_run_note", t: "note", label: _t("settings.unlike_pause_the_plan_is_still") }]],
-      [_t("settings.if_you_remove_homepower"), "mdi:delete-outline", [{ k: "erase_on_remove", t: "bool", label: _t("settings.erase_everything_when_homepower_is_deleted") },
+      [_t("settings.if_you_remove_homepower"), "mdi:delete-outline", "system", [{ k: "erase_on_remove", t: "bool", label: _t("settings.erase_everything_when_homepower_is_deleted") },
         { k: "erase_on_remove_note", t: "note", label: _t("settings.off_your_batteries_ecoflow_keys_schedules") }]],
     ];
     const field = (f) => {
@@ -325,9 +329,25 @@ export default (U) => {
       const type = f.t === "num" ? "number" : f.t === "time" ? "time" : "text";
       return `<div class="f"><label>${esc(f.label)}</label><input type="${type}" id="st-${f.k}" ${dl} value="${esc(v ?? "")}" ${f.t === "num" ? `step="${f.step || 1}"` : ""} autocomplete="off">${opts}${f.hint ? `<span class="hint">${esc(f.hint)}</span>` : ""}</div>`;
     };
-    this._settingKeys = SEC.flatMap(([, , fs]) => fs);
-    return `<div class="bar-actions"><h2>${_t("settings.settings")}</h2></div><div class="setcols">${SEC.map(([h, icon, fs]) => `<div class="card" style="margin-bottom:16px"><h2><ha-icon icon="${icon}"></ha-icon>${h}</h2>${fs.map(field).join("")}</div>`).join("")}</div>
-      <div style="max-width:720px"><div class="err" id="g-msg" ${this._savedNote ? 'style="color:var(--hp-ok)"' : ""}>${this._savedNote ? _t("settings.saved") : ""}</div><div class="foot"><span></span><div class="r"><button class="btn pri" data-act="save-settings">${_t("settings.save_settings")}</button></div></div></div>`;
+    this._settingKeys = SEC.flatMap(([, , , fs]) => fs);
+    // The sections in sub-tabs, each saved on its own (all of them are in the page, the others hidden: what is typed in one
+    // stays while another is looked at, and is not saved by the other's button)
+    this._settingGroups = Object.fromEntries(SUBTABS.map(([g]) => [g, SEC.filter((x) => x[2] === g).flatMap(([, , , fs]) => fs)]));
+    const cur = SUBTABS.some(([g]) => g === this._setSub) ? this._setSub : SUBTABS[0][0];
+    const name = { grid: _t("settings.group_grid"), prices: _t("settings.group_prices"), solar: _t("settings.group_solar"), backup: _t("settings.group_backup"),
+      alerts: _t("settings.group_alerts"), extras: _t("settings.group_extras"), system: _t("settings.group_system") };
+    return `<div class="bar-actions"><h2>${_t("settings.settings")}</h2></div>
+      <div class="subtabs" role="tablist">${SUBTABS.map(([g, icon]) => `<button class="${g === cur ? "on" : ""}" role="tab" aria-selected="${g === cur}" data-act="settings-sub" data-id="${g}"><ha-icon icon="${icon}"></ha-icon>${esc(name[g])}</button>`).join("")}</div>
+      ${SUBTABS.map(([g]) => `<div class="setpane" data-sub="${g}" role="tabpanel" ${g === cur ? "" : "hidden"}><div class="setcols">${SEC.filter((x) => x[2] === g).map(([h, icon, , fs]) => `<div class="card" style="margin-bottom:16px"><h2><ha-icon icon="${icon}"></ha-icon>${h}</h2>${fs.map(field).join("")}</div>`).join("")}</div>
+      <div style="max-width:720px"><div class="err" id="g-msg-${g}" ${this._savedNote === g ? 'style="color:var(--hp-ok)"' : ""}>${this._savedNote === g ? _t("settings.saved") : ""}</div><div class="foot"><span></span><div class="r"><button class="btn pri" data-act="save-settings" data-id="${g}">${_t("settings.save_group", { group: esc(name[g]) })}</button></div></div></div></div>`).join("")}`;
+  },
+
+  // Settings' sub-tabs: shown without redrawing the page, so what was typed in the others stays
+  _settingsSub(g) {
+    this._setSub = g;
+    try { if ((this.data.settings || {}).remember_tab) localStorage.setItem("homepower.settingsSub", g); } catch (e) { /* storage unavailable */ }
+    for (const p of this.shadowRoot.querySelectorAll(".setpane")) p.hidden = p.dataset.sub !== g;
+    for (const b of this.shadowRoot.querySelectorAll('[data-act="settings-sub"]')) { const on = b.dataset.id === g; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); }
   },
 
   _ruleRow(r) {
@@ -337,9 +357,34 @@ export default (U) => {
       <button class="btn sm" data-act="del-rule">✕</button></div>`;
   },
 
-  _collectSettings() {
+  // Before a redraw that keeps what was typed: the load rules' rows as they are on the page (a row with no entity yet too,
+  // which a save leaves out) and the grid sources' order; only those `keep` accepts (not the sub-tab just saved)
+  _typedLists(keep) {
+    const r = this.shadowRoot, out = {}, rules = r.getElementById("st-rules"), ord = r.getElementById("st-grid_order");
+    if (rules && keep(rules)) out.load_rules = [...rules.querySelectorAll(".rule")].map((row) => ({ entity: row.querySelector(".r-ent").value, above_w: row.querySelector(".r-above").value, block: row.querySelector(".r-block").value }));
+    if (ord && keep(ord)) out.grid_order = this._collectSettings("grid").grid_order;
+    return out;
+  },
+
+  // After a redraw that keeps what was typed: the load rules' rows and the grid sources' order as they were on the page
+  _restoreLists(was) {
+    const r = this.shadowRoot, rules = r.getElementById("st-rules");
+    if (rules && Array.isArray(was.load_rules)) rules.innerHTML = was.load_rules.map((x) => this._ruleRow({ ...x, above_w: x.above_w === "" ? null : x.above_w })).join("");
+    const ord = r.getElementById("st-grid_order");
+    if (ord && typeof was.grid_order === "string") {
+      for (const k of was.grid_order.split(",").filter(Boolean)) {
+        const row = [...ord.querySelectorAll(".ord")].find((x) => x.dataset.key === k.replace(/^-/, ""));
+        if (!row) continue;
+        row.querySelector(".o-on").checked = !k.startsWith("-");
+        ord.appendChild(row);          // in the order they were in
+      }
+    }
+  },
+
+  // The settings typed in one sub-tab (`group`), or in all of them
+  _collectSettings(group) {
     const r = this.shadowRoot, out = {};
-    for (const f of this._settingKeys || []) {
+    for (const f of (group ? (this._settingGroups || {})[group] : this._settingKeys) || []) {
       if (f.t === "rules") {
         out[f.k] = [...r.querySelectorAll("#st-rules .rule")].map((row) => ({ entity: row.querySelector(".r-ent").value.trim(), above_w: row.querySelector(".r-above").value, block: row.querySelector(".r-block").value })).filter((x) => x.entity);
         continue;

@@ -1318,6 +1318,8 @@ not have (its own choice is kept). Batteries, meters and sockets are not copied.
 
 ## Settings reference
 
+The Settings tab is split into sub-tabs: **Grid & limits** (grid meter, limits, zero-import battery, Anker X1 limits), **Prices & tariffs** (tariff & prices, paid export, grid events, compare tariffs, lowest carbon), **Solar & weather** (solar forecast, solar surplus, cold weather, frost protection, heat storage), **Backup & loads** (backup & away, protect loads), **Alerts** (alerts & heads-ups, Pushover), **Insights & extras** (advice and extras, warranty, bad data) and **System** (EcoFlow, finding batteries, updates, backup & restore, test run, removing HomePower). Each sub-tab has its own Save button, which saves only that sub-tab's settings; what is typed in another sub-tab and not saved yet stays there.
+
 | Section | Settings |
 |---|---|
 | Grid meter | Import sensor, export sensor, positive-when-exporting, order of grid reading sources |

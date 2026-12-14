@@ -99,7 +99,8 @@ for (const tab of tabs) {
   must(`tab ${tab}: renders (${info.cards} cards, ${info.svgs} charts)`, info.cards > 0 && !/undefined|NaN|\[object Object\]/.test(info.text), (info.text.match(/.{0,40}(undefined|NaN|\[object Object\]).{0,40}/) || [""])[0]);
   await page.screenshot({ path: path.join(SHOTS, `${tab}.png`), fullPage: true });
   if (tab === "settings") {                                   // a close-up of the newer settings groups
-    for (const [title, file] of [["Cold weather", "settings-weather.png"]]) {
+    for (const [title, file, sub] of [["Cold weather", "settings-weather.png", "solar"]]) {
+      await page.locator(`[data-act="settings-sub"][data-id="${sub}"]`).click();      // (its sub-tab shown first)
       const card = page.locator(".card", { has: page.locator("h2", { hasText: title }) }).first();
       if (await card.count()) await card.screenshot({ path: path.join(SHOTS, file) });
     }

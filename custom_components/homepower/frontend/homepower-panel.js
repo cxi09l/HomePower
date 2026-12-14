@@ -307,8 +307,9 @@ class HomePowerPanel extends HTMLElement {
         const was = on ? localStorage.getItem("homepower.tab") : null;
         const kept = was === "batteries" ? "inverters" : was;      // kept before the Batteries tab became Inverters (#499)
         if (kept && kept !== this.tab && ids.includes(kept) && this.tab === "overview") { this.tab = kept; this._tabLoad(); }
+        if (on && !this._setSub) this._setSub = localStorage.getItem("homepower.settingsSub");     // and Settings' sub-tab
       }
-      if (on) localStorage.setItem("homepower.tab", this.tab); else localStorage.removeItem("homepower.tab");
+      if (on) localStorage.setItem("homepower.tab", this.tab); else { localStorage.removeItem("homepower.tab"); localStorage.removeItem("homepower.settingsSub"); }
     } catch (e) { /* storage unavailable: the panel opens on Overview as usual */ }
   }
 
@@ -357,7 +358,11 @@ ${esc(where)}</pre></div>`;
     if (html === this._lastHtml) { if (this.tab === "flow") this._flowPatch(); return; }   // Flow: the figures change in place
     this._lastHtml = html;
     // A header button (Pause, Backup, Away, Safe) redraws the page: keep what was typed into Settings and not yet saved.
-    const typed = this._keepForm && this.tab === "settings" ? [...app.querySelectorAll('[id^="st-"]')].filter((e) => "value" in e || "checked" in e).map((e) => [e.id, e.type === "checkbox" ? e.checked : e.value]) : null;
+    // (Not in the sub-tab just saved (_keepExcept): it shows what was saved, as the backend tidied it.)
+    const keep = (e) => !this._keepExcept || !e.closest(`.setpane[data-sub="${this._keepExcept}"]`);
+    const typed = this._keepForm && this.tab === "settings" ? [...app.querySelectorAll('[id^="st-"]')].filter((e) => ("value" in e || "checked" in e) && keep(e)).map((e) => [e.id, e.type === "checkbox" ? e.checked : e.value]) : null;
+    // (and the rows of a list: the load rules added and the grid sources' order, which are not single fields)
+    const lists = typed ? this._typedLists(keep) : null;
     // The appliance form on the Plan tab sits on a page that readings redraw every few seconds: what was typed in it stays.
     const apTyped = [...app.querySelectorAll('[id^="ap-"]')].filter((e) => e.tagName !== "DATALIST").map((e) => [e.id, e.type === "checkbox" ? e.checked : e.value]);
     // Keyboard focus survives a redraw (readings arrive every few seconds): the same control, found by what it does, is focused again.
@@ -372,6 +377,7 @@ ${esc(where)}</pre></div>`;
       if (again) again.focus({ preventScroll: true });
     }
     if (typed) { const now = [...app.querySelectorAll('[id^="st-"]')]; for (const [id, v] of typed) { const e = now.find((x) => x.id === id); if (e) { if (e.type === "checkbox") e.checked = v; else e.value = v; } } }
+    if (lists) this._restoreLists(lists);
     for (const [id, v] of apTyped) { const e = app.querySelector("#" + id); if (e) { if (e.type === "checkbox") e.checked = v; else e.value = v; } }
     const mb = app.querySelector("ha-menu-button");
     if (mb) { mb.hass = this._hass; mb.narrow = this._narrow; }
@@ -611,13 +617,13 @@ ${esc(where)}</pre></div>`;
         const res = await this._call({ type: act === "pushover-test" ? "homepower/pushover/test" : "homepower/pushover/sounds" }, (m) => { if (msg) msg.textContent = m; }, true);
         if (!res) return;
         if (act === "pushover-test") { if (msg) msg.textContent = res.via === "api" ? _t("panel.sent_with_the_keys_above") : _t("panel.sent_through", { via: res.via }); return; }
-        this._poSounds = res.sounds; return this._render();
+        this._poSounds = res.sounds; this._keepForm = true; this._render(); this._keepForm = false; return;     // what is typed in Settings and not saved stays
       }
       case "backup-now": {
         const msg = this.shadowRoot.getElementById("bk-msg");
         const res = await this._call({ type: "homepower/backups/now" }, (m) => { if (msg) msg.textContent = m; }, true);
         if (!res) return;
-        this._backups = res.backups; return this._render();
+        this._backups = res.backups; this._keepForm = true; this._render(); this._keepForm = false; return;     // (as above)
       }
       case "restore-backup": {
         const msg = this.shadowRoot.getElementById("bk-msg");
@@ -683,17 +689,19 @@ ${esc(where)}</pre></div>`;
         if (!confirm(_t("panel.remove_this_battery_from_homepower_the"))) return;
         if (!(await this._call({ type: "homepower/device/delete", device_id: id }))) return;          // e.g. "could not be handed back": say so, do not close
         await this._reload(); return this._closeModal();
-      case "save-settings": {
-        const msg = this.shadowRoot.getElementById("g-msg");
+      case "settings-sub": return this._settingsSub(id);
+      case "save-settings": {     // one sub-tab's settings (id), saved on their own
+        const msg = this.shadowRoot.getElementById(`g-msg-${id}`);
         const named = (m) => String(m).replace(/\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/g, (k) => {     // a setting's key in an error: shown as its label
           const lab = this.shadowRoot.getElementById(`st-${k}`)?.closest(".f")?.querySelector("label")?.textContent;
           return lab ? `"${lab}"` : k;
         });
-        const ok = await this._call({ type: "homepower/settings/save", settings: this._collectSettings() }, (m) => { msg.style.color = ""; msg.textContent = named(m); });
+        const ok = await this._call({ type: "homepower/settings/save", settings: this._collectSettings(id) }, (m) => { msg.style.color = ""; msg.textContent = named(m); });
         if (ok) {
-          this._savedNote = true;   // survives the re-render that follows
-          await this._reload();
-          setTimeout(() => { this._savedNote = false; if (this.tab === "settings" && !this._modal && !this.shadowRoot.activeElement) this._render(); }, 3000);   // not while the user is typing
+          this._savedNote = id;     // survives the re-render that follows
+          this._keepForm = true; this._keepExcept = id;    // what is typed in the other sub-tabs and not saved yet stays
+          try { await this._reload(); } finally { this._keepForm = false; this._keepExcept = null; }
+          setTimeout(() => { if (this._savedNote !== id) return; this._savedNote = false; if (this.tab === "settings" && !this._modal && !this.shadowRoot.activeElement) { this._keepForm = true; this._render(); this._keepForm = false; } }, 3000);   // not while the user is typing
         }
         return;
       }
@@ -736,7 +744,7 @@ ${esc(where)}</pre></div>`;
         if (it) it.dismissed = dismissed;
         return this._render();
       }
-      case "goto-tariff": this.tab = "settings"; this._render(); return this._tabLoad();
+      case "goto-tariff": this.tab = "settings"; this._settingsSub("prices"); this._render(); return this._tabLoad();
       case "tariff-preset": {
         const r = this.shadowRoot;
         r.getElementById("st-offpeak_start").value = t.dataset.a; r.getElementById("st-offpeak_end").value = t.dataset.b;
