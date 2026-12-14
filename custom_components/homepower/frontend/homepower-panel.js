@@ -91,7 +91,9 @@ class HomePowerPanel extends HTMLElement {
     this._timer = setInterval(() => this._tick(false), 2000);
     if (!this._loaded) return;            // left before the first load worked: the timer retries it, then subscribes
     this._subscribeIfNeeded();
-    this._reload().then(() => this._render());
+    // (what was typed into Settings and not saved yet stays: a look at another page of Home Assistant detaches the panel)
+    this._keepForm = true;
+    this._reload().finally(() => { this._keepForm = false; });
   }
 
   set narrow(v) { this._narrow = v; const mb = this.shadowRoot && this.shadowRoot.querySelector("ha-menu-button"); if (mb) mb.narrow = v; }
