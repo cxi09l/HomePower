@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, cast
 import logging
 
 from .core.found import known_hosts
-from .core.meters import meter_from_dict
+from .core.meters import meter_from_dict, solar_only
 from .core.serde import ValidationError
 
 if TYPE_CHECKING:
@@ -91,18 +91,43 @@ class MetersMixin:
         self._meter_srcs = keep
         return out
 
+    @staticmethod
+    def public_meter(m: dict[str, Any]) -> dict[str, Any]:
+        """A meter for the panel: a password (OpenDTU's admin one) is never sent to the browser."""
+        conn = m.get("connection") or {}
+        return {**m, "connection": {**conn, "password": "", "secret_saved": True}} if conn.get("password") else m
+
+    def public_meters(self) -> list[dict[str, Any]]:
+        return [self.public_meter(m) for m in self.meters.values()]
+
     async def save_meter(self, raw: dict[str, Any], new: bool = False) -> dict[str, Any]:
+        raw = self._meter_with_saved_secret(raw)
         m = meter_from_dict(raw)
         if new and m["meter_id"] in self.meters:
             raise ValidationError("A meter with that name already exists. Give this one a different name.")
         self._check_x1_meter(m)
         had = {c.get("entity") for c in (self.meters.get(m["meter_id"]) or {}).get("channels", [])}     # only a newly picked one
-        self.check_not_a_socket([c.get("entity") for c in m.get("channels", []) if c.get("entity") not in had], "a smart meter's reading")
+        old = self.meters.get(m["meter_id"])
+        if old is not None and old != m and self.coordinator is not None:
+            # an output limit HomePower lowered goes back first, through the meter as it was (#498; never raises)
+            await self.coordinator.release_curtail(m["meter_id"])
+        self.check_not_a_socket([c.get("entity") for c in m.get("channels", []) if c.get("entity") not in had],
+                                "a solar inverter's reading" if solar_only(m) else "a smart meter's reading")
         gone = self._circuit_ids()
         self.meters[m["meter_id"]] = m
         self._drop_circuits(gone - self._circuit_ids())
         await self._apply()
         return m
+
+    def _meter_with_saved_secret(self, raw: Any) -> Any:
+        """When editing, a blank password keeps the one already stored (the panel never has it), at the same address."""
+        if not isinstance(raw, dict) or not isinstance(raw.get("connection"), dict):
+            return raw
+        conn = {k: v for k, v in raw["connection"].items() if k != "secret_saved"}
+        old = (self.meters.get(str(raw.get("meter_id") or "")) or {}).get("connection") or {}
+        if not conn.get("password") and old.get("password") and old.get("host") == conn.get("host"):
+            conn["password"] = old["password"]
+        return {**raw, "connection": conn}
 
     def _circuit_ids(self) -> set[str]:
         from .core.meters import circuit_sockets
@@ -118,6 +143,8 @@ class MetersMixin:
     async def delete_meter(self, meter_id: str) -> None:
         if meter_id not in self.meters:
             raise ValidationError("unknown meter")
+        if self.coordinator is not None:                 # an output limit HomePower lowered goes back first (#498; never raises)
+            await self.coordinator.release_curtail(meter_id)
         gone = self._circuit_ids()
         self.meters.pop(meter_id)
         self._drop_circuits(gone - self._circuit_ids())
@@ -134,15 +161,18 @@ class MetersMixin:
 
     async def probe_meter(self, raw: dict[str, Any]) -> dict[str, Any]:
         """Read a meter once with the given settings (the form's Test button); never changes anything."""
-        from .meter_sources import AnkerMeterSource, X1MeterSource, make_source, reading_view
+        from .meter_sources import (AnkerMeterSource, Ez1MeterSource, OpenDtuMeterSource, X1MeterSource, ZendureSolarSource, make_source,
+                                    reading_view)
 
-        m = meter_from_dict(raw)
+        m = meter_from_dict(self._meter_with_saved_secret(raw))
         cached = self._meter_srcs.get(m["meter_id"])
         live = cached is not None and cached[0]["kind"] == m["kind"] and self._same_address(cached[0], m)
         src = make_source(self.hass, m, self._x1_driver)
         if live and cached is not None and isinstance(src, AnkerMeterSource) and isinstance(cached[1], AnkerMeterSource):
             src.client = cached[1].client           # a meter may take one Modbus client: reuse the connection the loop has
         try:
+            if isinstance(src, (Ez1MeterSource, OpenDtuMeterSource, ZendureSolarSource)):
+                return reading_view(m, await src.probe())                          # a real answer, even at night
             return reading_view(m, await (src.read(force=True) if isinstance(src, X1MeterSource) else src.read()))   # an X1's: now
         finally:
             if not live:
@@ -165,13 +195,14 @@ class MetersMixin:
             return
         try:  # cosmetic clean-up: it must never stop a meter being removed
             reg, eid = er.async_get(self.hass), cast("ConfigEntry[Any]", c.config_entry).entry_id
-            mine = {meter_unique_id(eid, meter_id, s) for s in METER_SENSOR_SUFFIXES}
+            mine = {meter_unique_id(eid, meter_id, s, solar) for s in METER_SENSOR_SUFFIXES for solar in (False, True)}
             for ent in list(er.async_entries_for_config_entry(reg, eid)):
                 if ent.unique_id in mine:
                     reg.async_remove(ent.entity_id)
             devices = dr.async_get(self.hass)
-            if device := find_device(devices, meter_identifier(eid, meter_id), eid):
-                devices.async_remove_device(device.id)
+            for solar in (False, True):            # a smart meter's device, or a solar-only inverter's
+                if device := find_device(devices, meter_identifier(eid, meter_id, solar), eid):
+                    devices.async_remove_device(device.id)
         except Exception:  # noqa: BLE001
             _LOGGER.debug("could not remove the entities of meter %s", meter_id, exc_info=True)
 
@@ -191,6 +222,35 @@ class MetersMixin:
         self.found_meters[host] = found
         await self._move_meters([found])
 
+    async def zendure_solar_announced(self, host: str, port: int, mac: str | None, serial: str | None) -> bool:
+        """A Zendure SolarFlow announced itself (mDNS): is it one HomePower reads as plug-in solar (#503)? Known by its MAC
+        address (from the name it announces) or its serial (learnt from its readings): one that has moved gets its new
+        address; one at its saved address not yet known by its MAC learns it. Another device now at that address is not it."""
+        from .core.meters import KINDS
+
+        hit = changed = False
+        mac, serial = (mac or "").upper() or None, (serial or "").upper() or None
+        for m in self.meters.values():
+            if (KINDS.get(str(m.get("kind"))) or {}).get("driver") != "zendure_solar":
+                continue
+            conn = m.get("connection") or {}
+            here = (conn.get("host"), int(conn.get("port") or 80)) == (host, int(port))
+            saved_sn = str(conn.get("serial") or "").upper()
+            same = bool((mac and conn.get("mac") == mac) or (serial and saved_sn == serial))
+            other = bool((mac and conn.get("mac") and conn.get("mac") != mac) or (serial and saved_sn and saved_sn != serial))
+            if not same and not (here and not other):
+                continue
+            hit = True
+            new = {**conn, **({"mac": mac} if mac and not conn.get("mac") else {})}
+            if not here:
+                new.update(host=host, port=int(port))
+                _LOGGER.info("solar inverter %s is now at %s; its address was updated", m.get("name"), host)
+            if new != conn:
+                m["connection"], changed = new, True
+        if changed:
+            await self._apply()
+        return hit
+
     async def _move_meters(self, found: list[dict[str, Any]]) -> None:
         moved = False
         for f in found:
@@ -206,11 +266,16 @@ class MetersMixin:
             await self._apply()
 
     async def learn_meter_serials(self) -> None:
-        """An Anker meter saved without its serial gets it from its last reading, so a later move of address is recognised."""
+        """An Anker meter (or a SolarFlow read as plug-in solar, #503) saved without its serial gets it from its last reading, so a
+        later move of address is recognised."""
+        from .core.meters import KINDS
+
         c, changed = self.coordinator, False
         for mid, m in self.meters.items():
             conn = m.get("connection")
             r = c.meter_readings.get(mid) if c else None
+            if (KINDS.get(str(m.get("kind"))) or {}).get("driver") not in ("anker_meter", "zendure_solar"):
+                continue          # (an EZ1's or OpenDTU's serial is not kept: learning it would save its settings for nothing)
             if conn is not None and not conn.get("serial") and r is not None and r.online and r.info.get("serial"):
                 conn["serial"] = str(r.info["serial"])[:64]
                 changed = True

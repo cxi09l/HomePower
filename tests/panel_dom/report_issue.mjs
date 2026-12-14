@@ -33,4 +33,15 @@ const label = payload.get.catalogue.profiles.find((p) => p.id === one.kind).labe
 check(body.includes(`HomePower: ${payload.get.versions.homepower}`) && body.includes(`Home Assistant: ${payload.get.versions.home_assistant}`), "both versions are filled in");
 check(body.includes(`- ${label} x2`) && body.includes("- Unknown type"), "the battery types are filled in, counted");
 check(!/Secret Name|Other|SN123|SN999|192\.168|not-a-known-kind/.test(body), "no names, ids, addresses or serial numbers");
+// smart meters and solar-only inverters (plug-in solar, #499) listed apart, by kind, no names
+el.data = { ...el.data, meters: [
+  { meter_id: "h", name: "Secret Meter", kind: "anker_smart_meter_gen2", channels: [{ key: "ct1", role: "grid" }] },
+  { meter_id: "b", name: "Secret Balcony", kind: "apsystems_ez1", channels: [{ key: "pv", role: "solar" }] },
+  { meter_id: "c", name: "Secret Shed", kind: "apsystems_ez1", channels: [{ key: "pv", role: "solar" }] }] };
+const body2 = new URL(el._issueUrl()).searchParams.get("body");
+const kl = payload.get.meter_catalogue.kinds;
+check(body2.includes(`**Smart meters**\n- ${kl.anker_smart_meter_gen2.label}\n`) && body2.includes(`**Solar-only inverters**\n- ${kl.apsystems_ez1.label} x2\n`) && !/Secret/.test(body2), "meters and solar-only inverters listed apart");
+el.data = { ...el.data, meters: [] };
+const body3 = new URL(el._issueUrl()).searchParams.get("body");
+check(!/Smart meters|Solar-only inverters/.test(body3), "none: neither heading");
 process.exit(failures ? 1 : 0);

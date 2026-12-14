@@ -64,7 +64,7 @@ must("a hostile currency symbol is not injected into the overview", el.shadowRoo
       .filter((tag) => !/autocomplete="(new-password|current-password)"/.test(tag)).map((tag) => `${f}: ${tag.slice(0, 60)}`));
   must("every password field in the panel is a real login or kept out of saved logins", bad.length === 0, bad.join(" | "));
 }
-el.tab = "batteries"; el._render();
+el.tab = "inverters"; el._render();
 const id = (get.devices[0] || {}).device_id;
 if (id) {
   el._batteryModal(get.devices[0], false); await wait(30);

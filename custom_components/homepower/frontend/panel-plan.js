@@ -15,7 +15,7 @@ export default (U) => {
     for (const a of this.live.alerts || []) {
       const before = out.length;
       this._alertBanner(a, out, nameOf, TEXT);
-      const scope = a.startsWith("meter") ? _t("plan.for_this_meter_only") : a.startsWith("griddisagree") || a === "tariffdrift" ? "" : _t("plan.for_this_battery_only");
+      const scope = a.startsWith("solaroffline") ? _t("plan.for_this_inverter_only") : a.startsWith("meter") ? _t("plan.for_this_meter_only") : a.startsWith("griddisagree") || a === "tariffdrift" ? "" : _t("plan.for_this_battery_only");
       if (out.length > before) out[out.length - 1] = out[out.length - 1].replace(/<\/div>$/, ` <span style="white-space:nowrap"><button class="btn sm" data-act="alert-copy" data-key="${esc(a)}" title="${_t("plan.copy_this_alert_s_full_text")}">${_t("plan.copy")}</button> <button class="btn sm" data-act="alert-suppress" data-key="${esc(a)}" data-h="24" title="${_t("plan.silence_it_for_a_day_it", { scope })}">${_t("plan.snooze_1_day")}</button> <button class="btn sm" data-act="alert-suppress" data-key="${esc(a)}" data-h="168" title="${_t("plan.silence_it_for_7_days_it", { scope })}">${_t("plan.snooze_7_days")}</button> <button class="btn sm" data-act="alert-suppress" data-key="${esc(a)}" title="${_t("plan.stop_this_alert_until_you_bring", { scope })}">${_t("plan.suppress")}</button></span></div>`);
     }
     const sup = (this.live.suppressed || []).filter((x) => x.active).length;
@@ -71,9 +71,9 @@ export default (U) => {
         out.push(`<div class="banner warn">${_t("plan.smart_meter_has_said_the_house", { p0: esc(m ? m.name : id), p1: this._reverseFix("meter." + id).replace(/\.$/, "") })}</div>`);
         return;
       }
-      if (kind === "meteroffline") {       // a smart meter, not a battery: its own name and what is missing meanwhile
+      if (kind === "meteroffline" || kind === "solaroffline") {       // a smart meter or a solar-only inverter, not a battery: its own name
         const m = (this.data.meters || []).find((x) => x.meter_id === id);
-        out.push(`<div class="banner warn">${_t("plan.smart_meter_has_no_reading_homepower", { p0: esc(m ? m.name : id) })}</div>`);
+        out.push(`<div class="banner warn">${kind === "solaroffline" ? _t("plan.solar_inverter_has_no_reading_homepower", { p0: esc(m ? m.name : id) }) : _t("plan.smart_meter_has_no_reading_homepower", { p0: esc(m ? m.name : id) })}</div>`);
         return;
       }
       if (kind === "tariffdrift") { out.push(`<div class="banner warn">${_t("plan.your_cheap_rate_hours_no_longer")}</div>`); return; }

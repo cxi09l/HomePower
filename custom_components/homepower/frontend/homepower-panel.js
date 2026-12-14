@@ -7,7 +7,7 @@ const V = new URL(import.meta.url).search;
 // page its tag, and a page whose tag differs reloads itself (see _checkVersion).
 const MY_TAG = new URLSearchParams(V).get("v") || "";
 const LIVE_FRESH_MS = 60000;      // live updates come every cycle (10 s): none for this long and the page has no current reading
-const FILES = ["overview", "charts", "schedules", "batteries", "details", "plan", "insights", "diag", "settings", "history", "flow", "meters", "sockets", "ihd"];
+const FILES = ["overview", "charts", "schedules", "inverters", "details", "plan", "insights", "diag", "settings", "history", "flow", "meters", "sockets", "ihd"];
 // The parts are fetched in the background: the panel element exists at once and shows a loading page with the sidebar
 // button, instead of Home Assistant showing a blank page until every file has arrived.
 let U, MODES, SERIES, DAYS, esc, fmtW, fmtKwh, slug, CSS, _t, en;
@@ -273,7 +273,7 @@ class HomePowerPanel extends HTMLElement {
     const busy = this.tab === "diagnostics" && !!this.shadowRoot.querySelector('[id^="reg-t-"]');   // a register list is open: a refresh would wipe its filter
     if (!force && now - this._lastRender < 1900) return;
     // tabs that show live readings and have nothing typed into outside a form (a form open stops this, above): redrawn as readings come
-    if (["overview", "flow", "batteries", "meters", "sockets"].includes(this.tab)) this._render();
+    if (["overview", "flow", "inverters", "meters", "sockets"].includes(this.tab)) this._render();
     else if (["plan", "insights", "diagnostics", "ihd"].includes(this.tab) && now - (this._lastTabLoad || 0) > 30000 && !(this._watch && this._watch.timer) && !busy) this._tabLoad();
   }
 
@@ -282,7 +282,7 @@ class HomePowerPanel extends HTMLElement {
     this._lastTabLoad = Date.now();
     this._tabError = null;
     try {
-      if (this.tab === "meters") await this._loadFoundMeters(false);
+      if (this.tab === "meters" || this.tab === "inverters") await this._loadFoundMeters(false);     // Inverters lists found plug-in solar too
       else if (this.tab === "plan") this._preview = await this._hass.callWS({ type: "homepower/preview", hours: 24 });
       else if (this.tab === "settings") this._backups = ((await this._hass.callWS({ type: "homepower/backups" }).catch(() => ({ backups: [] }))).backups) || [];
       else if (this.tab === "diagnostics") this._diag = await this._hass.callWS({ type: "homepower/diagnostics" });
@@ -304,7 +304,8 @@ class HomePowerPanel extends HTMLElement {
     try {
       if (!this._tabRestored) {
         this._tabRestored = true;
-        const kept = on ? localStorage.getItem("homepower.tab") : null;
+        const was = on ? localStorage.getItem("homepower.tab") : null;
+        const kept = was === "batteries" ? "inverters" : was;      // kept before the Batteries tab became Inverters (#499)
         if (kept && kept !== this.tab && ids.includes(kept) && this.tab === "overview") { this.tab = kept; this._tabLoad(); }
       }
       if (on) localStorage.setItem("homepower.tab", this.tab); else localStorage.removeItem("homepower.tab");
@@ -316,7 +317,7 @@ class HomePowerPanel extends HTMLElement {
     const app = this.shadowRoot.getElementById("app");
     if (!app) return;
     this._lastRender = Date.now();
-    const tabs = [["overview", "mdi:view-dashboard", _t("panel.overview")], ["flow", "mdi:home-lightning-bolt-outline", _t("panel.flow")], ["plan", "mdi:target", _t("panel.plan")], ["schedules", "mdi:calendar-clock", _t("panel.schedules")], ["batteries", "mdi:home-battery", _t("panel.batteries")], ["meters", "mdi:meter-electric", _t("panel.meters")], ["ihd", "mdi:home-analytics", _t("panel.ihd")], ["sockets", "mdi:power-socket-uk", _t("panel.sockets")], ["insights", "mdi:chart-line", _t("panel.insights")], ["settings", "mdi:cog", _t("panel.settings")], ["diagnostics", "mdi:stethoscope", _t("panel.diagnostics")]];
+    const tabs = [["overview", "mdi:view-dashboard", _t("panel.overview")], ["flow", "mdi:home-lightning-bolt-outline", _t("panel.flow")], ["plan", "mdi:target", _t("panel.plan")], ["schedules", "mdi:calendar-clock", _t("panel.schedules")], ["inverters", "mdi:home-battery", _t("panel.inverters")], ["meters", "mdi:meter-electric", _t("panel.meters")], ["ihd", "mdi:home-analytics", _t("panel.ihd")], ["sockets", "mdi:power-socket-uk", _t("panel.sockets")], ["insights", "mdi:chart-line", _t("panel.insights")], ["settings", "mdi:cog", _t("panel.settings")], ["diagnostics", "mdi:stethoscope", _t("panel.diagnostics")]];
     if (this._loaded) this._rememberTab(tabs.map((x) => x[0]));
     let body = "";
     try {
@@ -325,7 +326,7 @@ class HomePowerPanel extends HTMLElement {
       else if (this.tab === "overview") body = this._overview();
       else if (this.tab === "flow") body = this._flowView();
       else if (this.tab === "schedules") body = this._schedules();
-      else if (this.tab === "batteries") body = this._batteries();
+      else if (this.tab === "inverters") body = this._inverters();
       else if (this.tab === "meters") body = this._meters();
       else if (this.tab === "sockets") body = this._sockets();
       else if (this.tab === "ihd") body = this._ihdView();
@@ -491,7 +492,7 @@ ${esc(where)}</pre></div>`;
       }
       case "alert-suppress": case "alert-unsuppress": {      // one alert for one battery or meter (Settings lists the silenced ones)
         const key = t.dataset.key, on = act === "alert-suppress", hours = t.dataset.h ? Number(t.dataset.h) : null;
-        if (on && !hours && !confirm(_t("panel.stop_this_alert_it_will_not", { p0: key.startsWith("meter") ? _t("panel.for_this_meter_only") : key.startsWith("griddisagree") || key === "tariffdrift" ? "" : _t("panel.for_this_battery_only") }))) return;
+        if (on && !hours && !confirm(_t("panel.stop_this_alert_it_will_not", { p0: key.startsWith("solaroffline") ? _t("panel.for_this_inverter_only") : key.startsWith("meter") ? _t("panel.for_this_meter_only") : key.startsWith("griddisagree") || key === "tariffdrift" ? "" : _t("panel.for_this_battery_only") }))) return;
         if (await this._call({ type: "homepower/alert/suppress", key, suppressed: on, ...(on && hours ? { hours } : {}) }, (m) => alert(m))) {
           const sup = (this.live.suppressed || []).filter((x) => x.key !== key);
           this.live = { ...this.live, alerts: on ? (this.live.alerts || []).filter((x) => x !== key) : this.live.alerts, suppressed: on ? [...sup, { key, label: key, at: "", until: hours ? new Date(Date.now() + hours * 3600e3).toISOString() : "", active: true }] : sup };

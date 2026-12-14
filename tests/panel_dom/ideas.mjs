@@ -150,7 +150,7 @@ const got = el._collectSettings();
 check("away_rest_pct" in got && "ev_protect" in got && "monthly_report" in got && !("compare_tariffs_lines" in got), "they are saved; the comparison button is not a setting");
 
 // ---- Batteries: guided first control
-el.tab = "batteries"; await el._tabLoad();
+el.tab = "inverters"; await el._tabLoad();
 el.data = { ...el.data, devices: el.data.devices.map((d, i) => (i === 0 ? { ...d, control_enabled: false, supported_modes: ["auto", "charge", "discharge", "hold"] } : d)) };
 el.live = { ...el.live, trials: {} }; el._render();
 const startBtn = el.shadowRoot.querySelector(`[data-act=trial-start][data-id="${dev.device_id}"][data-days="7"]`);

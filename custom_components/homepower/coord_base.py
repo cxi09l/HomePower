@@ -37,7 +37,7 @@ REPAIR_KINDS = {   # alert kinds shown under Settings > Repairs (until fixed), w
     "offline": "battery offline", "unusable": "battery settings cannot be used", "error": "command failed", "unconfirmed": "battery not following commands",
     "grid": "grid down", "protect": "battery protection active", "stuck": "battery not charging", "gridsign": "grid readings disagree",
     "alarm": "battery alarm", "health": "battery health", "trend": "battery health trend", "capacity": "battery capacity", "pv": "solar string",
-    "tariffdrift": "cheap-rate hours changed", "meteroffline": "smart meter offline",
+    "tariffdrift": "cheap-rate hours changed", "meteroffline": "smart meter offline", "solaroffline": "solar inverter offline",
     "griddisagree": "whole-house grid readings disagree", "meterreversed": "smart meter reads the wrong way round",
     "countgap": "battery readings missed",
 }

@@ -16,8 +16,8 @@ from .coord_base import MONEY_EXPORT, MONEY_SAVED
 from .coordinator import HomePowerCoordinator
 from .core.models import Actual, Mode, heating_w
 from .drivers.anker import EPS_MODELS, TOTALS_MODELS
-from .core.meters import KINDS as METER_KINDS, meter_energy_keys, meter_house_key
-from .entity import HomePowerEntity, battery_device_name, battery_identifier, find_device, meter_device, meter_identifier, meter_unique_id
+from .core.meters import KINDS as METER_KINDS, meter_energy_keys, meter_house_key, solar_only
+from .entity import METER_SENSOR_SUFFIXES, HomePowerEntity, battery_device_name, battery_identifier, find_device, meter_device, meter_identifier, meter_unique_id
 
 PARALLEL_UPDATES = 0    # read-only: the coordinator does the fetching
 _LOGGER = logging.getLogger(__name__)
@@ -34,7 +34,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
          HomeBattery(coord, entry), DailyShare(coord, entry, "self_consumption"), DailyShare(coord, entry, "cheap_share"),
          ExtSolarPower(coord, entry), HousePower(coord, entry), UnmeteredLoad(coord, entry), NextCheap(coord, entry)])
     known: set[str] = set()
-    known_meters: dict[str, tuple[str, frozenset[str]]] = {}     # meter id -> (name, what it has sensors for)
+    known_meters: dict[str, tuple[str, frozenset[str], bool]] = {}     # meter id -> (name, what it has sensors for, solar only)
     names: dict[str, str] = {}              # each battery's name when its sensors were made, to follow a rename
 
     def _rename(did: str, new: str) -> None:
@@ -50,7 +50,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     def _sync_meters() -> None:
         """Each smart meter is a device of its own with its grid, solar and house power (an Anker meter: each clamp set's too;
         its circuits' energy are sockets' sensors). A
-        meter that stops measuring something loses that sensor; its device gets the model, serial and firmware once read."""
+        meter that stops measuring something loses that sensor; its device gets the model, serial and firmware once read.
+        A solar-only inverter (plug-in solar) is an inverter in Home Assistant: a meter that becomes one, or stops being one,
+        has its sensors and device made again under the other name (#499)."""
         now = {m["meter_id"]: m for m, _src in coord.meters}
         for mid in list(known_meters):
             if mid not in now:
@@ -63,24 +65,36 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
             want |= {"grid_in", "grid_out"} if "grid" in want else set()        # its energy, for the Energy dashboard
             want |= {"solar_in"} if "solar" in want else set()
             want |= {"house_in"} if "house" in want else set()
+            solar = solar_only(m)
             was = known_meters.get(mid)
+            if was is None:
+                # first seen (this start): sensors and a device kept under the other name (a meter of solar alone made before
+                # #499) are moved to this one, nothing of them loaded yet: entity ids, history and what the user changed stay
+                _move_meter(mid, solar)
+            elif was[2] != solar:
+                # a meter now, an inverter before (or the other way round), edited while running: its sensors and device under
+                # the other name go first, so the new ones can take the same entity ids (their history carries on)
+                _drop_meter_sensors(mid, frozenset(METER_SENSOR_SUFFIXES), not solar)
+                _drop_meter_device(mid, not solar)
+                described.pop(mid, None)
+                was = None
             if was is not None and was[0] != m["name"]:
-                _rename_meter(mid, m["name"])
+                _rename_meter(mid, m["name"], solar)
             have = was[1] if was else frozenset()
             if gone := have - want:
-                _drop_meter_sensors(mid, gone)
+                _drop_meter_sensors(mid, gone, solar)
             for suffix in sorted(want - have):
                 ents.append(MeterChannelPower(coord, entry, m, suffix) if suffix in ("ct1", "ct2")
                             else MeterEnergy(coord, entry, m, suffix) if suffix in ("grid_in", "grid_out", "solar_in", "house_in")
                             else MeterPower(coord, entry, m, suffix))
-            known_meters[mid] = (m["name"], want)
-            _describe_meter(mid)
+            known_meters[mid] = (m["name"], want, solar)
+            _describe_meter(mid, solar)
         if ents:
             add(ents)
 
     described: dict[str, tuple[Any, ...]] = {}
 
-    def _describe_meter(mid: str) -> None:
+    def _describe_meter(mid: str, solar: bool) -> None:
         r = coord.meter_readings.get(mid)
         info = r.info if r is not None and r.online else {}
         what = (info.get("model"), info.get("serial"), info.get("firmware"))
@@ -88,7 +102,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
             return
         try:
             registry = dr.async_get(hass)
-            if device := find_device(registry, meter_identifier(entry.entry_id, mid), entry.entry_id):
+            if device := find_device(registry, meter_identifier(entry.entry_id, mid, solar), entry.entry_id):
                 model, serial, firmware = (str(v) if v else None for v in what)
                 registry.async_update_device(device.id, model=model or device.model, serial_number=serial or device.serial_number,
                                              sw_version=firmware or device.sw_version)
@@ -96,24 +110,54 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
         except Exception:  # noqa: BLE001 - only how the device is described
             _LOGGER.debug("could not describe the device of meter %s", mid, exc_info=True)
 
-    def _drop_meter_sensors(mid: str, suffixes: frozenset[str]) -> None:
+    def _drop_meter_sensors(mid: str, suffixes: frozenset[str], solar: bool) -> None:
         from homeassistant.helpers import entity_registry as er
 
         try:
             reg = er.async_get(hass)
             for suffix in suffixes:
-                if eid := reg.async_get_entity_id("sensor", DOMAIN, meter_unique_id(entry.entry_id, mid, suffix)):
+                if eid := reg.async_get_entity_id("sensor", DOMAIN, meter_unique_id(entry.entry_id, mid, suffix, solar)):
                     reg.async_remove(eid)
         except Exception:  # noqa: BLE001 - a sensor left over is untidy, not harmful
             _LOGGER.debug("could not remove a sensor of meter %s", mid, exc_info=True)
 
-    def _rename_meter(mid: str, new: str) -> None:
+    def _rename_meter(mid: str, new: str, solar: bool) -> None:
         try:
             registry = dr.async_get(hass)
-            if device := find_device(registry, meter_identifier(entry.entry_id, mid), entry.entry_id):
+            if device := find_device(registry, meter_identifier(entry.entry_id, mid, solar), entry.entry_id):
                 registry.async_update_device(device.id, name=battery_device_name(new))
         except Exception:  # noqa: BLE001 - only a name
             _LOGGER.debug("could not rename the device of meter %s", mid, exc_info=True)
+
+    def _move_meter(mid: str, solar: bool) -> None:
+        from homeassistant.helpers import entity_registry as er
+
+        try:
+            reg, eid = er.async_get(hass), entry.entry_id
+            for suffix in METER_SENSOR_SUFFIXES:
+                old = reg.async_get_entity_id("sensor", DOMAIN, meter_unique_id(eid, mid, suffix, not solar))
+                if old is None:
+                    continue
+                if reg.async_get_entity_id("sensor", DOMAIN, meter_unique_id(eid, mid, suffix, solar)):
+                    reg.async_remove(old)           # (both kept: the one under this name stays)
+                else:
+                    reg.async_update_entity(old, new_unique_id=meter_unique_id(eid, mid, suffix, solar))
+            registry = dr.async_get(hass)
+            if device := find_device(registry, meter_identifier(eid, mid, not solar), eid):
+                if find_device(registry, meter_identifier(eid, mid, solar), eid):
+                    registry.async_remove_device(device.id)
+                else:
+                    registry.async_update_device(device.id, new_identifiers={meter_identifier(eid, mid, solar)})
+        except Exception:  # noqa: BLE001 - left under the old name is untidy, not harmful
+            _LOGGER.debug("could not move the sensors of meter %s", mid, exc_info=True)
+
+    def _drop_meter_device(mid: str, solar: bool) -> None:
+        try:
+            registry = dr.async_get(hass)
+            if device := find_device(registry, meter_identifier(entry.entry_id, mid, solar), entry.entry_id):
+                registry.async_remove_device(device.id)
+        except Exception:  # noqa: BLE001 - a device left over is untidy, not harmful
+            _LOGGER.debug("could not remove the old device of meter %s", mid, exc_info=True)
 
     known_sockets: dict[str, SocketEnergy] = {}
 
@@ -591,7 +635,7 @@ class _MeterBase(_Base):
         super().__init__(coord, entry)
         self._mid = meter["meter_id"]
         self._attr_device_info = meter_device(coord.hass, entry.entry_id, meter)
-        self._attr_unique_id = meter_unique_id(entry.entry_id, self._mid, suffix)
+        self._attr_unique_id = meter_unique_id(entry.entry_id, self._mid, suffix, solar_only(meter))
 
     def _reading(self) -> Any:
         return self.coordinator.meter_readings.get(self._mid)

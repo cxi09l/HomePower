@@ -17,7 +17,7 @@ def test_every_new_driver_is_in_the_catalogue():
     for kind in ("alphaess", "huawei_luna2000", "marstek_venus", "solis_hybrid", "zonneplan_nexus", "sungrow_sh", "solax_hybrid",
                  "foxess_h1", "foxess_h3", "victron_gx_ess", "sunsynk_hybrid", "solaredge_storedge", "sigenergy", "zendure_solarflow", "sessy",
                  "indevolt", "homewizard_plugin_battery", "hoymiles_ms_a2", "hoymiles_hibattery", "tesla_powerwall",
-                 "anker_solarbank_cloud", "goodwe"):
+                 "anker_solarbank_cloud", "goodwe", "zendure_ha"):
         p = PROFILE_BY_ID[kind]
         spec = DRIVERS[p["driver"]]
         assert spec.get("form") in ("fields", "entities") and spec["setup_help"], kind
@@ -65,9 +65,38 @@ def test_entity_form_batteries():
     assert pw.extra["strategy"] == "generic" and pw.extra["mode_map"] == {} and "connection" not in pw.extra
     with pytest.raises(ValidationError, match="Backup reserve"):
         dev("tesla_powerwall", entities={"soc": "sensor.c", "power": "sensor.p"})
+    zh = dev("zendure_ha", entities={"soc": "sensor.s", "charge": "sensor.c", "discharge": "sensor.d", "ac_mode": "select.m",
+                                     "input_limit": "number.i", "output_limit": "number.o"})
+    assert zh.extra["driver"] == "zendure_ha" and zh.extra["mode_map"] == {} and zh.caps.supported_modes == frozenset(Mode)
+    with pytest.raises(ValidationError, match="Output limit"):
+        dev("zendure_ha", entities={"soc": "sensor.s", "charge": "sensor.c", "discharge": "sensor.d", "ac_mode": "select.m",
+                                    "input_limit": "number.i"})
     ak = dev("anker_solarbank_cloud", entities={"soc": "sensor.s", "power": "sensor.p", "mode": "select.u", "set_power": "number.o"},
              mode_map={"auto": "smartmeter", "discharge": "manual", "hold": "manual"})
     assert ak.extra["strategy"] == "anker_solix" and ak.caps.supported_modes == frozenset({Mode.AUTO, Mode.DISCHARGE, Mode.HOLD})
     with pytest.raises(ValidationError, match="Hold"):
         dev("anker_solarbank_cloud", entities={"soc": "sensor.s", "power": "sensor.p", "mode": "select.u", "set_power": "number.o"},
             mode_map={"auto": "smartmeter", "discharge": "manual"})
+
+
+def test_every_entity_field_has_a_label_in_the_configure_flow():
+    """The Configure > Add battery form names each entity field from strings.json (e_<key>): one missing shows a bare key."""
+    import json
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent / "custom_components" / "homepower"
+    for name in ("strings.json", "translations/en.json"):
+        labels = json.loads((root / name).read_text(encoding="utf-8"))["options"]["step"]["entity_details"]["data"]
+        keys = {f["k"] for spec in DRIVERS.values() if spec.get("form") == "entities" or spec is DRIVERS["entities"]
+                for f in spec.get("entities", [])}
+        assert not [k for k in keys if f"e_{k}" not in labels], name
+
+
+def test_zendure_ha_entities_are_told_apart_by_name():
+    """#501: the auto-fill patterns pick Zendure-HA's own entities by id or name, and not their neighbours."""
+    import re
+    spec = {f["k"]: re.compile(f["rx"], re.I) for f in DRIVERS["zendure_ha"]["entities"]}
+    assert spec["soc"].search("sensor.hyper_electric_level") and spec["soc"].search("Hyper Battery (SoC)")
+    assert not spec["soc"].search("sensor.hyper_soc_status Hyper SOC Status")
+    assert spec["charge"].search("Hyper Battery Charge Power") and not spec["charge"].search("Hyper Battery Discharge Power")
+    assert spec["discharge"].search("sensor.hyper_pack_input_power") and spec["input_limit"].search("AC Input Limit")
+    assert not spec["input_limit"].search("number.hyper_output_limit Output Limit")

@@ -36,7 +36,7 @@ for (const [state, dev] of Object.entries(STATES)) {
   el.data = clone(payload.get);
   el.live = { ...clone(payload.get.live), devices: { ...payload.get.live.devices, [id]: dev } };
   el.data.live = el.live;
-  for (const tab of ["overview", "batteries"]) {
+  for (const tab of ["overview", "inverters"]) {
     el.tab = tab; el._lastHtml = null; el._render();
     const t = text();
     // (the Overview card of an online battery shows Charging / Idle / Discharging rather than an "Online" chip)

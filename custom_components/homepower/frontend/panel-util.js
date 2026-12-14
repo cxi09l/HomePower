@@ -159,6 +159,7 @@ button.btn.danger{color:var(--hp-err)}
 button.btn.sm{padding:4px 10px;font-size:13px}
 .bar-actions{display:flex;justify-content:space-between;align-items:center;margin:0 0 14px;gap:10px;flex-wrap:wrap}
 .bar-actions h2{margin:0;font-size:18px}
+.bar-actions h3{margin:0;font-size:16px}
 .empty{text-align:center;padding:40px 20px;color:var(--secondary-text-color)}
 .empty ha-icon{--mdc-icon-size:56px;opacity:.5}
 .empty h3{color:var(--primary-text-color);margin:10px 0 4px}

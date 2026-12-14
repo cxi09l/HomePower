@@ -1,5 +1,9 @@
-"""Reading the smart meters (core/meters.py): an Anker Smart Meter Gen 2 over Modbus TCP, or the Home Assistant sensors of a
-Shelly or any other meter. Each read returns a MeterReading; a failure is a reading that says so, never an exception."""
+"""Reading the smart meters (core/meters.py): an Anker Smart Meter Gen 2 over Modbus TCP, an APsystems EZ1 or an OpenDTU over
+their local APIs, or the Home Assistant sensors of a Shelly or any other meter. Each read returns a MeterReading; a failure is
+a reading that says so, never an exception.
+
+A solar inverter that takes an output limit (core/curtail.py, #498) has `limit_get()` (its limit now, and the range it takes,
+in W) and `limit_set(watts)`; `can_limit()` says whether this one can."""
 from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
@@ -17,6 +21,7 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 READ_TIMEOUT_S = 15
+LOW_SUN_DEG, FADED_W = 15.0, 25.0     # a plug-in inverter that stops answering with the sun this low, its output under this: asleep
 RETRY_FIRST_S, RETRY_MAX_S = 30.0, 300.0    # a meter that does not answer is asked again after 30 s, then less often (5 min at most)
 
 
@@ -117,6 +122,157 @@ class X1MeterSource:
         return None
 
 
+class _HttpSolarSource:
+    """A plug-in solar inverter read over its own local API (an EZ1, an OpenDTU): one request or two each cycle, asked again
+    less often while it does not answer (an inverter switches itself off at night)."""
+
+    def __init__(self, cfg: dict[str, Any], night: Any = None) -> None:
+        self.cfg = cfg
+        self.night = night or (lambda: (False, None))   # the sun now: (below the horizon, its elevation in degrees or None)
+        self._last_w: float | None = None              # its last output read (W)
+        self._retry_at = 0.0
+        self._wait = 0.0
+        self._last_error = ""
+        self._info: dict[str, Any] = {}
+
+    async def _read(self) -> tuple[float | None, dict[str, Any]]:
+        raise NotImplementedError  # pragma: no cover - each reader has its own
+
+    async def read(self, force: bool = False) -> MeterReading:
+        now = time.monotonic()
+        key = self.cfg["channels"][0]["key"] if self.cfg.get("channels") else "pv"
+        if not force and now < self._retry_at:
+            return self._asleep(key) or MeterReading(online=False, error=f"{self._last_error}; trying again in {round(self._retry_at - now)} s")
+        try:
+            power, info = await asyncio.wait_for(self._read(), READ_TIMEOUT_S)
+        except Exception as err:  # noqa: BLE001 - the drivers' own errors and anything else: no reading
+            self._last_error = str(err) or type(err).__name__
+            self._wait = min(RETRY_MAX_S, max(RETRY_FIRST_S, self._wait * 2))
+            self._retry_at = time.monotonic() + self._wait
+            return self._asleep(key) or MeterReading(online=False, error=self._last_error)
+        self._wait, self._retry_at = 0.0, 0.0
+        self._last_w = power
+        return combine(self.cfg, {key: power}, {**self._info, **info, "age_s": 0.0})
+
+    async def probe(self) -> MeterReading:
+        """The form's Test: a real answer or the real failure, never 'asleep' (that would pass a wrong address at night)."""
+        night, self.night = self.night, lambda: (False, None)
+        try:
+            r = await self.read(force=True)
+        finally:
+            self.night = night
+        if not r.online and self._asleep("pv") is not None:
+            r.error = f"{r.error} (with the sun this low it may be asleep: try again when its panels have sun)"
+        return r
+
+    def _asleep(self, key: str) -> MeterReading | None:
+        """No answer with the sun down, or with the sun low and its output faded away before it stopped answering: an EZ1
+        runs on its panels and switches off at dusk until some time after dawn. That is 0 W of solar, not a meter gone (no
+        daily 'no reading' alert); in daylight, or after stopping while it made power, it is a failed read."""
+        try:
+            below, elevation = self.night()
+            dark = bool(below) or (elevation is not None and float(elevation) < LOW_SUN_DEG
+                                   and (self._last_w is None or self._last_w < FADED_W))
+        except Exception:  # noqa: BLE001 - no sun to go by: a failed read, as before
+            dark = False
+        return combine(self.cfg, {key: 0.0}, {**self._info, "asleep": True, "age_s": 0.0}) if dark else None
+
+    def can_limit(self) -> bool:
+        return True
+
+    async def close(self) -> None:
+        return None
+
+
+class Ez1MeterSource(_HttpSolarSource):
+    """An APsystems EZ1 microinverter (drivers/apsystems_ez1.py): its output, its details once an hour, its output limit."""
+
+    INFO_EVERY_S = 3600.0
+
+    def __init__(self, cfg: dict[str, Any], session: Any, night: Any = None) -> None:
+        from .drivers.apsystems_ez1 import Ez1Client
+
+        super().__init__(cfg, night)
+        c = cfg["connection"]
+        self.client = Ez1Client(session, c["host"], int(c.get("port") or 8050))
+        self._info_at = -1e18
+
+    async def _read(self) -> tuple[float | None, dict[str, Any]]:
+        power, info = await self.client.output()
+        if time.monotonic() - self._info_at >= self.INFO_EVERY_S:
+            try:
+                self._info = await self.client.device()
+                self._info_at = time.monotonic()
+            except Exception:  # noqa: BLE001 - only its details: the output is what counts
+                _LOGGER.debug("could not read the EZ1's details", exc_info=True)
+        return power, info
+
+    async def limit_get(self) -> tuple[float | None, float, float]:
+        if "max_w" not in self._info:
+            self._info = await self.client.device()
+            self._info_at = time.monotonic()
+        return await self.client.limit(), float(self._info["min_w"]), float(self._info["max_w"])
+
+    async def limit_set(self, watts: float) -> None:
+        await self.client.set_limit(int(round(watts)))
+
+
+class OpenDtuMeterSource(_HttpSolarSource):
+    """Hoymiles microinverters through OpenDTU (drivers/opendtu.py): their output added up; a limit shared out by their size."""
+
+    MIN_PCT = 3.0                 # the lowest relative limit a Hoymiles inverter keeps working at
+
+    def __init__(self, cfg: dict[str, Any], session: Any, night: Any = None) -> None:
+        from .drivers.opendtu import OpenDtuClient
+
+        super().__init__(cfg, night)
+        c = cfg["connection"]
+        self.client = OpenDtuClient(session, c["host"], int(c.get("port") or 80), str(c.get("password") or ""))
+
+    async def _read(self) -> tuple[float | None, dict[str, Any]]:
+        return await self.client.live()
+
+    def can_limit(self) -> bool:
+        return bool(self.client.password)
+
+    async def limit_get(self) -> tuple[float | None, float, float]:
+        lim = await self.client.limits()
+        if not lim:
+            return None, 0.0, 0.0
+        top = sum(t for _p, t in lim.values())
+        return sum(p / 100 * t for p, t in lim.values()), top * self.MIN_PCT / 100, top
+
+    async def limit_set(self, watts: float) -> None:
+        lim = await self.client.limits()
+        top = sum(t for _p, t in lim.values())
+        if not top:
+            from .drivers.opendtu import OpenDtuError
+
+            raise OpenDtuError("OpenDTU reports no inverter to limit")
+        for serial in lim:                       # the same share of each inverter's own size
+            await self.client.set_limit(serial, watts / top * 100)
+
+
+class ZendureSolarSource(_HttpSolarSource):
+    """A Zendure SolarFlow with no battery pack, as a plug-in solar inverter (drivers/zendure.ZendureSolarClient, #502)."""
+
+    def __init__(self, cfg: dict[str, Any], session: Any, night: Any = None) -> None:
+        from .drivers.zendure import ZendureSolarClient
+
+        super().__init__(cfg, night)
+        c = cfg["connection"]
+        self.client = ZendureSolarClient(session, c["host"], int(c.get("port") or 80))
+
+    async def _read(self) -> tuple[float | None, dict[str, Any]]:
+        return await self.client.output()
+
+    async def limit_get(self) -> tuple[float | None, float, float]:
+        return await self.client.limit()
+
+    async def limit_set(self, watts: float) -> None:
+        await self.client.set_limit(int(round(watts)))
+
+
 class EntityMeterSource:
     """A meter Home Assistant already reads (Shelly, or any other power / energy sensors): each channel is one sensor."""
 
@@ -157,8 +313,60 @@ class EntityMeterSource:
                        if counting else "its sensors have no reading (unavailable, or not found)")
         return r
 
+    # ---- an output limit through a number entity (core/curtail.py, #498): in W (or kW), or in % of the meter's rated_w
+    def can_limit(self) -> bool:
+        return bool(self.cfg.get("limit_entity"))
+
+    def _limit_scale(self) -> tuple[Any, float]:
+        """The limit entity's state and how many watts one of its units is (W 1, kW 1000, % rated_w / 100)."""
+        from .core.curtail import CurtailError
+
+        ent = str(self.cfg.get("limit_entity") or "")
+        st = self.hass.states.get(ent)
+        if st is None or st.state in ("unavailable", "unknown"):
+            raise CurtailError(f"{ent} has no value")
+        unit = str(st.attributes.get("unit_of_measurement") or "W").strip().lower()
+        if unit == "%":
+            rated = self.cfg.get("rated_w")
+            if not rated:
+                raise CurtailError(f"{ent} is in %: give the inverter's most output (W) in this meter's settings")
+            return st, float(rated) / 100
+        if unit not in ("w", "kw"):
+            raise CurtailError(f"{ent} is in {unit}, not W, kW or %")
+        return st, 1000.0 if unit == "kw" else 1.0
+
+    async def limit_get(self) -> tuple[float | None, float, float]:
+        st, scale = self._limit_scale()
+        try:
+            now: float | None = float(st.state) * scale
+        except (TypeError, ValueError):
+            now = None
+        lo, hi = _attr_float(st, "min", 0.0), _attr_float(st, "max", 0.0)
+        top = hi * scale if hi > 0 else float(self.cfg.get("rated_w") or 0) or (now or 0.0)
+        # never below a few % of its size: a microinverter at 0 W (a Hoymiles' absolute limit takes 0) may stop and not restart
+        return now, max(lo * scale, top * OpenDtuMeterSource.MIN_PCT / 100), top
+
+    async def limit_set(self, watts: float) -> None:
+        st, scale = self._limit_scale()
+        value = watts / scale
+        step = _attr_float(st, "step", 0.0)
+        if step > 0:
+            value = round(round(value / step) * step, 6)
+        lo, hi = _attr_float(st, "min", float("-inf")), _attr_float(st, "max", float("inf"))
+        value = max(lo, min(hi, value))
+        ent = str(self.cfg["limit_entity"])
+        await self.hass.services.async_call(ent.split(".", 1)[0], "set_value", {"entity_id": ent, "value": value}, blocking=True)
+
     async def close(self) -> None:
         return None
+
+
+def _attr_float(st: Any, key: str, default: float) -> float:
+    try:
+        v = float(st.attributes.get(key))
+    except (TypeError, ValueError):
+        return default
+    return v if v == v else default
 
 
 def _number(state: Any) -> bool:
@@ -169,16 +377,32 @@ def _number(state: Any) -> bool:
     return True
 
 
-MeterSource = AnkerMeterSource | X1MeterSource | EntityMeterSource
+MeterSource = AnkerMeterSource | X1MeterSource | Ez1MeterSource | OpenDtuMeterSource | ZendureSolarSource | EntityMeterSource
 
 
-def make_source(hass: HomeAssistant, cfg: dict[str, Any], x1_driver: Any = None) -> MeterSource:
-    """A meter's reader. `x1_driver(device_id)`: the X1 battery's driver now (an X1's meter is read through it)."""
+def make_source(hass: HomeAssistant, cfg: dict[str, Any], x1_driver: Any = None, session: Any = None) -> MeterSource:
+    """A meter's reader. `x1_driver(device_id)`: the X1 battery's driver now (an X1's meter is read through it). `session`:
+    the web session for a meter read over HTTP (Home Assistant's own, if not given)."""
     driver = KINDS[cfg["kind"]]["driver"]
     if driver == "anker_meter":
         return AnkerMeterSource(cfg)
     if driver == "x1_meter":
         return X1MeterSource(cfg, x1_driver or (lambda _did: None))
+    if driver in ("ez1", "opendtu", "zendure_solar"):
+        if session is None:
+            from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+            session = async_get_clientsession(hass)
+        def night() -> tuple[bool, float | None]:
+            sun = hass.states.get("sun.sun")
+            if sun is None:
+                return False, None
+            el = sun.attributes.get("elevation")
+            return sun.state == "below_horizon", float(el) if isinstance(el, (int, float)) else None
+
+        if driver == "ez1":
+            return Ez1MeterSource(cfg, session, night)
+        return OpenDtuMeterSource(cfg, session, night) if driver == "opendtu" else ZendureSolarSource(cfg, session, night)
     return EntityMeterSource(hass, cfg)
 
 
@@ -243,19 +467,20 @@ def shelly_devices(hass: HomeAssistant) -> list[dict[str, Any]]:
 
 
 def integration_meter_list(hass: HomeAssistant) -> list[dict[str, Any]]:
-    """Meters already in Anker's official integration or the EcoFlow-Cloud integration (core/meters.integration_meters)."""
+    """Meters and solar inverters other integrations already read (core/meters.integration_meters)."""
     from homeassistant.helpers import device_registry as dr, entity_registry as er
 
-    from .core.meters import integration_meters
+    from .core.meters import INTEGRATION_PLATFORMS, integration_meters
 
     ereg, dreg = er.async_get(hass), dr.async_get(hass)
     sensors = []
     for e in ereg.entities.values():
-        if e.domain != "sensor" or e.disabled_by or not e.device_id or e.platform not in ("anker_solix_official", "ecoflow_cloud"):
+        if e.domain not in ("sensor", "number") or e.disabled_by or not e.device_id or e.platform not in INTEGRATION_PLATFORMS:
             continue
         dev = dreg.async_get(e.device_id)
         sensors.append({"entity_id": e.entity_id, "unique_id": e.unique_id, "platform": e.platform, "device_id": e.device_id,
-                        "device_name": (dev.name_by_user or dev.name) if dev else None, "device_model": dev.model if dev else None})
+                        "device_name": (dev.name_by_user or dev.name) if dev else None, "device_model": dev.model if dev else None,
+                        "domain": e.domain, "state": (st.state if (st := hass.states.get(e.entity_id)) is not None else None)})
     found = integration_meters(sensors)
     for f in found:      # the address Anker's integration reads the meter at: the same meter, found on the network too
         dev = dreg.async_get(f["ha_device"])

@@ -1,8 +1,9 @@
 """Batteries found on the network, matched against the ones HomePower already has (HA-free).
 
 A battery is found two ways: EcoFlow STREAM batteries (zeroconf `_ecoflow._tcp.local.`, the service EcoFlow's own
-integration listens for) and Anker devices (`_anker_power._udp.local.`, with their serial and part number) announce
-themselves, and Anker batteries are also found by HomePower's scan of the local network. Either way the same question comes first: is this a battery HomePower already has? If so, and
+integration listens for), Anker devices (`_anker_power._udp.local.`, with their serial and part number) and Zendure
+SolarFlows (`_zendure._tcp.local.`, named Zendure-<model>-<MAC>, their zenSDK local API) announce themselves, and Anker
+batteries are also found by HomePower's scan of the local network. Either way the same question comes first: is this a battery HomePower already has? If so, and
 it has moved to another address (a new DHCP lease), the stored address is put right; nothing is offered.
 """
 from __future__ import annotations
@@ -13,8 +14,9 @@ import re
 from .profiles import PROFILE_BY_ID
 
 # Batteries reached at an address on the local network: the address is what discovery can put right.
-LOCAL_DRIVERS = ("anker_modbus", "ecoflow_modbus")
-VENDOR_DRIVERS = {"anker": ("anker_modbus",), "ecoflow": ("ecoflow_modbus", "ecoflow_stream")}
+LOCAL_DRIVERS = ("anker_modbus", "ecoflow_modbus", "zendure")
+VENDOR_DRIVERS = {"anker": ("anker_modbus",), "ecoflow": ("ecoflow_modbus", "ecoflow_stream"), "zendure": ("zendure",)}
+DEFAULT_PORT = {"zendure": 80}             # what a saved battery's port means when it has none (else Modbus's 502)
 
 
 def norm_serial(value: Any) -> str | None:
@@ -31,6 +33,28 @@ def _serial(dev: dict[str, Any]) -> str | None:
     return norm_serial(conn.get("serial") or conn.get("sn"))      # sn: an EcoFlow battery added through the cloud API
 
 
+def _port(dev: dict[str, Any]) -> int:
+    return int((dev.get("connection") or {}).get("port") or DEFAULT_PORT.get(_driver(dev), 502))
+
+
+def zendure_announced(name: str) -> tuple[str | None, str | None]:
+    """A Zendure device's model and MAC address from the name it announces itself by: "Zendure-SolarFlow800Pro-A1B2C3D4E5F6"
+    (the service's own suffix may follow). Neither when the name is not one of those."""
+    base = str(name or "").split("._zendure.")[0].strip()
+    parts = base.split("-")
+    if len(parts) < 2 or parts[0].lower() != "zendure":
+        return None, None
+    mac = parts[-1].upper()
+    if not re.fullmatch(r"[0-9A-F]{12}", mac):
+        return "-".join(parts[1:]).strip() or None, None       # no MAC at the end: all of it is the model
+    return "-".join(parts[1:-1]).strip() or None, mac
+
+
+def is_zendure_meter(model: str | None) -> bool:
+    """A Zendure smart meter (Smart Meter 3CT) announces itself the same way: not a battery."""
+    return "meter" in str(model or "").lower()
+
+
 def match_known(devices: dict[str, dict[str, Any]], vendor: str, host: str, port: int, serial: str | None) -> tuple[str | None, dict[str, Any] | None]:
     """The battery HomePower already has for one found at host:port (with this serial, if it said), and the battery's settings
     to save when they need putting right, else None.
@@ -45,12 +69,12 @@ def match_known(devices: dict[str, dict[str, Any]], vendor: str, host: str, port
             if _serial(d) != serial:
                 continue
             conn = d.get("connection") or {}
-            if _driver(d) in LOCAL_DRIVERS and (conn.get("host"), int(conn.get("port") or 502)) != (host, int(port)):
+            if _driver(d) in LOCAL_DRIVERS and (conn.get("host"), _port(d)) != (host, int(port)):
                 return did, {**d, "connection": {**conn, "host": host, "port": int(port)}}
             return did, None
     for did, d in mine.items():
         conn = d.get("connection") or {}
-        if _driver(d) in LOCAL_DRIVERS and (conn.get("host"), int(conn.get("port") or 502)) == (host, int(port)):
+        if _driver(d) in LOCAL_DRIVERS and (conn.get("host"), _port(d)) == (host, int(port)):
             if serial and not _serial(d):
                 return did, {**d, "connection": {**conn, "serial": serial}}
             if serial and _serial(d) != serial:
@@ -74,6 +98,7 @@ def anker_kinds(x1: bool) -> tuple[list[dict[str, Any]], str | None]:
 
 
 ECOFLOW_LOCAL_KIND = "ecoflow_stream_5000_local"
+ZENDURE_KIND = "zendure_solarflow"
 
 
 def new_device_id(name: str, devices: dict[str, Any]) -> str:
@@ -88,5 +113,5 @@ def new_device_id(name: str, devices: dict[str, Any]) -> str:
 
 def discovered_name(vendor: str, model: str | None, serial: str | None) -> str:
     """What a found battery is called until the user names it: its model, and the end of its serial to tell two apart."""
-    base = (model or "").strip() or ("EcoFlow STREAM" if vendor == "ecoflow" else "Anker battery")
+    base = (model or "").strip() or {"ecoflow": "EcoFlow STREAM", "zendure": "Zendure SolarFlow"}.get(vendor, "Anker battery")
     return f"{base} {serial[-4:]}" if serial and len(serial) >= 4 else base

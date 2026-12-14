@@ -12,7 +12,7 @@ protocols (register map / API) that the devices speak.
   zendure, sessy, indevolt, homewizard_battery
                   batteries over their own local HTTP APIs
   hoymiles        Hoymiles micro-storage over the S-Miles MQTT service, through Home Assistant's MQTT
-  tesla_powerwall, anker_solix_cloud, goodwe_entities
+  tesla_powerwall, anker_solix_cloud, goodwe_entities, zendure_ha
                   batteries through another Home Assistant integration's entities, each with a strategy of its own
   entities        Advanced: any other battery, via Home Assistant entities you choose
 
@@ -157,8 +157,10 @@ DRIVERS: dict[str, dict[str, Any]] = {
             "plant (unit id 247), which stands for all its inverters and batteries, and steers it with Remote EMS: on Auto it "
             "puts back remote EMS, its control mode and limits as they were, so the system's own EMS mode applies again.")},
         "zendure": {"modes": ALL_MODES, "connection": _net(80), "setup_help": (
-            "The SolarFlow's local API answers on your network once it is on Wi-Fi. Switch HEMS off in the Zendure app: with HEMS "
-            "on, the device's own loop overrides HomePower within seconds.")},
+            "Switch the SolarFlow's local API on first: in the Zendure app add HEMS for the device, then leave HEMS again (newer "
+            "firmware keeps the local API off until then). HEMS must stay off: with HEMS on, the device's own loop overrides "
+            "HomePower within seconds. Once its local API is on, HomePower finds a SolarFlow on your network by itself and offers "
+            "it in Settings > Devices & services.")},
         "sessy": {"modes": ALL_MODES, "connection": _net(80) + [
                 {"k": "username", "label": "Username (on the dongle)", "type": "text", "req": True},
                 {"k": "password", "label": "Password (on the dongle)", "type": "password", "req": True}], "setup_help": (
@@ -195,6 +197,26 @@ DRIVERS: dict[str, dict[str, Any]] = {
         "mode_map": [],
         "setup_help": ("Set up Home Assistant's Tesla Fleet or Teslemetry integration first (Tesla's gateway no longer takes "
                        "settings locally), then pick its entities for the Powerwall here."),
+    },
+    "zendure_ha": {
+        "modes": ALL_MODES, "form": "entities", "connection": [],
+        "fixed_sign": True,       # power is charge power less discharge power: two sensors, each never negative
+        "entities": [
+            _f("soc", "Battery level (%)", ["sensor"], True, r"electric.?level|battery \(soc\)"),   # (not soc_status)
+            _f("charge", "Battery charge power (W)", ["sensor"], True, r"output.?pack.?power|battery.?charge.?power"),
+            _f("discharge", "Battery discharge power (W)", ["sensor"], True, r"pack.?input.?power|battery.?discharge.?power"),
+            _f("ac_mode", "AC operation mode (select)", ["select"], True, r"ac.?mode|ac.?operation"),
+            _f("input_limit", "AC input limit (number)", ["number"], True, r"input.?limit"),
+            _f("output_limit", "Output limit (number)", ["number"], True, r"output.?limit"),
+            _f("solar", "Solar input power (optional)", ["sensor"], False, r"solar.?input.?power"),
+            _f("grid_in", "Grid input power (optional)", ["sensor"], False, r"grid.?input.?power"),
+            _f("home_out", "Output home power (optional)", ["sensor"], False, r"output.?home.?power"),
+        ],
+        "mode_map": [],
+        "setup_help": ("Set up Zendure's own Home Assistant integration (Zendure-HA) first, then choose the device under Auto-fill. "
+                       "Set its Zendure Manager > Operation to Off: in any other mode its own power manager changes the limits "
+                       "HomePower sets. Max charge and discharge: the device's (Hyper 2000 1200 / 1200 W, Hub 1200 and 2000 "
+                       "0 / 1200 W: no charging from the grid)."),
     },
     "anker_solix_cloud": {
         "modes": [A, D, H], "form": "entities", "strategy": "anker_solix", "connection": [],
@@ -362,7 +384,12 @@ PROFILES: list[dict[str, Any]] = [
        "working memory only (nothing written to its flash). The battery must be in Realtime mode in the Indevolt app. Not verified on hardware by HomePower yet: run Test control first."),
     _p("zendure_solarflow", "Zendure", "Zendure SolarFlow (800 / 1600 / 2400 / Mix, local API)", "zendure",
        "Talks to the SolarFlow over its local HTTP API: Charge and Discharge in watts, Hold at 0 W (its solar still charges it), "
-       "kept in working memory (smartMode) so its flash is not worn. Switch HEMS off in the Zendure app first. Not verified on hardware by HomePower yet: run Test control first."),
+       "kept in working memory (smartMode) so its flash is not worn. Shows each battery pack's charge and temperature. Switch the local API on and HEMS off in the Zendure app first (see below). Not verified on hardware by HomePower yet: run Test control first."),
+    _p("zendure_ha", "Zendure", "Zendure Hub 1200 / 2000, Hyper 2000, ACE 1500, AIO 2400 (through Zendure-HA)", "zendure_ha",
+       "Drives Zendure's own Home Assistant integration (Zendure-HA), which talks to these older devices over MQTT: Charge "
+       "and Discharge in watts through its AC input and output limits and AC mode, Hold as output at 0 W (its solar still "
+       "charges it), Auto puts back the mode and limits it had. A Hub or AIO cannot charge from the grid. Not verified on "
+       "hardware by HomePower yet: run Test control first."),
     _p("marstek_venus", "Marstek", "Marstek Venus E / A / D", "marstek",
        "Talks to the Venus over Modbus TCP (a gateway on its RS485 port, or the Venus E v3's own Modbus TCP) and steers it with its "
        "RS485 control mode in watts. Pick your model: the register map differs. Not verified on hardware by HomePower yet: run Test control first."),

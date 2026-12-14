@@ -141,7 +141,7 @@ async def _add_discovered(hass: HomeAssistant, entry: HomePowerConfigEntry, mana
             from homeassistant.components import persistent_notification
 
             persistent_notification.async_create(
-                hass, f"HomePower could not add {raw.get('name') or 'the battery'} it found ({err}). Add it in HomePower > Batteries > Add.",
+                hass, f"HomePower could not add {raw.get('name') or 'the battery'} it found ({err}). Add it in HomePower > Inverters > Add battery.",
                 title="HomePower", notification_id="homepower_discovered")
 
 

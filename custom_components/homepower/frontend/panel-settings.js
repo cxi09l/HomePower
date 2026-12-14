@@ -136,7 +136,8 @@ export default (U) => {
         { k: "export_rates_entity", t: "entity", dom: ["sensor", "event"], label: _t("settings.export_price_sensor_agile_outgoing_flux"), hint: _t("settings.price_slots_in_its_attributes_or") + (this.live.export && this.live.export.price_now != null ? ` ${_t("settings.now_exporting_pays_buying_back_costs", { p0: this.live.export.price_now.toFixed(3), p1: this.live.export.buyback != null ? this.live.export.buyback.toFixed(3) : "?" })}` : "") },
         { k: "export_discharge", t: "bool", label: _t("settings.discharge_to_the_grid_while_exporting") },
         num("export_keep_pct", _t("settings.but_never_below"), _t("settings.paid_export_also_keeps_enough_for") + (this.live.export && this.live.export.keep_pct != null ? ` ${_t("settings.right_now_it_would_stop_at", { keep_pct: this.live.export.keep_pct })}` : "")),
-        { k: "export_note", t: "note", label: _t("settings.only_batteries_that_can_be_told") }]],
+        { k: "export_note", t: "note", label: _t("settings.only_batteries_that_can_be_told") },
+        { k: "solar_curtail", t: "bool", label: _t("settings.limit_plug_in_solar_output_a") }]],
       [_t("settings.grid_events"), "mdi:calendar-alert", [
         { k: "event_entity", t: "text", label: _t("settings.while_any_of_these_is_on"), hint: (this.live.grid_event ? _t("settings.a_grid_event_is_running_now") : "") + _t("settings.a_binary_sensor_the_octopus_energy") },
         num("event_charge_pct", _t("settings.charge_up_to_before_the_next"), _t("settings.charges_in_the_cheapest_half_hours"))]],

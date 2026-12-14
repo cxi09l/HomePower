@@ -376,3 +376,127 @@ def test_powerwall_hold_never_charges_from_the_grid():
     assert hass.st["switch.pw_grid"].state == "off"
     run(d.apply(Desired(Mode.AUTO)))
     assert hass.st["switch.pw_grid"].state == "on"
+
+
+# ---------------------------------------------------------------- Zendure through Zendure-HA (#501)
+ZH_ENT = {"soc": "sensor.hyper_electric_level", "charge": "sensor.hyper_output_pack_power", "discharge": "sensor.hyper_pack_input_power",
+          "ac_mode": "select.hyper_ac_mode", "input_limit": "number.hyper_input_limit", "output_limit": "number.hyper_output_limit",
+          "solar": "sensor.hyper_solar_input_power", "grid_in": "sensor.hyper_grid_input_power", "home_out": "sensor.hyper_output_home_power"}
+
+
+def zh_states():
+    return {"sensor.hyper_electric_level": NS(state="55", attributes={}), "sensor.hyper_output_pack_power": NS(state="0.4", attributes={"unit_of_measurement": "kW"}),
+            "sensor.hyper_pack_input_power": NS(state="0", attributes={}), "select.hyper_ac_mode": NS(state="output", attributes={}),
+            "number.hyper_input_limit": NS(state="0", attributes={"max": 1200}), "number.hyper_output_limit": NS(state="200", attributes={"max": 1200}),
+            "sensor.hyper_solar_input_power": NS(state="600", attributes={}), "sensor.hyper_grid_input_power": NS(state="0", attributes={}),
+            "sensor.hyper_output_home_power": NS(state="200", attributes={}),
+            "select.zendure_manager_operation": NS(state="off", attributes={})}
+
+
+def zendure_ha(hass, saved=None, **kw):
+    from hp.drivers.zendure_ha import ZendureHaDriver
+    d = ZendureHaDriver(cfg("zendure_ha", extra={"entities": ZH_ENT}, max_c=1200, max_d=1200), hass,
+                        on_orig=saved.append if saved is not None else None, **kw)
+    d._manager = "select.zendure_manager_operation"
+    return d
+
+
+def test_zendure_ha():
+    from hp.drivers.zendure_ha import ZendureHaError
+    hass, saved = FakeHass(zh_states()), []
+    d = zendure_ha(hass, saved)
+    a = run(d.read())
+    assert a.soc == 55 and a.power_w == 400 and a.ac_w == 200 and a.pv_w == 600 and a.mode is Mode.AUTO and a.set_power_w is None
+    assert d.last_quota["manager"] == "off" and d.last_quota["ac_mode"] == "output"
+    p = run(d.probe())
+    assert p["max_charge_w"] == 1200 and p["max_discharge_w"] == 1200 and p["soc"] == 55
+    run(d.apply(Desired(Mode.CHARGE, 5000)))              # above its own maximum: the most it takes
+    assert saved[-1] == {"ac_mode": "output", "input_limit": 0, "output_limit": 200}
+    assert hass.calls[-2:] == [("number", "set_value", {"entity_id": "number.hyper_input_limit", "value": 1200}),
+                               ("select", "select_option", {"entity_id": "select.hyper_ac_mode", "option": "input"})]
+    a = run(d.read())
+    assert a.mode is Mode.CHARGE and a.set_power_w == 1200
+    run(d.apply(Desired(Mode.DISCHARGE, 700)))
+    a = run(d.read())
+    assert a.mode is Mode.DISCHARGE and a.set_power_w == 700
+    run(d.apply(Desired(Mode.HOLD)))
+    a = run(d.read())
+    assert a.mode is Mode.HOLD and a.set_power_w == 0
+    assert saved[-1]["output_limit"] == 200                # the user's own, not HomePower's
+    # changed back behind HomePower's back: the next command says so
+    run(d.apply(Desired(Mode.DISCHARGE, 500)))
+    hass.st["number.hyper_output_limit"] = NS(state="0", attributes={})
+    run(d.read())
+    with pytest.raises(ZendureHaError, match="changed HomePower's setting back"):
+        run(d.apply(Desired(Mode.DISCHARGE, 500)))
+    # its own power manager on: refused, and said why
+    hass.st["select.zendure_manager_operation"] = NS(state="smart", attributes={})
+    with pytest.raises(ZendureHaError, match="Operation: smart"):
+        run(d.apply(Desired(Mode.CHARGE, 500)))
+    run(d.apply(Desired(Mode.AUTO)))                       # handing back is always allowed
+    assert hass.st["select.hyper_ac_mode"].state == "output" and float(hass.st["number.hyper_output_limit"].state) == 200
+    assert float(hass.st["number.hyper_input_limit"].state) == 0 and saved[-1] is None
+    n = len(hass.calls)
+    run(d.apply(Desired(Mode.AUTO)))                       # nothing kept: nothing sent
+    assert len(hass.calls) == n
+    with pytest.raises(ValueError):
+        run(zendure_ha(hass).__class__(cfg("zendure_ha", modes=frozenset({Mode.AUTO}), extra={"entities": ZH_ENT}), hass).apply(Desired(Mode.HOLD)))
+    run(d.close())
+    hass.st["sensor.hyper_electric_level"] = NS(state="unavailable", attributes={})
+    assert not run(d.read()).online and "battery level" in d.last_error
+    with pytest.raises(ZendureHaError):
+        run(d.probe())
+
+
+def test_zendure_ha_after_a_restart_and_with_only_the_required_entities():
+    hass = FakeHass(zh_states())
+    ent = {k: v for k, v in ZH_ENT.items() if k not in ("solar", "grid_in", "home_out")}
+    from hp.drivers.zendure_ha import ZendureHaDriver
+    d = ZendureHaDriver(cfg("zendure_ha", extra={"entities": ent}), hass, orig={"ac_mode": "input", "input_limit": 300, "output_limit": 0})
+    d._manager = "select.zendure_manager_operation"
+    a = run(d.read())                                     # held when HomePower stopped: read as it is, so it is handed back
+    assert a.mode is Mode.DISCHARGE and a.set_power_w == 200 and a.ac_w is None and a.pv_w is None
+    hass.st["number.hyper_output_limit"] = NS(state="0", attributes={})
+    assert run(d.read()).mode is Mode.HOLD
+    hass.st["select.hyper_ac_mode"] = NS(state="input", attributes={})
+    hass.st["number.hyper_input_limit"] = NS(state="0", attributes={"max": True})
+    a = run(d.read())
+    assert a.mode is Mode.CHARGE and a.set_power_w == 0    # input at 0 W: a charge at 0 W (a Hub asked to charge), not re-sent
+    assert run(d.probe())["max_charge_w"] is None          # (True is no maximum)
+
+    def boom(v):
+        raise RuntimeError("disk")
+    d._on_orig = boom
+    hass.st["sensor.hyper_pack_input_power"] = NS(state="unknown", attributes={})
+    assert run(d.read()).power_w is None
+    run(d.apply(Desired(Mode.AUTO)))                      # puts back what it had, even when saving fails
+    assert hass.calls[-1] == ("select", "select_option", {"entity_id": "select.hyper_ac_mode", "option": "input"})
+    assert ("number", "set_value", {"entity_id": "number.hyper_input_limit", "value": 300}) in hass.calls
+    run(d.apply(Desired(Mode.DISCHARGE)))                 # no power asked: its most
+    assert ("number", "set_value", {"entity_id": "number.hyper_output_limit", "value": 2000}) in hass.calls
+
+
+def test_zendure_ha_finds_its_power_manager(monkeypatch):
+    """Zendure-HA's Operation select is found in the entity registry; without one (or the registry), nothing is checked."""
+    import sys
+    import types
+    er = types.ModuleType("homeassistant.helpers.entity_registry")
+    monkeypatch.setitem(sys.modules, "homeassistant.helpers.entity_registry", er)
+    hass = FakeHass(zh_states())
+    from hp.drivers.zendure_ha import ZendureHaDriver
+    import hp.drivers.zendure_ha as zh
+    monkeypatch.setattr(zh.time, "monotonic", lambda: 12.0)       # just booted: the first look still happens
+    d = ZendureHaDriver(cfg("zendure_ha", extra={"entities": ZH_ENT}), hass)
+    reg = NS(entities={"a": NS(entity_id="select.other", platform="zendure_ha", domain="select", unique_id="hyper_ac_mode"),
+                       "b": NS(entity_id="select.zendure_manager_operation", platform="zendure_ha", domain="select",
+                               unique_id="zendure_manager_operation")})
+    er.async_get = lambda h: reg
+    assert d._manager_eid() == "select.zendure_manager_operation"
+    er.async_get = lambda h: (_ for _ in ()).throw(RuntimeError("no registry"))
+    d2 = ZendureHaDriver(cfg("zendure_ha", extra={"entities": ZH_ENT}), hass)
+    assert d2._manager_eid() is None and d2._manager_mode() is None
+    # not there: not searched for again at every reading, only after a while
+    er.async_get = lambda h: reg
+    assert d2._manager_eid() is None
+    monkeypatch.setattr(zh.time, "monotonic", lambda: 313.0)
+    assert d2._manager_eid() == "select.zendure_manager_operation"

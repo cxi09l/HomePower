@@ -64,6 +64,7 @@ class ReportsMixin:
         alert_label: Any
         _meters_for_report: Any
         meters_view: Any
+        curtail_view: Any
         sockets_view: Any
         sockets: list[dict[str, Any]]
         socket_readings: dict[str, dict[str, Any]]
@@ -210,7 +211,7 @@ class ReportsMixin:
             items.append({"key": key, "ok": bool(ok), "title": title, "detail": detail, "action": action, "target": target,
                           "dismissed": key in dismissed})
 
-        add("batteries", bool(self.adapters), "At least one battery added", "" if self.adapters else "Add your first battery.", "tab", "batteries")
+        add("batteries", bool(self.adapters), "At least one battery added", "" if self.adapters else "Add your first battery.", "tab", "inverters")
         for a in self.adapters:
             did, name, st = a.config.device_id, a.config.name, self._snap.devices.get(a.config.device_id)
             act = self.shown_actual(did) or (st.actual if st else None)     # readings only stale: still reporting
@@ -221,7 +222,7 @@ class ReportsMixin:
             if len(modes) > 1:
                 allowed = bool(a.config.extra.get("control_enabled", True))
                 add(f"control:{did}", allowed, f"{name}: control allowed", "" if allowed else
-                    "Monitor-only: HomePower reads it but sends no commands. Allow control on the Batteries tab when you are ready.", "tab", "batteries")
+                    "Monitor-only: HomePower reads it but sends no commands. Allow control on the Inverters tab when you are ready.", "tab", "inverters")
                 if allowed:
                     t = self.manager.tests.get(did)
                     add(f"tested:{did}", bool(t and t.get("ok")), f"{name}: control tested",
@@ -255,7 +256,7 @@ class ReportsMixin:
                 "batteries out of EV chargers and heat pumps found automatically'.", "tab", "settings")
         add("grid", self.last_grid is not None, "Grid meter reading available", "" if self.last_grid is not None else
             "Needed for peak shaving, the export limit, solar-only charging and savings. Pick a grid sensor in Settings, add a smart "
-            "meter on the grid connection (Meters tab), or say which battery measures the whole house (Batteries > Edit > Limits).", "tab", "settings")
+            "meter on the grid connection (Meters tab), or say which battery measures the whole house (Inverters > a battery > Edit > Limits).", "tab", "settings")
         if self.last_grid is not None:
             age = self.grid_age_s
             fresh = age is None or age <= GRID_SLOW_AFTER_S
@@ -563,7 +564,7 @@ class ReportsMixin:
                     "backup_w": act.eps_w if act and act.online else None,       # a Solarbank's backup port, giving now (#316)
                     "limits": list(act.limits) if act and act.limits else None,
                     "temp_c": act.temp_c if act else None, "firmware": act.firmware if act else None,
-                    **pack_fields(act),          # its battery packs (an X1's modules) and rated capacity: the Batteries tab
+                    **pack_fields(act),          # its battery packs (an X1's modules) and rated capacity: the Inverters tab
                     "alarms": list(act.alarms) if act else [],
                     # each alarm in plain words with what to do, with Settings > alarm help on (#417)
                     "alarm_help": {x: h for x in act.alarms if (h := explain(x))} if act and getattr(self.settings, "alarm_help", False) else {},
@@ -629,7 +630,7 @@ class ReportsMixin:
         house_w = self._house_now(actuals)
         return {
             "devices": out,
-            "meters": self.meters_view(),
+            "meters": self.meters_view(), "curtail": self.curtail_view(),
             "sockets": self.sockets_view(now), "socket_flow": self.socket_flow(house_w),
             "solar_ext_w": None if self.solar_ext_w is None else round(self.solar_ext_w), "solar_ext_source": self.solar_ext_source,
             "events": [list(e) for e in list(self._snap.events)[-60:]],

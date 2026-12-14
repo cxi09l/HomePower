@@ -42,7 +42,7 @@ const sane = (root, where) => {
 };
 
 const found = [];
-for (const tab of ["overview", "plan", "schedules", "batteries", "meters", "insights", "diagnostics", "settings"]) {
+for (const tab of ["overview", "plan", "schedules", "inverters", "meters", "insights", "diagnostics", "settings"]) {
   el.tab = tab; el._lastHtml = null; await el._tabLoad(); el._render(); await tick();
   found.push(...unnamed(el.shadowRoot, tab), ...sane(el.shadowRoot, tab));
 }

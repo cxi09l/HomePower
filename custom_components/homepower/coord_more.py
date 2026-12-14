@@ -75,6 +75,8 @@ class MoreMixin:
         plan_calendar: Any
         preview_view: Any
         carbon_month_kg: Any
+        _init_curtail: Any
+        curtail_dump: Any
 
     def _init_more(self, d: dict[str, Any]) -> None:
         self.bill = BillLog(d.get("bill"))
@@ -92,11 +94,12 @@ class MoreMixin:
         self._gauge_new: list[dict[str, Any]] = []
         self._archive_day: str | None = None
         self._good_cache: tuple[float, dict[str, Any]] | None = None
+        self._init_curtail(d)                       # limiting plug-in solar output (#498, coord_meters)
 
     def more_dump(self) -> dict[str, Any]:
         return {"bill": self.bill.dump(), "gauge": self.gauge.dump(), "months": self.month_archive.dump(),
                 "heat": {k: {"base": h.base, "set_to": h.set_to, "phase": h.phase} for k, h in self.heat_held.items()},
-                "octopus": self.octopus_live}
+                "octopus": self.octopus_live, "curtail": self.curtail_dump()}
 
     def _forget_more(self, did: str) -> None:
         self.gauge.forget(did)

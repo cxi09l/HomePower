@@ -1,5 +1,6 @@
-// The Meters tab and its form: an Anker Smart Meter Gen 2 (address and what each clamp set
-// measures), a Shelly found in Home Assistant (its channels with their usual roles), and any other meter's sensors.
+// The Meters tab and its form (and the Inverters tab's solar-only part, #499): an Anker Smart Meter Gen 2 (address and what each clamp set
+// measures), a Shelly found in Home Assistant (its channels with their usual roles), any other meter's sensors (and an output limit),
+// and plug-in solar read at an address (an APsystems EZ1, an OpenDTU) with the card's "Output limited" chip.
 // usage: node meter_form.mjs [payload.json]
 import fs from "fs";
 import { JSDOM } from "jsdom";
@@ -37,8 +38,10 @@ const click = (sel) => root.querySelector(sel).dispatchEvent(new w.MouseEvent("c
 const change = (id, v) => { const e = root.getElementById(id); e.value = v; e.dispatchEvent(new w.Event("change", { bubbles: true, composed: true })); };
 must("the backend sends the meter kinds", !!(payload.get.meter_catalogue && payload.get.meter_catalogue.kinds.anker_smart_meter_gen2 && payload.get.meter_catalogue.kinds.shelly));
 
-el.tab = "batteries"; el._render();
-must("the Batteries tab has no meters (they have their own tab)", !/Smart meters/.test(root.textContent) && !root.querySelector('[data-act="add-meter"]'));
+el.tab = "inverters"; el._render();
+must("the Inverters tab has no smart meters (they have their own tab)", !/Smart meters/.test(root.textContent) && !root.querySelector('[data-act="add-meter"]'));
+must("...it is called Inverters: with a battery, and solar only", /Inverters/.test(root.querySelector('[data-tab="inverters"]').textContent) && /With a battery/.test(root.textContent)
+  && /Solar only \(no battery\)/.test(root.textContent) && !!root.querySelector('[data-act="add-solar-meter"]') && !!root.querySelector('[data-act="add-battery"]'));
 must("there is a Meters tab", !!root.querySelector('[data-tab="meters"]'));
 el.tab = "meters"; el._render();
 must("the Meters tab has the smart meters", /Smart meters/.test(root.textContent) && !!root.querySelector('[data-act="add-meter"]') && !!root.querySelector('[data-act="find-meter"]'));
@@ -136,6 +139,17 @@ must("an offline meter says why", /No reading: no reply/.test(root.textContent))
 el.live = { ...el.live, alerts: ["meteroffline:house"] };
 const ban = el._alertsBanner();
 must("the meter alert banner names the meter", /Smart meter House meter has no reading/.test(ban) && !/meteroffline/.test(ban.replace(/<[^>]*>/g, "")), ban);    // (the Suppress button carries the key, unseen)
+// a solar-only inverter's (#499): named an inverter, its card on the Inverters tab; silencing it is for this inverter only
+el.live = { ...el.live, alerts: ["solaroffline:house"] };
+const sban = el._alertsBanner();
+must("a solar inverter's alert banner names an inverter", /Solar inverter House meter has no reading/.test(sban) && /Inverters tab/.test(sban) && /for this inverter only/.test(sban), sban);
+let silenceAsk = "";
+globalThis.confirm = (q) => { silenceAsk = q; return false; };
+el.tab = "overview"; el._render();
+const supBtn = [...root.querySelectorAll('[data-act="alert-suppress"]')].find((b) => b.dataset.key === "solaroffline:house" && !b.dataset.h);
+supBtn.dispatchEvent(new w.MouseEvent("click", { bubbles: true, composed: true })); await wait(20);
+globalThis.confirm = () => true;
+must("...and silencing it asks about this inverter only", /for this inverter only/.test(silenceAsk), silenceAsk);
 el.live = { ...el.live, alerts: [] };
 
 // the solar history includes the other inverter's line (the Flow tab's solar figure includes it too)
@@ -254,5 +268,168 @@ must("Test of a house meter: its house figure, no grid check", /House 900 W/.tes
 el._hass.callWS = callWas; el._closeModal();
 el.live = { ...el.live, meters: { sub: { online: true, missing: ["house", "circuit"], channels: {}, info: {} } } }; el.tab = "meters"; el._render();
 must("a part with no reading is named in words", /No house use or circuit reading/.test(root.textContent), root.textContent.slice(0, 600));
+// plug-in solar (#496-#498): an EZ1 and an OpenDTU read at an address; the OpenDTU password never comes back to the panel
+el._closeModal();
+el.data = { ...el.data, meter_catalogue: payload.get.meter_catalogue };
+must("the backend sends the EZ1 and OpenDTU kinds", payload.get.meter_catalogue.kinds.apsystems_ez1?.driver === "ez1" && payload.get.meter_catalogue.kinds.opendtu?.driver === "opendtu");
+el._meterModal({ kind: "apsystems_ez1", name: "", channels: [], connection: {} }, true); await wait(30);
+must("EZ1: address and port 8050, no password, no clamp hint", !!root.getElementById("mc-host") && root.getElementById("mc-port").value === "8050" && !root.getElementById("mc-password")
+  && !/CT1 is normally/.test(root.getElementById("mt-form").textContent), root.getElementById("mt-form").innerHTML.slice(0, 300));
+must("EZ1: its part is solar or not used, nothing else", [...root.querySelectorAll("#mt-role-0 option")].map((o) => o.value).join() === "solar,none");
+root.getElementById("mc-host").value = "192.168.1.60"; root.getElementById("mc-port").value = ""; root.getElementById("mt-name").value = "Balcony";
+m = el._collectMeter();
+must("EZ1: collected with its port when left empty, and its solar part", m.kind === "apsystems_ez1" && m.connection.host === "192.168.1.60" && m.connection.port === 8050
+  && !("password" in m.connection) && m.channels.length === 1 && m.channels[0].key === "pv" && m.channels[0].role === "solar", JSON.stringify(m));
+el._closeModal();
+// a SolarFlow keeps what it is known by when edited (#503), and not when its address is changed by hand
+el._meterModal({ meter_id: "sf", kind: "zendure_solarflow_solar", name: "Balcony", channels: [{ key: "pv", role: "solar" }],
+  connection: { host: "10.0.0.9", port: 80, serial: "SF1", mac: "A1B2C3D4E5F6" } }, false); await wait(30);
+m = el._collectMeter();
+must("SolarFlow edit: its serial and MAC kept", m.connection.serial === "SF1" && m.connection.mac === "A1B2C3D4E5F6", JSON.stringify(m.connection));
+root.getElementById("mc-host").value = "10.0.0.10";
+m = el._collectMeter();
+must("SolarFlow edit: another address is another device", !("mac" in m.connection) && !("serial" in m.connection), JSON.stringify(m.connection));
+el._closeModal();
+el._meterModal({ kind: "opendtu", name: "", channels: [], connection: {} }, true); await wait(30);
+const pw = root.getElementById("mc-password");
+must("OpenDTU: port 80 and a password box, empty with no 'saved' hint", root.getElementById("mc-port").value === "80" && pw && pw.type === "password" && pw.value === "" && !pw.placeholder);
+root.getElementById("mc-host").value = "10.0.0.9"; pw.value = "s3cret";
+m = el._collectMeter();
+must("OpenDTU: the password typed is sent", m.connection.host === "10.0.0.9" && m.connection.port === 80 && m.connection.password === "s3cret", JSON.stringify(m));
+el._closeModal();
+el._meterModal({ meter_id: "dtu", name: "DTU", kind: "opendtu", connection: { host: "10.0.0.9", port: 80, secret_saved: true, password: "should-not-show" }, channels: [{ key: "pv", label: "Solar output (all its inverters)", role: "solar" }] }, false); await wait(30);
+must("OpenDTU edit: the box stays empty and says one is saved", root.getElementById("mc-password").value === "" && /Saved/.test(root.getElementById("mc-password").placeholder)
+  && !root.getElementById("mt-form").innerHTML.includes("should-not-show"));
+m = el._collectMeter();
+must("...and saving with it empty sends empty (the server keeps the saved one)", m.connection.password === "" && m.connection.host === "10.0.0.9", JSON.stringify(m));
+el._closeModal();
+
+// a meter of Home Assistant sensors with an output limit, and its most output
+el._hass.states["number.inverter_limit"] = { state: "800", attributes: { friendly_name: "Inverter limit", unit_of_measurement: "W" } };
+el._meterModal({ kind: "entities", name: "", channels: [], connection: {} }, true); await wait(30);
+must("Other: a limit picker of number entities, none picked", root.getElementById("mt-limit")?.value === "" && [...root.querySelectorAll("#mt-limit option")].some((o) => o.value === "number.inverter_limit")
+  && ![...root.querySelectorAll("#mt-limit option")].some((o) => o.value === "sensor.inverter_power"));
+root.getElementById("mt-solar").value = "sensor.inverter_power"; root.getElementById("mt-rated").value = "800"; root.getElementById("mt-name").value = "Balcony";
+m = el._collectMeter();
+must("Other: no limit picked sends no limit and no most output", !("limit_entity" in m) && !("rated_w" in m), JSON.stringify(m));
+root.getElementById("mt-limit").value = "number.inverter_limit";
+m = el._collectMeter();
+must("Other: the limit and its most output are sent", m.limit_entity === "number.inverter_limit" && m.rated_w === 800, JSON.stringify(m));
+el._closeModal();
+el._meterModal({ meter_id: "bal", name: "Balcony", kind: "entities", limit_entity: "number.gone_limit", rated_w: 600, channels: [{ key: "sensor.inverter_power", entity: "sensor.inverter_power", role: "solar" }] }, false); await wait(30);
+must("Other edit: a saved limit Home Assistant does not show now is kept, with its most output",
+  root.getElementById("mt-limit").value === "number.gone_limit" && /not found now/.test(root.getElementById("mt-limit").textContent) && root.getElementById("mt-rated").value === "600");
+m = el._collectMeter();
+must("...and saved again", m.limit_entity === "number.gone_limit" && m.rated_w === 600, JSON.stringify(m));
+el._closeModal();
+
+// the card: the limit HomePower set, and an inverter's own energy counts
+el.data = { ...el.data, meters: [{ meter_id: "bal", name: "Balcony", kind: "apsystems_ez1", connection: { host: "x" }, channels: [{ key: "pv", label: "Solar output (both panels)", role: "solar" }] }] };
+el.live = { ...el.live, meters: { bal: { online: true, solar_w: 640, channels: { pv: 640 }, info: { today_kwh: 1.234, lifetime_kwh: 456.78 } } }, curtail: { bal: { limit_w: 300, why: "price", export_limit_w: null } } };
+el.tab = "meters"; el._render();
+must("a solar-only inverter is not on the Meters tab", !/Balcony/.test(root.textContent) && /No smart meters yet/.test(root.textContent));
+el.tab = "inverters"; el._render();
+must("...it is on the Inverters tab, under Solar only", /Balcony/.test(root.textContent.slice(root.textContent.indexOf("Solar only"))) && !!root.querySelector('[data-act="edit-meter"][data-id="bal"]'));
+const chip = root.querySelector(".chip.warn");
+must("card: an 'Output limited to' chip with why", chip && /Output limited to 300 W: exporting costs money now/.test(chip.textContent), chip && chip.outerHTML);
+el.live = { ...el.live, curtail: { bal: { limit_w: 300, why: "limit", export_limit_w: 600 } } }; el._render();
+must("card: over the export limit, with the limit", /Output limited to 300 W: over the export limit \(600 W\)/.test(root.textContent));
+must("card: the inverter's energy today and in all", /1\.23 kWh today, 456\.8 kWh in all/.test((root.querySelector(".mt-details") || {}).textContent || ""), (root.querySelector(".mt-details") || {}).textContent);
+el.live = { ...el.live, meters: { bal: { online: true, solar_w: 380, channels: { pv: 380 }, info: { panels_w: 412 } } } }; el._render();
+must("card: a SolarFlow's panels now (#502)", /Its panels now: 412 W/.test((root.querySelector(".mt-details") || {}).textContent || ""), (root.querySelector(".mt-details") || {}).textContent);
+el.live = { ...el.live, meters: { bal: { online: true, solar_w: 0, channels: { pv: 0 }, info: { asleep: true } } } }; el._render();
+must("card: an inverter asleep says so", /Asleep \(it runs on its panels\)/.test((root.querySelector(".mt-details") || {}).textContent || ""));
+el.live = { ...el.live, curtail: {} }; el._render();
+must("card: no chip once the limit is put back", !/Output limited/.test(root.textContent));
+el.live = { ...el.live, curtail: undefined }; el._render();
+must("card: no chip from a backend that sends no curtail", !/Output limited/.test(root.textContent));
+
+// the Inverters tab's solar-only part (#499): add plug-in solar offers only the kinds that read one; found microinverters listed
+el._closeModal();
+el.live = { ...el.live, curtail: {}, meters: {} };
+el.data = { ...el.data, meters: [] };
+el.tab = "inverters"; el._render();
+must("Inverters: no plug-in solar yet says what goes there", /Plug-in solar \(a microinverter with no battery/.test(root.textContent));
+click('[data-act="add-solar-meter"]'); await wait(40);
+const solarKinds = [...root.querySelectorAll("#mt-kind option")].map((o) => o.value);
+must("Add plug-in solar: the EZ1 first, then OpenDTU and Home Assistant sensors, no grid meters", solarKinds[0] === "apsystems_ez1" && solarKinds.includes("opendtu") && solarKinds.includes("entities")
+  && !solarKinds.includes("anker_smart_meter_gen2") && !solarKinds.includes("shelly") && /Add plug-in solar/.test(root.querySelector(".modal h2").textContent), solarKinds.join());
+must("Add plug-in solar: a Zendure SolarFlow with no battery pack (#502)", solarKinds.includes("zendure_solarflow_solar"), solarKinds.join());
+change("mt-kind", "zendure_solarflow_solar"); await wait(30);
+must("SolarFlow: its address and port 80, its solar part only", root.getElementById("mc-host") && root.getElementById("mc-port").value === "80"
+  && [...root.querySelectorAll("#mt-role-0 option")].map((o) => o.value).join() === "solar,none", root.getElementById("mt-form").innerHTML.slice(0, 300));
+change("mt-kind", "entities"); await wait(30);
+must("...Home Assistant sensors: its output sensor and limit only, no grid, house or circuits", !!root.getElementById("mt-solar") && !!root.getElementById("mt-limit")
+  && !root.getElementById("mt-grid") && !root.getElementById("mt-house") && !root.querySelector('[data-act="add-circuit-meter"]') && /smart plug/.test(root.getElementById("mt-help").textContent));
+root.getElementById("mt-name").value = "Shed";
+const savesBefore = sent.filter((x) => x.type === "homepower/meter/save").length;
+click('[data-act="save-meter"]'); await wait(30);
+must("...saving with no output sensor says so and sends nothing", /needs its solar output/.test(root.getElementById("m-err").textContent) && sent.filter((x) => x.type === "homepower/meter/save").length === savesBefore, root.getElementById("m-err").textContent);
+root.getElementById("mt-solar").value = "sensor.inverter_power";
+m = el._collectMeter();
+must("...collected as a solar part alone", m.channels.length === 1 && m.channels[0].role === "solar" && m.channels[0].entity === "sensor.inverter_power", JSON.stringify(m));
+root.getElementById("mt-name").value = "";
+click('[data-act="save-meter"]'); await wait(20);
+must("...no name: asks for the inverter's", /Give the inverter a name/.test(root.getElementById("m-err").textContent), root.getElementById("m-err").textContent);
+const metersWas2 = el.data.meters;
+el.data = { ...el.data, meters: [{ meter_id: "shed", name: "Shed", kind: "entities", channels: [{ key: "sensor.x", entity: "sensor.x", role: "grid" }] }] };
+root.getElementById("mt-name").value = "Shed";
+click('[data-act="save-meter"]'); await wait(20);
+must("...a name taken by a meter says so", /A meter or solar inverter with that name already exists/.test(root.getElementById("m-err").textContent), root.getElementById("m-err").textContent);
+el.data = { ...el.data, meters: metersWas2 };
+const callWas3 = el._hass.callWS;
+el._hass.callWS = async (q) => q.type === "homepower/meter/probe" ? { online: false } : callWas3(q);
+click('[data-act="test-meter"]'); await wait(30);
+must("...Test with no answer: the inverter did not answer", /No reading: the inverter did not answer/.test(root.getElementById("mt-test").textContent), root.getElementById("mt-test").textContent);
+el._hass.callWS = async (q) => { if (q.type === "homepower/meter/probe") throw new Error("boom"); return callWas3(q); };
+click('[data-act="test-meter"]'); await wait(30);
+must("...Test failing: could not read the inverter", /Could not read the inverter: boom/.test(root.getElementById("mt-test").textContent), root.getElementById("mt-test").textContent);
+el._hass.callWS = callWas3;
+el._closeModal();
+el.tab = "meters"; el._render(); click('[data-act="add-meter"]'); await wait(40);
+const meterKinds = [...root.querySelectorAll("#mt-kind option")].map((o) => o.value);
+must("Add smart meter: no plug-in solar kinds", !meterKinds.includes("apsystems_ez1") && !meterKinds.includes("opendtu") && !meterKinds.includes("zendure_solarflow_solar") && meterKinds.includes("entities") && meterKinds.includes("shelly"), meterKinds.join());
+el._closeModal();
+// a meter of solar alone saved from the Meters tab is an inverter: the panel goes to the Inverters tab, where its card is
+el.tab = "meters"; el._render(); click('[data-act="add-meter"]'); await wait(40);
+change("mt-kind", "entities"); await wait(30);
+root.getElementById("mt-solar").value = "sensor.inverter_power"; root.getElementById("mt-name").value = "Garden panels";
+click('[data-act="save-meter"]'); await wait(60);
+must("...saved from Meters, shown on Inverters", el.tab === "inverters" && sent.some((x) => x.type === "homepower/meter/save" && x.meter.name === "Garden panels"), el.tab);
+el._closeModal();
+el.tab = "meters"; el._render(); click('[data-act="add-meter"]'); await wait(40);
+change("mt-kind", "entities"); await wait(30);
+root.getElementById("mt-grid").value = "sensor.inverter_power"; root.getElementById("mt-name").value = "Grid two";
+click('[data-act="save-meter"]'); await wait(60);
+must("...a grid meter stays on Meters", el.tab === "meters", el.tab);
+el._closeModal();
+const micro = { kind: "entities", name: "HM-800", source: "OpenDTU (MQTT)", channels: [{ entity: "sensor.hm_800_power", label: "AC power", role: "solar", invert: false }] };
+const callWas2 = el._hass.callWS;
+el._hass.callWS = async (q) => q.type === "homepower/meter/found" ? { found: [...found, micro] } : callWas2(q);
+el.tab = "inverters"; await el._tabLoad(); await wait(20);
+const solarPart = root.textContent.slice(root.textContent.indexOf("Solar only"));
+must("Inverters: a found microinverter is offered under Solar only, the grid meter is not", /HM-800/.test(solarPart) && !/Garage Anker meter/.test(root.textContent), solarPart.slice(0, 300));
+[...root.querySelectorAll('[data-act="pick-meter"]')].find((b) => /HM-800/.test(b.textContent)).dispatchEvent(new w.MouseEvent("click", { bubbles: true, composed: true })); await wait(40);
+must("...one click opens the plug-in solar form with its sensor", /Add plug-in solar/.test(root.querySelector(".modal h2").textContent) && root.getElementById("mt-solar").value === "sensor.hm_800_power" && !root.getElementById("mt-grid"));
+el._closeModal();
+el.tab = "meters"; await el._tabLoad(); await wait(20);
+must("Meters: the grid meter is offered, the microinverter is not", /Garage Anker meter/.test(root.textContent) && !/HM-800/.test(root.textContent));
+el._hass.callWS = callWas2;
+el.data = { ...el.data, meters: [{ meter_id: "bal", name: "Balcony", kind: "apsystems_ez1", connection: { host: "x" }, channels: [{ key: "pv", label: "Solar output (both panels)", role: "solar" }] }] };
+el.tab = "inverters"; el._render();
+click('[data-act="edit-meter"][data-id="bal"]'); await wait(30);
+must("Inverters: Edit opens the plug-in solar form", /Edit plug-in solar/.test(root.querySelector(".modal h2").textContent) && root.getElementById("mt-kind").value === "apsystems_ez1");
+let asked = "";
+globalThis.confirm = (q) => { asked = q; return false; };
+click('[data-act="del-meter"]'); await wait(10);
+must("...Remove asks about the solar inverter", /Remove this solar inverter/.test(asked), asked);
+globalThis.confirm = () => true;
+el._closeModal();
+
+// Settings: the switch, off by default, sent with the rest
+el.tab = "settings"; el._render(); await wait(30);
+const sw = root.getElementById("st-solar_curtail");
+must("Settings: a 'Limit plug-in solar output' switch, off by default", sw && sw.type === "checkbox" && sw.checked === !!(payload.get.settings || {}).solar_curtail && !(payload.get.settings || {}).solar_curtail
+  && /Limit plug-in solar output/.test(sw.parentElement.textContent));
 console.log(failures ? `${failures} FAILED` : "all meter form checks passed");
 process.exit(failures ? 1 : 0);

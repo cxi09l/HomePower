@@ -5,8 +5,12 @@ batteries **directly** (no vendor integration needed), shows them in a sidebar p
 charge and discharge.
 
 **Supported manufacturers:** Anker SOLIX, EcoFlow STREAM, AlphaESS, APsystems, FoxESS, GoodWe, HomeWizard, Hoymiles, Huawei, Indevolt, Marstek, Sessy, Sigenergy, SolarEdge, Solis (and the Zonneplan Nexus), SolaX, Sungrow, Sunsynk / Deye, Tesla Powerwall, Victron and Zendure, plus any battery with a Modbus TCP register map or Home Assistant entities. Tesla
-Powerwall, GoodWe and the Anker Solarbank 2 / 3 are driven through their own Home Assistant integration's entities; every
+Powerwall, GoodWe, the Anker Solarbank 2 / 3 and the older Zendure models are driven through their own Home Assistant integration's entities; every
 other one is reached on your network. See [Supported batteries](#supported-batteries) for the models and modes.
+
+**Plug-in solar** (a microinverter with no battery): APsystems EZ1, Hoymiles (through OpenDTU, AhoyDTU or the Hoymiles Wi-Fi
+integration), EcoFlow PowerStream, Enphase, and any kit through a smart plug, read as solar and optionally turned down
+while exporting does harm. See [Plug-in solar](#plug-in-solar).
 
 > **Use as is, at your own risk.** HomePower is provided free, "as is", without warranty of any kind, and no liability is
 > accepted for any loss or damage arising from its use: to batteries, inverters or other equipment, to your home, from
@@ -20,7 +24,7 @@ other one is reached on your network. See [Supported batteries](#supported-batte
 
 **Contents:** [Install](#install) · [Screenshots](#screenshots) · [Use cases](#use-cases) · [Supported batteries](#supported-batteries) · [Getting started](#getting-started) ·
 [How data is updated](#how-data-is-updated) · [How HomePower decides](#how-homepower-decides) · [Schedules](#schedules) · [Goals](#goals) ·
-[Tariff and prices](#tariff-and-prices) · [Grid reading](#grid-reading) · [Smart meters](#smart-meters) · [Sockets](#sockets) · [Solar](#solar) ·
+[Tariff and prices](#tariff-and-prices) · [Grid reading](#grid-reading) · [Smart meters](#smart-meters) · [Plug-in solar](#plug-in-solar) · [Sockets](#sockets) · [Solar](#solar) ·
 [Limits and protection](#limits-and-protection) · [Trying control first](#trying-control-first) · [Taking and handing back control](#taking-and-handing-back-control) ·
 [Modes, scenes and overrides](#modes-scenes-and-overrides) ·
 [Several batteries](#several-batteries) · [Messages and alerts](#messages-and-alerts) · [The panel](#the-panel) ·
@@ -78,15 +82,16 @@ Today at a glance, and each schedule.
 
 ![The Schedules tab: today at a glance, and each schedule](https://raw.githubusercontent.com/raymondjstone/HomePower/develop/docs/images/schedules.png)
 
-### Batteries
+### Inverters
 
-Add, edit and control each battery. A battery made of several packs (an Anker X1's 5 kWh modules) shows them on its card:
+Two parts: inverters **with a battery** (and solar, if they have panels) and inverters with **solar only** (plug-in solar,
+see [Plug-in solar](#plug-in-solar)). Add, edit and control each battery. A battery made of several packs (an Anker X1's 5 kWh modules) shows them on its card:
 how many, their model, the capacity they add up to, the coldest and hottest pack, and each pack's charge (its health, state
 and temperatures on hovering it); its details sheet has a row per pack with its voltage, power, software and serial number.
 A Solarbank shows the capacity it reports with its expansion batteries. Where that is not the capacity HomePower is set to
 (an expansion battery added or removed since), the card says so.
 
-![The Batteries tab: add, edit and control each battery](https://raw.githubusercontent.com/raymondjstone/HomePower/develop/docs/images/batteries.png)
+![The Inverters tab: add, edit and control each battery](https://raw.githubusercontent.com/raymondjstone/HomePower/develop/docs/images/inverters.png)
 
 ### Meters
 
@@ -165,7 +170,8 @@ What people set HomePower up to do, and where each is described:
 | HomeWizard Plug-In Battery | HomeWizard's **local API v2**, through the P1 meter (paired by a button press) | Auto, Hold, Charge (own rate) (not yet verified on hardware) |
 | Tesla Powerwall 2 / 3 | The **Tesla Fleet** or **Teslemetry** integration's entities (Tesla's cloud) | Auto, Hold, Charge (own rate, via the backup reserve) (not yet verified on hardware) |
 | Indevolt SolidFlex / PowerFlex | Its own **local API** (Realtime mode in the Indevolt app), no cloud | Auto, Hold, Charge and Discharge in watts (not yet verified on hardware) |
-| Zendure SolarFlow 800 / 1600 / 2400 / Mix | Its own **local API** (HEMS off in the Zendure app), no cloud | Auto, Hold, Charge and Discharge in watts (not yet verified on hardware) |
+| Zendure SolarFlow 800 / 1600 / 2400 / Mix | Its own **local API** (switch it on by adding HEMS in the Zendure app, then leaving HEMS again; HEMS stays off), no cloud. Found on your network by itself; shows each battery pack. | Auto, Hold, Charge and Discharge in watts (not yet verified on hardware) |
+| Zendure Hub 1200 / 2000, Hyper 2000, ACE 1500, AIO 2400 | Zendure's own **Zendure-HA** integration's entities (its power manager set to Off) | Auto, Hold, Charge and Discharge in watts; a Hub or AIO cannot charge from the grid (not yet verified on hardware) |
 | Marstek Venus E / A / D | Local **Modbus TCP** (a gateway on its RS485 port, or the Venus E v3's own) | Auto, Hold, Charge and Discharge in watts (not yet verified on hardware) |
 | Sessy | Its dongle's **local API** (the login printed on it), no cloud | Auto, Hold, Charge and Discharge in watts (not yet verified on hardware) |
 | Hoymiles MS-A2, HiBattery 1920 AC / 4020 AC / X | The S-Miles **MQTT** service on Home Assistant's own MQTT broker | Auto, Hold, Charge and Discharge in watts (not yet verified on hardware) |
@@ -212,7 +218,7 @@ The four modes mean: **Auto** = the battery runs its own logic; **Charge** / **D
 
 ## Getting started
 
-1. **Add a battery** (panel > Batteries > Add, or Configure > Add battery). Anker batteries are found by a network scan;
+1. **Add a battery** (panel > Inverters > Add battery, or Configure > Add battery). Anker batteries are found by a network scan;
    EcoFlow batteries are listed from your account once you enter your keys. Capacity, power limits and minimum charge are
    read from the battery itself where it reports them. Batteries on your network may also simply turn up as **discovered**
    in Settings > Devices & services: see [Batteries found automatically](#batteries-found-automatically).
@@ -223,8 +229,9 @@ The four modes mean: **Auto** = the battery runs its own logic; **Charge** / **D
    there after HomePower hands the battery back. See [Taking and handing back control](#taking-and-handing-back-control).
 4. **Enter your tariff** (Settings > Tariff & prices) and, if you want peak shaving, the export limit or solar-only
    charging, make sure there is a [grid reading](#grid-reading).
-5. **Add a smart meter** if you have one (the **Meters** tab), and always if you have solar on another inverter:
-   without one HomePower cannot see that solar. See [Smart meters](#smart-meters).
+5. **Add a smart meter** if you have one (the **Meters** tab), and always add solar on another inverter: a clamp on it
+   (a meter's solar part), or the inverter itself (Inverters > *Add plug-in solar*); without one HomePower cannot see that
+   solar. See [Smart meters](#smart-meters) and [Plug-in solar](#plug-in-solar).
 6. **Add schedules or goals.**
 
 The **Setup check** (on Overview until everything is done or dismissed, always on Diagnostics) lists each of these with a
@@ -252,6 +259,11 @@ Batteries can be added by hand as above, or found for you:
   *Add battery*, a couple of minutes after Home Assistant starts and then every 12 hours. It reads only, and never contacts an address HomePower
   already talks to, nor one Anker's own integration is set up to read (an Anker battery accepts one Modbus client at a time). It scans your own subnet only (at most a /24),
   and only private addresses.
+- **Zendure SolarFlow** batteries with their local API switched on announce themselves as well (mDNS `_zendure._tcp`, named
+  after their model and MAC address, which tells two apart and follows one that moves to another address). They are added
+  as *Zendure SolarFlow*. One with no battery pack is plug-in solar, not a battery: adding it says so (add it under
+  Inverters > *Solar only*), and once it is read there it is not offered again, and is followed to a new address. A Zendure smart meter announces itself the
+  same way and is left alone.
 
 A battery found this way appears under **Settings > Devices & services** as *Discovered: HomePower*. Press **Add**, give
 it a name (and, for an Anker Solarbank, pick the model: an X1 is recognised by itself), and it is added
@@ -514,9 +526,10 @@ Meters HomePower can read:
 | Meter | How HomePower reads it | Before you add it |
 |---|---|---|
 | **Anker SOLIX Smart Meter Gen 2** | Directly, over Modbus TCP on your network | In the Anker app open the Smart Meter > Settings and switch on **Modbus TCP**. Note the meter's IP address (your router's device list shows it; give it a fixed address there if you can). |
-| The meter wired to an **Anker SOLIX X1** | Through the X1 itself: the X1 keeps its own copy of the meter's readings, read over the Modbus connection HomePower already has to the X1 (no address, no second connection) | Add the X1 on the Batteries tab. Its meter is then listed under **Found**. |
+| The meter wired to an **Anker SOLIX X1** | Through the X1 itself: the X1 keeps its own copy of the meter's readings, read over the Modbus connection HomePower already has to the X1 (no address, no second connection) | Add the X1 on the Inverters tab. Its meter is then listed under **Found**. |
 | **Shelly** energy meter (Pro 3EM, Pro EM, 3EM, EM...), for example the one an EcoFlow STREAM is paired with | Through Home Assistant's own Shelly integration | Add the Shelly in Settings > Devices & services (Home Assistant usually finds it by itself). |
 | A meter in **Anker's official integration**, or an **EcoFlow Smart Meter** in the EcoFlow-Cloud integration | Through that integration's sensors | Nothing: it is found by itself (below). |
+| **Plug-in solar**: an APsystems EZ1, Hoymiles through OpenDTU, a Zendure SolarFlow with no battery pack, and microinverters in other integrations | See [Plug-in solar](#plug-in-solar) | |
 | **Any other meter or solar inverter** Home Assistant already shows | Its power (W / kW) or energy (kWh) sensors | Have the sensors in Home Assistant. |
 
 ### Adding a meter
@@ -631,6 +644,43 @@ then save):
 - For a bug report, the **Download debug file** button (Diagnostics tab) includes each meter's kind, parts and readings,
   without names, addresses or serial numbers.
 
+## Plug-in solar
+
+Plug-in solar is a solar inverter with **no battery**: a balcony, shed or garden panel kit of up to 800 W plugged into an
+ordinary socket (legal in the UK since 2026; "balcony solar" elsewhere in Europe). HomePower adds each one as a smart meter
+with a **solar** part, so what it makes is counted as solar from another inverter, once: in the house figure, solar used,
+the forecast comparison, room for solar, diversion and the reports.
+
+| Inverter | How HomePower reads it | Output limit |
+|---|---|---|
+| **APsystems EZ1** (EZ1-M and other EZ1 models with the local API) | Directly, over its local API (Local Mode in the AP EasyPower app), no cloud | Yes |
+| **Hoymiles HM / HMS / HMT** on an **OpenDTU** | Directly, over OpenDTU's local API: every inverter on it added up | Yes, with OpenDTU's admin password |
+| Hoymiles on an **OpenDTU or AhoyDTU** sending to Home Assistant over **MQTT** | Found by itself: each inverter's AC power sensor | OpenDTU's non-persistent limit |
+| Hoymiles **HMS-…W-…T** Wi-Fi inverters, DTU-WLite / DTU-Pro | Found by itself (Hoymiles Wi-Fi integration) | No (its limit is persistent) |
+| APsystems EZ1 in Home Assistant's **APsystems** integration | Found by itself | Yes |
+| **EcoFlow PowerStream** 600 / 800 W | Found by itself (EcoFlow-Cloud integration) | No |
+| **Enphase** IQ microinverters behind an Envoy | Found by itself (Enphase Envoy integration) | No |
+| **Zendure SolarFlow 800 / 800 Pro with no battery pack** | Directly, over its local API (or found by itself in Zendure-HA while it has no pack) | Yes, over its local API (working memory only) |
+| **Any other kit** (TSUNESS, UKSOL, Perlight, PatioSun, Deye, Growatt ...) | Plug it into a smart plug that measures power and pick the plug's power sensor, or any sensor for the inverter's output | If you pick a number entity for its limit |
+
+Add one on the **Inverters** tab, under *Solar only*: **Add plug-in solar**, choose the kind and give its IP address (or,
+for any other kit, its output sensor), or click it under **Found** (**Look for plug-in solar** offers microinverters other
+integrations have set up). It is a solar inverter throughout, not a meter: its own device in Home Assistant with its
+*solar power* and *solar energy* sensors, and alerts that name it one (*Solar inverter Balcony has no reading*, under
+Repairs as *solar inverter offline*). The Meters tab keeps meters of the grid, the house and circuits; a meter of solar
+alone is a solar-only inverter too. Use one way in per inverter, or its solar is counted twice. An inverter that runs on
+its panels (an EZ1) and stops answering at night, or at dusk and dawn once its output has faded, is read as 0 W, *asleep*,
+not as an inverter gone.
+
+**Limit plug-in solar output** (Settings, off by default): while exporting costs money (a negative export price) or goes
+over your export limit, HomePower turns the inverter's output limit down by what is still exported after the batteries
+have taken what they can, and puts your own limit back afterwards, when paused, in a test run, when the meter is edited or
+removed and when HomePower stops. It uses only limits kept in the inverter's working memory, changes them at most once every half
+minute, and leaves alone a limit you change yourself. The meter card shows *Output limited to … W* while it holds one.
+
+**Where each figure comes from:** [docs/solar](docs/solar/README.md) has a page per way in: the models, every reading
+(API field or entity), how it is checked and scaled, the output limit's requests, and how limiting decides.
+
 ## Sockets
 
 A **socket** is a sensor Home Assistant already has that measures power used *inside* the house: a smart plug, a
@@ -658,7 +708,7 @@ with the others, marked as that meter's, located under the meter's name, and cha
   battery) already leaves its backup port out of that figure, so nothing is taken off it again: it shows 0 W into
   the house while it only runs the sockets on its port. If that battery is removed, the socket is drawn from the house again.
   If the house itself is wired to run from a battery's backup sockets, tick **Its backup (EPS) sockets power the house** on
-  that battery (Batteries > Edit): sockets on them are then the house's own use, drawn from the house and counted in it.
+  that battery (Inverters > Edit): sockets on them are then the house's own use, drawn from the house and counted in it.
 
 Once there is a socket, the **Flow** chart shows a row of them above the house, each by its name, taking power from it (and those on a
 battery's backup sockets below that battery), and **Unallocated**: the house's use the sockets do not measure, the house's
@@ -886,7 +936,7 @@ A new battery is monitor-only. Two things help decide whether to let HomePower c
   The card shows the last 7 days: about how much money that would have saved (or cost), the energy that would have moved
   differently, and how much more or less it would hold now. It is an estimate: losses in the battery are left out, and the
   would-be battery is kept between its lowest charge and full.
-- **Trial of control** (Batteries tab, on a monitor-only battery: *Trial: 1 day* or *Trial: 7 days*): HomePower switches
+- **Trial of control** (Inverters tab, on a monitor-only battery: *Trial: 1 day* or *Trial: 7 days*): HomePower switches
   control on and walks the battery through it, watching each step: an hour on Hold (it must stop discharging), then an
   hour charging gently at 500 W or less (a battery that picks its own rate, such as an EcoFlow over the cloud, at that rate;
   or discharging, if it is too full to charge; a battery that fills up, or runs down to its lowest, during that hour turns
@@ -924,6 +974,7 @@ is allowed, the first Charge, Discharge or Hold command changes:
 | Zendure, Sessy (local API) | Zendure: AC mode and limits (in working memory). Sessy: active strategy set to API, setpoint | Zendure's mode and limits, Sessy's strategy |
 | Indevolt, Hoymiles, HomeWizard | Indevolt: the realtime command (working memory). Hoymiles: EMS mode mqtt_ctrl and its set point. HomeWizard: the group mode | Nothing: hand-back stops Indevolt, puts Hoymiles back on general and HomeWizard on zero |
 | Tesla Powerwall (entities) | Backup reserve, operation mode (self-consumption), grid charging | All three as they were |
+| Zendure through Zendure-HA (entities) | AC mode, AC input limit and output limit | All three as they were |
 | Generic Modbus map / Home Assistant entities | The mode and power registers or entities you mapped | Nothing is saved: hand-back writes the *Auto* value or option you mapped |
 
 What the battery had is read from the battery itself just before the first change, and saved with HomePower's other
@@ -983,7 +1034,7 @@ battery was "left as it is". EcoFlow's app can take a few minutes to show the se
 - **Tariff comparison (Insights):** HomePower records your grid import and export every half-hour (about 200 days; the half-hourly house load and solar are kept for the what-if below). List other tariffs in Settings > Compare tariffs, one per line (`Octopus Go; peak=0.28; cheap=0.07; window=00:30-05:30; export=0.15; standing=0.45`; rates per kWh, standing per day; a tariff with a peak rate adds `dear=0.42; dear_window=16:00-19:00`), and Insights prices the same recorded usage on each. It is what your house and battery actually did, so a tariff that suits a different battery schedule could do better than shown. A *Month by month* chart shows each tariff's cost per month, and if another tariff would have been cheaper than the first one you list (taken to be the one you are on) for the last three or more complete months, Insights says so and sends one heads-up a day.
 - **Surplus load in cheap hours:** the solar-surplus switch can also be switched on during cheap-rate hours (Settings > Solar surplus).
 - **Anker X1 own limits (experimental, off by default):** mirrors HomePower's import and export limit into the X1's own limit registers so they hold if Home Assistant is down. A limit HomePower wrote itself follows your setting up and down, but never above an installer's limit it took the place of; a limit set by anyone else (an installer's grid-code limit) is only ever tightened, never raised or switched off. When HomePower's limit is no longer wanted (cleared, option off, X1 monitor-only or deleted, HomePower removed) the slot gets back exactly what it had before HomePower first wrote it, so a tightened installer limit returns to the installer's value rather than to off. A limit above 30 kW, more than the X1's limit takes, is not mirrored (treated as none). The addresses (10074-10079) are the ones in Anker's own X1 Modbus protocol document.
-- **Battery details (the cog on a battery card, or *Details* on the Batteries tab):** everything about one battery in one place, laid out like its page in Home Assistant. *Readings now*, a chart of its *Charge level* over the last hour to 3 days, and *HomePower's settings for it*; *Settings you can change*, with the same limits and rules as the vendor's own integration (see below); *On the battery itself*, which is what the battery reports (an Anker's named registers with units, an EcoFlow's values named the way the EcoFlow integration names them); *Why it did that*, one list of what HomePower told it to do and why (with the readings behind each decision: charge, grid, price, cheap rate, backup or away) and what happened (commands sent, results, alerts), newest first, and its firmware changes; and the matching *Home Assistant device* with its controls and sensors. Changes to the battery's own settings always ask first, are checked before anything is sent, and can only be made by an administrator.
+- **Battery details (the cog on a battery card, or *Details* on the Inverters tab):** everything about one battery in one place, laid out like its page in Home Assistant. *Readings now*, a chart of its *Charge level* over the last hour to 3 days, and *HomePower's settings for it*; *Settings you can change*, with the same limits and rules as the vendor's own integration (see below); *On the battery itself*, which is what the battery reports (an Anker's named registers with units, an EcoFlow's values named the way the EcoFlow integration names them); *Why it did that*, one list of what HomePower told it to do and why (with the readings behind each decision: charge, grid, price, cheap rate, backup or away) and what happened (commands sent, results, alerts), newest first, and its firmware changes; and the matching *Home Assistant device* with its controls and sensors. Changes to the battery's own settings always ask first, are checked before anything is sent, and can only be made by an administrator.
   - *Anker Solarbank:* operating mode (only the modes that battery supports), charging limit (80-100 %), discharge limit (0-20 %) and backup reserve (0-100 %, only while the reserve is switched on in the Anker app; kept between the discharge and charging limits).
   - *Anker X1:* work mode, export and import limit mode and value (watts, or percent of rated power), and the comms watchdog (30-3600 s).
   - *EcoFlow STREAM (cloud):* AC 1 and AC 2 outputs, feed-in control, the self-powered and AI operating modes, and the backup reserve level (3-95 %, at least 3 above the discharge limit). The STREAM 5000 series is read-only here for now.
@@ -1224,6 +1275,9 @@ small), so a card has something to show the day it is switched on.
   it until the next period, and every target is put back when HomePower stops, is paused or is in a test run (one a heater
 does not take in time is tried again: the next minute, or at the next start). Within each
   entity's own range and step; one switched off is left alone, and so is a thermostat while it cools (or is in auto).
+- **Limit plug-in solar output** (Settings > Paid export, #498): turns a plug-in solar inverter's
+  output limit down while exporting costs money or goes over the export limit, and back afterwards. See
+  [Plug-in solar](#plug-in-solar) and [docs/solar/limiting-output.md](docs/solar/limiting-output.md).
 - **Good time to use power** (Settings > Advice and extras, #414): three binary sensors, *Cheap rate now*, *Low-carbon
   power now* (the lowest third of the coming day, with a carbon intensity forecast) and *Solar surplus now* (exporting
   at least 300 W, or solar at least 300 W above what the house uses: with batteries holding the grid at 0, the spare
@@ -1240,8 +1294,8 @@ does not take in time is tried again: the next minute, or at the next start). Wi
 | Flow | A live diagram of the house, the grid, solar and each battery, joined by lines whose dots move the way the power is flowing (faster for more), with the live figure on each line and a summary of where the house's power is coming from. A battery's own solar panels are part of that battery: shown in its circle, and in its line into the house, which carries what the battery actually puts out on its AC side (so weak solar its inverter cannot start on is not shown reaching the house). The Solar circle is solar from other inverters. The House figure is what flows in: the grid, plus what each battery puts out, plus other inverters' solar, less what a battery's backup sockets supply. With [sockets](#sockets), a row of them above the house (each by its name, its location under it), those on a battery's backup sockets below that battery, and **Unallocated**, the house's use they do not measure. Click the grid, solar or a battery for its history |
 | Plan | Goals, the price chart with planned charging, planned export, energy kept for dearer hours and grid events, the next 24 hours per battery (as a timeline and *In words*: each instruction with its time and why, and the room left for solar), schedule clashes |
 | Schedules | Add, edit, enable and delete schedules |
-| Batteries | Add, edit and delete batteries; allow control; role, priority, solar panels, whether its meter measures the whole house |
-| Meters | Smart meters on the grid connection or on solar from another inverter: add, test, edit and remove them, the ones found by themselves (*Look for meters* also scans the network), and each one's live readings. See [Smart meters](#smart-meters) |
+| Inverters | **With a battery**: add, edit and delete batteries; allow control; role, priority, solar panels, whether its meter measures the whole house. **Solar only**: plug-in solar (*Add plug-in solar*, *Look for plug-in solar*), each one's live output and the limit HomePower holds. See [Plug-in solar](#plug-in-solar) |
+| Meters | Smart meters on the grid connection, the house or circuits (a meter of solar alone is on the Inverters tab): add, test, edit and remove them, the ones found by themselves (*Look for meters* also scans the network), and each one's live readings. See [Smart meters](#smart-meters) |
 | IHD | **Tariff**: the rate levels the price sensor's last week shows (the Glow display's or the DCC's unit rate), each with its times, price and when it last began, e.g. cheap 23:30–07:30 and peak otherwise, or three or more levels; a price that follows the market is said to have no set times. Your smart meter's in-home display account (Hildebrand Glow) and HomeWizard P1 meters: each meter's usage, cost, export and tariff today, a Glow display's power and register, meter points and displays, Catch up and Clear cache, and taking over from the Hildebrand Glow (DCC) integration. See [In-home displays](#in-home-displays-ihd) |
 | Sockets | Sensors that measure power used inside the house (smart plugs, sub-meters): add, edit and remove them, each one's power now, energy, share of the house and cost today, and the last week. See [Sockets](#sockets) |
 | Insights | Savings today and this month, energy totals, solar forecast against measured solar (by day and by hour), solar self-consumption and cheap-rate share, what exporting pays now, solar strings (Anker X1, EcoFlow), battery health (weekly round-trip efficiency), **Energy check** (each battery's own lifetime counters against what HomePower counted, day by day, and its own round-trip figure: X1, Solarbank, EcoFlow over the cloud), **Readings** (how much of each day each battery could be read, its dropouts and the longest), **Energy dashboard** (which HomePower sensor goes in each slot of Home Assistant's Energy dashboard, whether it is there, and a warning when the same energy is in it twice), long-term history charts. On any chart with a clickable legend, click an item to hide that series and again to show it (also on the Overview power chart). Hover over (or touch) a line chart to see the time and each line's value there; a bar shows its own value |
@@ -1297,7 +1351,7 @@ battery. It has not been tested against a live EcoFlow account.
 
 | Option | Meaning |
 |---|---|
-| **Add a battery** | Name and model, then how to reach it: an address and port (Anker, EcoFlow local; *reverse sign* for a battery whose charge and discharge are the wrong way round), EcoFlow region and developer keys then the battery, a unit ID and register map (generic Modbus), the battery's own connection fields (address, port, unit ID, model, login, MQTT device id: AlphaESS, APsystems, FoxESS, HomeWizard, Hoymiles, Huawei, Indevolt, Marstek, Sessy, Sigenergy, SolarEdge, Solis, SolaX, Sungrow, Sunsynk / Deye, Victron, Zendure), or the Home Assistant entities to use (Tesla Powerwall, GoodWe, Anker Solarbank 2 / 3, or any other). Then capacity, highest charge and discharge power, lowest charge, and whether HomePower may control it |
+| **Add a battery** | Name and model, then how to reach it: an address and port (Anker, EcoFlow local; *reverse sign* for a battery whose charge and discharge are the wrong way round), EcoFlow region and developer keys then the battery, a unit ID and register map (generic Modbus), the battery's own connection fields (address, port, unit ID, model, login, MQTT device id: AlphaESS, APsystems, FoxESS, HomeWizard, Hoymiles, Huawei, Indevolt, Marstek, Sessy, Sigenergy, SolarEdge, Solis, SolaX, Sungrow, Sunsynk / Deye, Victron, Zendure), or the Home Assistant entities to use (Tesla Powerwall, GoodWe, Anker Solarbank 2 / 3, Zendure through Zendure-HA, or any other). Then capacity, highest charge and discharge power, lowest charge, and whether HomePower may control it |
 | **Allow / stop control** | Whether HomePower sends commands to a battery |
 | **Add / change / remove a schedule** | Name, batteries, mode, start and end time or all day, power, stop level, days, a condition entity, where charging comes from (grid, solar, both), and enabled |
 | **Add / remove a goal** | Name, batteries, the charge level and time to reach it, days, and whether to use less grid energy when solar is forecast |

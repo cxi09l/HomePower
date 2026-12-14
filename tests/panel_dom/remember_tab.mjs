@@ -55,6 +55,12 @@ await goTo(p.el, "overview");
 check(localStorage.getItem("homepower.tab") === "overview", "going back to Overview is kept too");
 p.el.remove();
 
+// kept before the Batteries tab became Inverters (#499): opens on Inverters
+localStorage.setItem("homepower.tab", "batteries");
+p = await open(true);
+check(p.el.tab === "inverters" && p.shown() === "inverters" && localStorage.getItem("homepower.tab") === "inverters", "a kept Batteries tab opens as Inverters");
+p.el.remove();
+
 // a kept tab that is not a tab (an older version's, typed in by hand): Overview
 localStorage.setItem("homepower.tab", "nope");
 p = await open(true);

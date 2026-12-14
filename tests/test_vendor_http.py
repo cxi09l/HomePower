@@ -147,7 +147,8 @@ def test_zendure():
     z, saved = FakeZendure(), []
     d = ZendureDriver(cfg("zendure"), z, on_orig=saved.append)
     a = run(d.read())
-    assert a.soc == 64 and a.power_w == 250 and a.ac_w == 50 and a.pv_w == 300 and abs(a.temp_c - 24.95) < 0.06 and a.mode is Mode.AUTO
+    assert a.soc == 64 and a.power_w == 250 and a.ac_w == 50 and a.pv_w == 300 and a.temp_c == 25.0 and a.mode is Mode.AUTO
+    assert a.packs == ()
     assert a.set_power_w is None
     assert "flag" not in d.last_quota
     run(d.apply(Desired(Mode.CHARGE, 1200)))
@@ -181,6 +182,46 @@ def test_zendure():
     assert not run(d.read()).online
     with pytest.raises(LocalApiError, match="port 80"):
         run(d.probe())
+
+
+def test_zendure_battery_packs():
+    """#500: each pack in packData, for the packs table; the battery's temperature is its coldest pack's."""
+    from core.models import Pack
+    from hp.drivers.zendure import kelvin10, packs
+    z = FakeZendure()
+    report = z.handle
+
+    def with_packs(method, path, query, body):
+        code, data = report(method, path, query, body)
+        if path == "/properties/report":
+            data["packData"] = [
+                {"sn": "AB2000X1", "socLevel": 70, "state": 1, "power": 300, "maxTemp": 2961, "totalVol": 4850, "softVersion": 4113,
+                 "heatState": 0},
+                "junk",
+                {"sn": "", "socLevel": 66, "state": 2, "power": 250, "maxTemp": 2891, "totalVol": 51, "heatState": 1},
+                {"socLevel": None, "state": None, "power": None, "maxTemp": 0, "totalVol": 0}]
+        return code, data
+    z.handle = with_packs
+    a = run(ZendureDriver(cfg("zendure"), z).read())
+    assert a.temp_c == 16.0 and len(a.packs) == 3
+    assert a.packs[0] == Pack(n=1, serial="AB2000X1", software="4113", status="charging", voltage_v=48.5, power_w=300, soc=70, temp_max_c=23.0)
+    assert a.packs[1] == Pack(n=3, status="heating", voltage_v=51, power_w=-250, soc=66, temp_max_c=16.0)
+    assert a.packs[2] == Pack(n=4)
+    assert packs(None) == () and kelvin10(None) is None and kelvin10(2731) == 0.0
+    assert packs([{"state": 0, "power": 5}])[0].status == "standby" and packs([{"state": 7}])[0].status is None
+
+
+def test_a_zendure_with_no_battery_pack_is_not_added_as_a_battery():
+    """#502: a SolarFlow reporting no pack is plug-in solar: its Test says so, without the 'is this its address' hint."""
+    z = FakeZendure()
+    z.props["packNum"] = 0
+    assert run(ZendureDriver(cfg("zendure"), z).probe())["soc"] == 64      # a charge level: a pack asleep, still a battery
+    z.props["electricLevel"] = 0
+    with pytest.raises(LocalApiError, match="no battery pack") as e:
+        run(ZendureDriver(cfg("zendure"), z).probe())
+    assert "port 80" not in str(e.value)
+    z.props["packNum"] = 2
+    assert run(ZendureDriver(cfg("zendure"), z).probe())["serial"] == "ZEN123"
 
 
 def test_zendure_writes_its_serial_first():
@@ -374,3 +415,19 @@ def test_zendure_hands_back_before_its_first_read():
     z = FakeZendure()
     run(ZendureDriver(cfg("zendure"), z, orig={"acMode": 1, "inputLimit": 0, "outputLimit": 800}).apply(Desired(Mode.AUTO)))
     assert [p for _, p, *_ in z.asked] == ["/properties/report", "/properties/write"]
+
+
+def test_zendure_charge_at_0_w_and_no_mode_to_hand_back():
+    """A charge HomePower sent at 0 W reads back as that charge (not sent again every cycle); an AC mode the SolarFlow did not
+    report is not written back as 0 on Auto."""
+    z = FakeZendure()
+    d = ZendureDriver(cfg("zendure"), z)
+    run(d.apply(Desired(Mode.CHARGE, 0)))
+    z.props.update(acMode=1, inputLimit=0)
+    a = run(d.read())
+    assert a.mode is Mode.CHARGE and a.set_power_w == 0
+    z.props.update(acMode=2, outputLimit=0)
+    assert run(ZendureDriver(cfg("zendure"), z).read()).mode is Mode.AUTO          # not HomePower's: the device's own
+    d2 = ZendureDriver(cfg("zendure"), z, orig={"acMode": 0, "inputLimit": 0, "outputLimit": 300})
+    run(d2.apply(Desired(Mode.AUTO)))
+    assert z.asked[-1][3]["properties"] == {"inputLimit": 0, "outputLimit": 300, "smartMode": 0}

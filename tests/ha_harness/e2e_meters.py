@@ -112,6 +112,17 @@ async def main():
     assert dup[0] == "err" and "already exists" in dup[2], dup
     bad = await call("homepower/meter/save", meter={**anker, "meter_id": "x", "connection": {}})
     assert bad[0] == "err" and "IP address" in bad[2], bad
+    import aiohttp
+    from homeassistant.helpers import aiohttp_client
+    session = aiohttp.ClientSession()                # (Home Assistant's own needs its network set up: a plain one here)
+    real_session, aiohttp_client.async_get_clientsession = aiohttp_client.async_get_clientsession, lambda hass: session
+    dtu = await must("homepower/meter/save", meter={"meter_id": "dtu", "name": "DTU", "kind": "opendtu",
+                                                    "connection": {"host": "127.0.0.1", "port": 1, "password": "s3cret"}}, new=True)
+    assert dtu["connection"]["password"] == "" and dtu["connection"]["secret_saved"], dtu       # (#496: never back to the browser)
+    assert mgr.meters["dtu"]["connection"]["password"] == "s3cret"
+    await must("homepower/meter/delete", meter_id="dtu")
+    aiohttp_client.async_get_clientsession = real_session
+    await session.close()
 
     # a Shelly Pro EM as Home Assistant's Shelly integration registers it: two clamps, plus a relay with a power reading
     assert (await must("homepower/meter/shelly"))["devices"] == []        # none yet: nothing listed, no error
@@ -174,10 +185,42 @@ async def main():
     # the sensor platform: each meter's sensors; one for a channel no longer used is removed; the device gets the meter's details
     added = []
     entry.async_on_unload = lambda f: None
+    # the Shed meter (solar alone) as it was kept before #499, a meter: its old sensor and device go at start
+    from custom_components.homepower.entity import meter_identifier as _mi
+    from homeassistant.helpers import entity_registry as _er
+    _reg = _er.async_get(hass)
+    old_dev = dreg.async_get_or_create(config_entry_id="e1", identifiers={_mi("e1", "shed")}, name="HomePower Shed Shelly")
+    old_ent = _reg.async_get_or_create("sensor", "homepower", "e1_meter:shed_solar", config_entry=entry, device_id=old_dev.id,
+                                       suggested_object_id="shed_shelly_solar_power").entity_id
+    _reg.async_update_entity(old_ent, name="My shed panels")                    # something the user changed
+    both_old = _reg.async_get_or_create("sensor", "homepower", "e1_meter:shed_solar_in", config_entry=entry).entity_id
+    both_new = _reg.async_get_or_create("sensor", "homepower", "e1_inverter:shed_solar_in", config_entry=entry).entity_id
     await S.async_setup_entry(hass, entry, lambda ents: added.extend(ents))
-    ids = sorted(e.unique_id for e in added if e.unique_id.startswith("e1_meter:"))
-    assert ids == ["e1_meter:house_ct1", "e1_meter:house_ct2", "e1_meter:house_grid", "e1_meter:house_grid_in", "e1_meter:house_grid_out",
-                   "e1_meter:house_solar", "e1_meter:house_solar_in", "e1_meter:shed_solar", "e1_meter:shed_solar_in"], ids
+    moved = _reg.async_get(old_ent)
+    assert moved is not None and moved.unique_id == "e1_inverter:shed_solar" and moved.entity_id == "sensor.shed_shelly_solar_power" \
+        and moved.name == "My shed panels", moved                               # moved, not made again: its id, history and name stay
+    assert _di({"identifiers": dreg.async_get(old_dev.id).identifiers}, "identifiers") == {("homepower", "e1_inverter:shed")}
+    assert _reg.async_get(both_old) is None and _reg.async_get(both_new) is not None    # kept under both: the new name's stays
+    # ...a device under both names: the old one goes
+    dup = dreg.async_get_or_create(config_entry_id="e1", identifiers={_mi("e1", "dup")}, name="Dup")
+    dreg.async_get_or_create(config_entry_id="e1", identifiers={_mi("e1", "dup", True)}, name="Dup")
+    coord.meters.append(({"meter_id": "dup", "name": "Dup", "kind": "entities", "channels": [{"key": "sensor.dup", "entity": "sensor.dup", "role": "solar"}]}, None))
+    coord.async_update_listeners()
+    assert dreg.async_get(dup.id) is None
+    coord.meters.pop()
+    # moving them failing leaves them as they are (and the sensors are still added)
+    from unittest import mock as _mock
+    coord.meters.append(({"meter_id": "dup2", "name": "Dup2", "kind": "entities", "channels": [{"key": "sensor.dup2", "entity": "sensor.dup2", "role": "solar"}]}, None))
+    with _mock.patch.object(_reg, "async_get_entity_id", side_effect=RuntimeError("registry")):
+        coord.async_update_listeners()
+    assert any(e.unique_id == "e1_inverter:dup2_solar" for e in added)
+    coord.meters.pop()
+    ids = sorted(e.unique_id for e in added if e.unique_id.startswith(("e1_meter:", "e1_inverter:")) and ":dup" not in e.unique_id)
+    assert ids == ["e1_inverter:shed_solar", "e1_inverter:shed_solar_in",          # solar alone: a solar-only inverter (#499)
+                   "e1_meter:house_ct1", "e1_meter:house_ct2", "e1_meter:house_grid", "e1_meter:house_grid_in", "e1_meter:house_grid_out",
+                   "e1_meter:house_solar", "e1_meter:house_solar_in"], ids
+    shed_dev = next(e for e in added if e.unique_id == "e1_inverter:shed_solar").device_info
+    assert _di(shed_dev, "identifiers") == {("homepower", "e1_inverter:shed")}, shed_dev
     # energy for the Energy dashboard: an Anker meter's grid from its own counters, solar added up by HomePower; the house's use
     by_uid = {e.unique_id: e for e in added}
     # an Anker meter's grid energy: what its own counters add from now on (12345.6 kWh bought before is no use to a dashboard)
@@ -222,7 +265,8 @@ async def main():
     did = next(iter(mgr.devices))
     assert en["grid_in"] and en["grid_out"] and en["solar"] and en["solar_used"] and en["house"], en
     assert en["batteries"][did]["in"] and en["batteries"][did]["out"], en["batteries"]
-    assert en["meters"]["house"]["grid_in"] and en["meters"]["house"]["solar_in"] and en["meters"]["shed"]["grid_in"] is None, en["meters"]
+    assert en["meters"]["house"]["grid_in"] and en["meters"]["house"]["solar_in"] and en["meters"]["shed"]["grid_in"] is None \
+        and en["meters"]["shed"]["solar_in"], en["meters"]          # (a solar-only inverter's, under its own name)
     from custom_components.homepower.entity import meter_identifier
     house_dev = dreg.async_get_or_create(config_entry_id="e1", identifiers={meter_identifier("e1", "house")}, name="HomePower House meter")
     ereg.async_get_or_create("sensor", "homepower", "e1_meter:house_solar", config_entry=None, device_id=house_dev.id)
@@ -240,6 +284,35 @@ async def main():
     await must("homepower/meter/save", meter={**mgr.meters["house"], "channels": [{"key": "ct1", "role": "grid"}, {"key": "ct2", "role": "solar"}]})
     coord.async_update_listeners()
     assert [e.unique_id for e in added[before:]] == ["e1_meter:house_solar", "e1_meter:house_solar_in"], [e.unique_id for e in added[before:]]   # back again (power and energy)
+    await coord.async_refresh()
+
+    # a solar-only inverter given a grid part becomes a meter: its sensors and device are made again as a meter's, and back (#499)
+    inv_dev = dreg.async_get_or_create(config_entry_id="e1", identifiers={meter_identifier("e1", "shed", True)}, name="HomePower Shed Shelly")
+    for sfx in ("solar", "solar_in"):
+        ereg.async_get_or_create("sensor", "homepower", f"e1_inverter:shed_{sfx}", config_entry=entry, device_id=inv_dev.id)
+    shed_was = mgr.meters["shed"]
+    before = len(added)
+    await must("homepower/meter/save", meter={**shed_was, "channels": [{**shed_was["channels"][0], "role": "grid"}, shed_was["channels"][1]]})
+    coord.async_update_listeners()
+    assert sorted(e.unique_id for e in added[before:]) == ["e1_meter:shed_grid", "e1_meter:shed_grid_in", "e1_meter:shed_grid_out",
+                                                           "e1_meter:shed_solar", "e1_meter:shed_solar_in"], [e.unique_id for e in added[before:]]
+    assert ereg.async_get_entity_id("sensor", "homepower", "e1_inverter:shed_solar") is None and dreg.async_get(inv_dev.id) is None
+    meter_dev = dreg.async_get_or_create(config_entry_id="e1", identifiers={meter_identifier("e1", "shed")}, name="HomePower Shed Shelly")
+    ereg.async_get_or_create("sensor", "homepower", "e1_meter:shed_grid", config_entry=entry, device_id=meter_dev.id)
+    before = len(added)
+    await must("homepower/meter/save", meter=shed_was)
+    coord.async_update_listeners()
+    assert sorted(e.unique_id for e in added[before:]) == ["e1_inverter:shed_solar", "e1_inverter:shed_solar_in"], [e.unique_id for e in added[before:]]
+    assert ereg.async_get_entity_id("sensor", "homepower", "e1_meter:shed_grid") is None and dreg.async_get(meter_dev.id) is None
+    # the old device cannot be removed (the device registry failing): the sensors are still made again under the new name
+    from unittest import mock as _m2
+    before = len(added)
+    with _m2.patch.object(S.dr, "async_get", side_effect=RuntimeError("device registry")):
+        await must("homepower/meter/save", meter={**shed_was, "channels": [{**shed_was["channels"][0], "role": "grid"}, shed_was["channels"][1]]})
+        coord.async_update_listeners()
+    assert "e1_meter:shed_grid" in [e.unique_id for e in added[before:]], [e.unique_id for e in added[before:]]
+    await must("homepower/meter/save", meter=shed_was)
+    coord.async_update_listeners()
     await coord.async_refresh()
 
     # solar energy and the house's use include the other solar
@@ -301,10 +374,18 @@ async def main():
     coord.meter_readings["shed"] = MeterReading(online=True, channels={"sensor.shelly_ch1_power": -450.0}, missing=("solar",))
     await coord._check_meter_alerts(base + 400)
     await coord._check_meter_alerts(base + 400 + 5 * 60.0 + 1)
-    assert notes[-1][:2] == ("meteroffline:shed", True) and "solar part has no reading" in notes[-1][2] and "next source" not in notes[-1][2], notes[-1]
+    assert notes[-1][:2] == ("solaroffline:shed", True) and "solar part has no reading" in notes[-1][2] and "next source" not in notes[-1][2], notes[-1]
+    assert notes[-1][2].startswith("Solar inverter Shed Shelly has no reading"), notes[-1][2]          # a solar-only inverter, named one (#499)
+    assert coord.alert_label("solaroffline:shed") == "solar inverter Shed Shelly - solar inverter offline", coord.alert_label("solaroffline:shed")
     await coord.async_refresh()                  # its real reading again: cleared
     await coord._check_meter_alerts(base + 1200)
-    assert notes[-1][:2] == ("meteroffline:shed", False), notes[-1]
+    assert notes[-1][:2] == ("solaroffline:shed", False) and notes[-1][2] == "Solar inverter Shed Shelly is reading again.", notes[-1]
+    # an alert under the name a meter no longer has (it became a solar-only inverter, or stopped being one) goes
+    coord.alerts.observe("meteroffline:shed", True, 0.0, 0.0)
+    coord.alerts.observe("solaroffline:house", True, 0.0, 0.0)
+    coord.set_meters(list(coord.meters))
+    await hass.async_block_till_done()
+    assert not {"meteroffline:shed", "solaroffline:house"} & set(coord.alerts.keys()), coord.alerts.keys()
 
     # a meter removed while its alert is up takes the alert with it
     coord.alerts.observe("meteroffline:gone", True, 0.0, 0.0)
@@ -366,12 +447,12 @@ async def main():
     coord.meter_readings["kwh"] = waiting
     await coord._check_meter_alerts(base + 2000)
     await coord._check_meter_alerts(base + 2000 + 10 * 60.0)
-    assert "meteroffline:kwh" not in coord.alerts.active(), coord.alerts.active()
+    assert "solaroffline:kwh" not in coord.alerts.active(), coord.alerts.active()
     coord.meter_readings["kwh"] = MeterReading(online=False, error="no reading")       # a real fault, by contrast, is raised
     await coord._check_meter_alerts(base + 2000 + 11 * 60.0)
     await coord._check_meter_alerts(base + 2000 + 17 * 60.0)
-    assert "meteroffline:kwh" in coord.alerts.active(), coord.alerts.active()
-    coord.alerts.forget("meteroffline:kwh")
+    assert "solaroffline:kwh" in coord.alerts.active(), coord.alerts.active()
+    coord.alerts.forget("solaroffline:kwh")
     coord.meters.pop(); coord.meter_readings.pop("kwh", None)
 
     # the debug file: the meters, with no addresses or serials (names only in the event log, as for batteries)
@@ -489,8 +570,11 @@ async def main():
     await mgr2._store.async_save({**(await mgr2._store.async_load() or {}), "meters": [{"meter_id": "bad", "name": ""}, mgr.meters["house"]]})
     await mgr2.async_load()
     assert set(mgr2.meters) == {"house"}, mgr2.meters
-    res = await must("homepower/import", data={"homepower_export": 1, "meters": [{"meter_id": "junk", "kind": "toaster", "name": "J"}]})
-    assert res["added"]["meters"] == 0 and any("smart meter J" in x for x in res["skipped"]), res
+    res = await must("homepower/import", data={"homepower_export": 1, "meters": [{"meter_id": "junk", "kind": "toaster", "name": "J"},
+                                                                                  {"meter_id": "junk2", "kind": "toaster", "name": "K", "channels": [{"role": "solar"}]},
+                                                                                  {"meter_id": "junk3", "kind": "toaster", "name": "L", "channels": "solar"}]})
+    assert res["added"]["meters"] == 0 and any("smart meter J" in x for x in res["skipped"]) and any("solar inverter K" in x for x in res["skipped"]) \
+        and any("smart meter L" in x for x in res["skipped"]), res
     await mgr._save()
 
     # backup and restore carry the meters

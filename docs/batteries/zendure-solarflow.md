@@ -2,7 +2,14 @@
 
 Profile `zendure_solarflow` · driver `zendure` · connection: **local HTTP API** (port 80, no account, no cloud).
 
-Zendure's zenSDK local API: `GET /properties/report`, `POST /properties/write`. Switch HEMS off in the Zendure app first.
+Zendure's zenSDK local API: `GET /properties/report`, `POST /properties/write`. Switch it on first: in the Zendure app add
+HEMS for the device, then leave HEMS again (newer firmware keeps the local API off until then). HEMS must stay off.
+
+Found by itself: a SolarFlow with its local API on announces itself (mDNS `_zendure._tcp`, named `Zendure-<model>-<MAC>`)
+and is offered in Settings > Devices & services; its MAC address tells two apart and follows one that moves to another
+address. A Zendure smart meter announces itself the same way and is left alone. A SolarFlow with no battery pack
+(`packNum` 0) is refused here, with a pointer to [plug-in solar](../solar/zendure-solarflow.md); one HomePower already reads
+as plug-in solar is not offered.
 
 **Not verified on hardware by HomePower yet:** run Test control before relying on it. The register map / API is from the vendor's documentation and the integrations named below (read for the protocol only, no code taken).
 
@@ -14,7 +21,8 @@ Zendure's zenSDK local API: `GET /properties/report`, `POST /properties/write`. 
 | `power_w` | `outputPackPower` − `packInputPower` (W) | + charging. | Battery card, `… power` sensor, own energy counters, Test control, zero-import. |
 | `ac_w` | `outputHomePower` − `gridInputPower` (W) | + into the house. | The house figure (`core/models.battery_ac_w`). |
 | `pv_w` | `solarInputPower` (W) | — | `… solar power` sensor, solar used. |
-| `temp_c` | `hyperTmp` (0.1 K) | To °C. | Battery temperature (cold-weather checks, health trend). |
+| `temp_c` | The coldest pack's `maxTemp`, else `hyperTmp` (0.1 K from 273.1 K) | To °C: (value − 2731) / 10, as Zendure-HA. | Battery temperature (cold-weather checks, health trend). |
+| `packs` | `packData`: `sn`, `socLevel`, `state` (0 standby, 1 charging, 2 discharging), `heatState`, `power`, `maxTemp`, `totalVol`, `softVersion` | Power signed by its state (+ charging); a voltage over 200 read as 0.01 V. | The packs on the battery card and its sheet. |
 | `mode, set_power_w` | `acMode`, `inputLimit`, `outputLimit` | Auto unless HomePower set it. | Compared with what HomePower wants, to decide whether to send again. |
 
 The battery's sheet (the cog on its card) lists every value read, named as in the vendor's own integration, with units.
@@ -40,5 +48,7 @@ The battery's sheet (the cog on its card) lists every value read, named as in th
 The AC mode changed back, or a limit HomePower set put to 0, means HEMS is on: the next command says so. A limit merely trimmed to the device's own maximum is not that.
 
 HomePower keeps the mode and limits the SolarFlow had across a restart; after a restart while held the device is read as it is (not as Auto), so it is handed back.
+
+Older Zendure devices without this local API (Hub, Hyper 2000, ACE 1500, AIO 2400): see [zendure-ha.md](zendure-ha.md).
 
 See also: [the list of batteries](README.md), [`docs/DESIGN.md`](../DESIGN.md).

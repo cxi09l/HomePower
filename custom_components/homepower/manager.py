@@ -17,7 +17,7 @@ from .adapters.ha_entities import HaEntityAdapter
 from .const import DOMAIN, STORAGE_KEY, STORAGE_VERSION
 from .coordinator import HomePowerCoordinator
 from .core.insights import DEFAULT_SCENES, SceneError, clean_scene
-from .core.meters import meter_from_dict
+from .core.meters import meter_from_dict, solar_only
 from .core.sockets import socket_from_dict
 from .core.models import Desired, Mode
 from .core.profiles import PROFILE_BY_ID
@@ -52,6 +52,7 @@ VENDOR_DRIVERS: dict[str, tuple[str, str, str]] = {
     "indevolt": ("indevolt", "IndevoltDriver", "http"),
     "homewizard_battery": ("homewizard_battery", "HomeWizardBatteryDriver", "homewizard"),
     "hoymiles": ("hoymiles", "HoymilesDriver", "hass"), "tesla_powerwall": ("powerwall", "PowerwallDriver", "hass+orig"),
+    "zendure_ha": ("zendure_ha", "ZendureHaDriver", "hass+orig"),
 }
 from .drivers.modbus_generic import GenericModbusDriver
 from .manager_details import DetailsMixin
@@ -848,7 +849,9 @@ class HomePowerManager(MetersMixin, SocketsMixin, IhdMixin, DetailsMixin, Backup
                     "energy": {"grid_in": find("energy_grid_in"), "grid_out": find("energy_grid_out"), "solar": find("energy_pv_in"), "solar_used": find("energy_pv_used_in"),
                                "house": find("energy_load_in"),
                                "batteries": {d: {"in": find(f"energy_bat_{d}_in"), "out": find(f"energy_bat_{d}_out")} for d in self.devices},
-                               "meters": {m: {k: find(f"meter:{m}_{k}") for k in ("grid_in", "grid_out", "solar_in")} for m in self.meters}}}
+                               # (a solar-only inverter's under its own name, #499: entity.meter_unique_id)
+                               "meters": {m: {k: find(f"{'inverter' if solar_only(mm) else 'meter'}:{m}_{k}") for k in ("grid_in", "grid_out", "solar_in")}
+                                          for m, mm in self.meters.items()}}}
         except Exception:  # noqa: BLE001
             _LOGGER.debug("entity id lookup failed", exc_info=True)
             return {}

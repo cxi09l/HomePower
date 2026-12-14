@@ -60,7 +60,7 @@ const app = () => root.getElementById("app");
 must("panel loaded its data", el._loaded === true && el.data.devices.length === 1, JSON.stringify(el._loadError));
 
 const bad = (text) => /undefined|NaN|\[object Object\]|null%/.test(text);
-for (const tab of ["overview", "plan", "schedules", "batteries", "insights", "diagnostics", "settings"]) {
+for (const tab of ["overview", "plan", "schedules", "inverters", "insights", "diagnostics", "settings"]) {
   el.tab = tab; el._modal = null;
   await el._tabLoad();
   try { el._render(); } catch (e) { console.log("RENDER THREW on", tab, String(e.stack).split("\n").slice(0, 4).join(" | ")); }
@@ -106,7 +106,7 @@ for (const tab of ["overview", "plan", "schedules", "batteries", "insights", "di
   hass.devices = { hd1: { id: "hd1", name: "Garage Anker", manufacturer: "Anker", model: "X1", serial_number: "sn123", sw_version: "1.2" } };
   hass.entities = { "number.garage_export_limit": { entity_id: "number.garage_export_limit", device_id: "hd1" }, "sensor.garage_temp": { entity_id: "sensor.garage_temp", device_id: "hd1", entity_category: "diagnostic" }, "sensor.garage_soc": { entity_id: "sensor.garage_soc", device_id: "hd1" } };
   hass.states = { "number.garage_export_limit": { state: "3000", attributes: { friendly_name: "Garage Anker Export limit", min: 0, max: 5000, step: 100, unit_of_measurement: "W" } }, "sensor.garage_temp": { state: "31", attributes: { friendly_name: "Garage Anker Temperature", unit_of_measurement: "°C" } }, "sensor.garage_soc": { state: "62", attributes: { friendly_name: "Garage Anker State of charge", unit_of_measurement: "%" } } };
-  el.tab = "batteries"; el._modal = null; el._render();
+  el.tab = "inverters"; el._modal = null; el._render();
   await el._batteryDetails(id);
   const m = root.getElementById("modal"), txt = m.textContent;
   must("details sheet shows the battery's named settings", /Work mode/.test(txt) && /third-party control/.test(txt) && /Export power limit mode/.test(txt));
@@ -190,7 +190,7 @@ for (const tab of ["overview", "plan", "schedules", "batteries", "insights", "di
     "sensor.garage_temp": { state: "31", attributes: { friendly_name: "Garage Anker Temp", unit_of_measurement: "°C" } },
   };
   globalThis.__details = { actual: {}, serial: "SN123", registers: [], settings: [] };
-  el.tab = "batteries"; el._modal = null; el._render();
+  el.tab = "inverters"; el._modal = null; el._render();
   await el._batteryDetails(id);
   const q = (eid) => modal().querySelector(`[data-act="ha-set"][data-eid="${eid}"]`);
   root.getElementById("ha-select.garage_mode").value = "Eco"; await press(q("select.garage_mode"));
@@ -274,7 +274,7 @@ for (const tab of ["overview", "plan", "schedules", "batteries", "insights", "di
   dev0.max_discharge_w = 0; el._lastHtml = ""; el._render();
   const t = app().textContent;
   must("one that cannot shows only its max in, never '0 W out'", /max [\d.]+ k?W in/.test(t) && !/0 W out/.test(t), t.slice(0, 300));
-  el.tab = "batteries"; el._lastHtml = ""; el._render();
+  el.tab = "inverters"; el._lastHtml = ""; el._render();
   const bt = app().textContent;
   must("...on the Batteries tab too", / in · min SOC/.test(bt) && !/0 W out/.test(bt), bt.slice(0, 300));
   el.tab = "overview";

@@ -2,9 +2,13 @@
 export default (U) => {
   const { MODES, SERIES, DAYS, esc, fmtW, fmtKwh, slug, CSS, _t, en } = U;
   return {
-  // ---- batteries tab -----------------------------------------------------
-  _batteries() {
-    const head = `<div class="bar-actions"><h2>${_t("batteries.batteries")}</h2><button class="btn pri" data-act="add-battery"><ha-icon icon="mdi:plus"></ha-icon>${_t("batteries.add_battery")}</button></div>`;
+  // ---- inverters tab (#499): inverters with a battery, then solar-only ones (plug-in solar) ---------------------------
+  _inverters() {
+    return `<h2>${_t("batteries.inverters")}</h2>` + this._batteryCards() + this._solarInverters();
+  },
+
+  _batteryCards() {
+    const head = `<div class="bar-actions"><h3>${_t("batteries.with_a_battery")}</h3><button class="btn pri" data-act="add-battery"><ha-icon icon="mdi:plus"></ha-icon>${_t("batteries.add_battery")}</button></div>`;
     if (!this.data.devices.length) return head + `<div class="card empty"><ha-icon icon="mdi:home-battery-outline"></ha-icon><h3>${_t("batteries.no_batteries_yet")}</h3>${_t("batteries.homepower_controls_your_batteries_through_the")}<button class="btn pri" data-act="add-battery">${_t("batteries.add_your_first_battery")}</button></div>`;
     const cards = this.data.devices.map((d, i) => {
       const r = this._reading(d);
@@ -33,10 +37,17 @@ export default (U) => {
     const head = [_t("batteries.packs_installed", { n: packs.length }), esc(models), kwh ? fmtKwh(kwh * 1000) : "", temps].filter(Boolean).join(" · ");
     const chips = packs.map((p) => {
       const tip = [p.model, p.soh != null ? _t("batteries.pack_health", { p0: p.soh }) : "", this._packStatus(p.status),
-        p.temp_min_c != null ? _t("batteries.pack_temps", { lo: p.temp_min_c, hi: p.temp_max_c ?? p.temp_min_c }) : ""].filter(Boolean).join(" · ");
+        this._packTemp(p)].filter(Boolean).join(" · ");
       return `<span class="chip" title="${esc(tip)}">${_t("batteries.pack_chip", { n: p.n, p0: p.soc != null ? Math.round(p.soc) + "%" : "–" })}</span>`;
     }).join(" ");
     return sub(`<b>${_t("batteries.battery_packs")}</b>: ${head}<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px">${chips}</div>`) + off;
+  },
+
+  // A pack's temperatures: its coldest and warmest (an X1's), or the one it reports (a Zendure pack's warmest cell).
+  _packTemp(p) {
+    const lo = p.temp_min_c ?? p.temp_max_c, hi = p.temp_max_c ?? p.temp_min_c;
+    if (lo == null) return "";
+    return lo === hi ? _t("batteries.pack_temp", { p0: lo }) : _t("batteries.pack_temps", { lo, hi });
   },
 
   _packStatus(s) {
@@ -54,7 +65,7 @@ export default (U) => {
     const rows = packs.map((p) => `<tr><th>${p.n}</th><td>${c(p.model)}</td><td>${p.capacity_kwh != null ? fmtKwh(p.capacity_kwh * 1000) : ""}</td>
       <td>${c(p.soc != null ? Math.round(p.soc) : null, "%")}</td><td>${c(p.soh, "%")}</td><td>${this._packStatus(p.status)}</td>
       <td>${c(p.voltage_v != null ? p.voltage_v.toFixed(1) : null, " V")}</td><td>${pw(p.power_w)}</td>
-      <td>${p.temp_min_c != null ? _t("batteries.pack_temps", { lo: p.temp_min_c, hi: p.temp_max_c ?? p.temp_min_c }) : ""}</td><td>${c(p.software)}</td><td>${c(p.serial)}</td></tr>`).join("");
+      <td>${this._packTemp(p)}</td><td>${c(p.software)}</td><td>${c(p.serial)}</td></tr>`).join("");
     return `<div class="tblw"><table class="tbl"><tr><th>${_t("batteries.pack")}</th><th>${_t("details.model")}</th><th>${_t("details.capacity")}</th><th>${_t("details.charge")}</th><th>${_t("batteries.pack_health_head")}</th><th>${_t("details.status")}</th><th>${_t("batteries.pack_voltage")}</th><th>${_t("batteries.pack_power_now")}</th><th>${_t("details.temperature")}</th><th>${_t("details.software_version")}</th><th>${_t("batteries.pack_serial")}</th></tr>${rows}</table></div>
       <p class="sub" style="font-size:12px;color:var(--secondary-text-color)">${_t("batteries.packs_note")}</p>`;
   },

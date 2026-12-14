@@ -25,6 +25,7 @@ HomePower works out from it, and where it is used (sensors, panel, planning, con
 | [Tesla Powerwall 2 / 3](tesla-powerwall.md) | Tesla | Another integration's entities |
 | [Indevolt SolidFlex / PowerFlex](indevolt.md) | Indevolt | Local HTTP API |
 | [Zendure SolarFlow](zendure-solarflow.md) | Zendure | Local HTTP API |
+| [Zendure Hub / Hyper / ACE / AIO](zendure-ha.md) | Zendure | Another integration's entities |
 | [Marstek Venus E / A / D](marstek-venus.md) | Marstek | Local Modbus TCP |
 | [Sessy](sessy.md) | Sessy | Local HTTP API |
 | [Hoymiles MS-A2 / HiBattery](hoymiles.md) | Hoymiles | MQTT (Home Assistant's broker) |
