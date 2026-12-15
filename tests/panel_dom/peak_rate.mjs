@@ -27,7 +27,7 @@ const $ = (s) => el.shadowRoot.querySelector(s);
 const click = (node) => node.dispatchEvent(new w.MouseEvent("click", { bubbles: true, composed: true }));
 const tick = () => new Promise((r) => setTimeout(r, 20));
 const text = () => el.shadowRoot.textContent;
-const hm = (iso) => new Date(iso).toLocaleTimeString([], el._tzOpt({ hour: "2-digit", minute: "2-digit" }));
+const hm = (iso) => new Date(iso).toLocaleTimeString("en-GB", el._tzOpt({ hour: "2-digit", minute: "2-digit" }));
 const until = new Date(+t0 + 2 * 3600e3).toISOString(), next = new Date(+t0 + 5 * 3600e3).toISOString();
 
 // ---- Overview: the price tile
