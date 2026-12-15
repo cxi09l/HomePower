@@ -131,8 +131,9 @@ def grid_order_text(v: Any) -> str:
     return ",".join(on + [f"-{x}" for x in GRID_SOURCES if x in off])
 
 
-def parse_windows(v: str) -> list[tuple[time, time]]:
-    """'13:00-16:00, 22:00-00:00' -> [(13:00, 16:00), (22:00, 00:00)]."""
+def parse_windows(v: str, same_ok: bool = False) -> list[tuple[time, time]]:
+    """'13:00-16:00, 22:00-00:00' -> [(13:00, 16:00), (22:00, 00:00)]. (same_ok: a window that starts where it ends is left
+    for the caller to refuse in its own words.)"""
     out = []
     for part in str(v or "").replace(";", ",").split(","):
         part = part.strip()
@@ -142,7 +143,7 @@ def parse_windows(v: str) -> list[tuple[time, time]]:
         if len(bits) != 2:
             raise SettingsError(f"'{part}' is not a time range (HH:MM-HH:MM)")
         a, b = _t(bits[0].strip()), _t(bits[1].strip())
-        if a is None or b is None or a == b:
+        if a is None or b is None or (a == b and not same_ok):
             raise SettingsError(f"'{part}' is not a time range (HH:MM-HH:MM)")
         out.append((a, b))
     return out
