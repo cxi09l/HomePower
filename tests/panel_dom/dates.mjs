@@ -21,6 +21,9 @@ const U = await import(pathToFileURL(path.join(FRONT, "panel-util.js")).href + T
 must("a day is shown day first", U.fmtDay("2026-12-01") === "01-12-2026");
 must("a month is shown month then year", U.fmtDay("2026-12") === "12-2026");
 must("a day and month only", U.fmtDM("2026-12-01") === "01-12");
+must("a stamp with its zone (as the integration writes them) keeps its time as written",
+  U.fmtDay("2026-11-30T10:00+00:00") === "30-11-2026 10:00" && U.fmtDay("2026-11-30T10:00:05.123456-05:00") === "30-11-2026 10:00:05"
+  && U.fmtDay("2026-11-30T10:00Z") === "30-11-2026 10:00");
 must("a stamp keeps its time", U.fmtDay("2026-12-01 13:05:00") === "01-12-2026 13:05:00" && U.fmtDay("2026-12-01T13:05") === "01-12-2026 13:05");
 must("day, month and time of a stamp", U.fmtDMT("2026-12-01T13:05:00+00:00") === "01-12 13:05" && U.fmtDMT("") === "" && U.fmtDMT(null) === "");
 must("anything else is left as it is", U.fmtDay("today") === "today" && U.fmtDay(null) === "" && U.fmtDM("2026-12") === "2026-12" && U.fmtDM(undefined) === "");

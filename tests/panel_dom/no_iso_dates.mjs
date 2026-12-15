@@ -28,7 +28,7 @@ L.advice = { ...(L.advice || {}),
   losses: { [did]: { days: [{ day: "2026-12-01", in_kwh: 5, out_kwh: 4, loss_kwh: 0.8, cost: 0.11, idle_kwh: 0.1 }] } },
   peak_import: [{ day: "2026-12-01", kwh: 0.8, cost: 0.23, stored_kwh: 25, price: 0.289, from: "22:00", causes: {} }] };
 L.shadow = { [did]: { days: [["2026-12-02", -0.41, 3.2]], cost: -0.41, kwh: 3.2, hours: 3, held_kwh: 0 } };
-L.suppressed = [{ key: "k", label: "An alert", at: "2026-11-30T10:00", active: true }];
+L.suppressed = [{ key: "k", label: "An alert", at: "2026-11-30T10:00+00:00", active: true }];     // (as the integration writes it)
 const lvd = (L.devices || {})[did];
 if (lvd) Object.assign(lvd, { setting_changes: [{ at: "2026-12-15 10:00:00", key: "mode", from: "a", to: "b" }],
   traces: [{ at: "2026-12-15T10:00:00+00:00", mode: "charge", ok: true, peak_w: 1000 }] });

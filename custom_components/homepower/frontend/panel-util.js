@@ -242,8 +242,8 @@ const onFill = (hex) => {
 
 // Dates as they are read here: the day first. "2026-12-01" -> "01-12-2026", a month "2026-12" -> "12-2026", anything else as
 // it is. (Kept year first in the data and in CSV files, which spreadsheets sort; only what is shown is turned round.)
-const fmtDay = (s) => {       // (a time after the day stays: "2026-12-01 13:05:00" -> "01-12-2026 13:05:00")
-  const v = String(s ?? ""), m = v.match(/^(\d{4})-(\d{2})(?:-(\d{2})(?:[ T](\d{2}:\d{2}(?::\d{2})?))?)?$/);
+const fmtDay = (s) => {       // (a time after the day stays, as written: "2026-12-01T13:05+00:00" -> "01-12-2026 13:05")
+  const v = String(s ?? ""), m = v.match(/^(\d{4})-(\d{2})(?:-(\d{2})(?:[ T](\d{2}:\d{2}(?::\d{2})?)(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?)?$/);
   return m ? (m[3] ? `${m[3]}-${m[2]}-${m[1]}${m[4] ? ` ${m[4]}` : ""}` : `${m[2]}-${m[1]}`) : v;
 };
 // ...the day, month and time of a stamp: "2026-12-01T13:05:00+00:00" -> "01-12 13:05" (its time as written)
