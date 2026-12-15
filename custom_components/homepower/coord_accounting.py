@@ -10,7 +10,7 @@ import time
 from datetime import datetime
 
 from .core.models import Actual, Desired, Mode
-from .core.insights import Diverter
+from .core.insights import RECENT_WEEKS, Diverter
 from .core.rates import RateTable, to_main_units
 from .coord_base import _LOGGER, MONEY_SAVED, MONEY_EXPORT, OTHER_SOLAR
 
@@ -316,8 +316,7 @@ class AccountingMixin:
                 did, act = a.config.device_id, actuals.get(a.config.device_id)
                 out = cast(Any, act).own_kwh[1] if own else self.meter.get(f"bat:{did}_out")
                 cycles[did] = full_cycles(out, a.config.caps.capacity_wh)
-                e = self.health.efficiency(did)
-                eff[did] = e[-1][1] if e else None
+                eff[did] = self.health.overall(did, RECENT_WEEKS)     # its last few judged weeks: one alone can be off
             from .core.advice import efficient_first_weights
             if self.settings.power_eff_first and len(self.adapters) > 1:
                 # Settings: lean towards the battery most efficient at the power each would give now (#287): the house's use

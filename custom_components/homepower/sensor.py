@@ -228,7 +228,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
                          AvailablePower(coord, entry, c.device_id, c.name, "charge"), AvailablePower(coord, entry, c.device_id, c.name, "discharge")]
                 if not c.extra.get("house_meter"):           # a Solarbank: its battery heating
                     ents.append(HeatingPower(coord, entry, c.device_id, c.name))
-                if c.kind in EPS_MODELS:                     # the E5000 Pro: its backup port
+                if c.kind in EPS_MODELS or c.extra.get("house_meter"):     # the E5000 Pro and the X1: the backup port
                     ents.append(BackupPortPower(coord, entry, c.device_id, c.name))
                 if c.kind in TOTALS_MODELS:                  # the models Anker publishes them for: its own lifetime totals
                     ents += [AnkerTotal(coord, entry, c.device_id, c.name, k) for k in ANKER_TOTALS]
@@ -469,7 +469,7 @@ class AvailablePower(_LiveReading):
 
 
 class BackupPortPower(_LiveReading):
-    """What a Solarbank's off-grid (backup) port gives now (Anker 10233-10234; the E5000 Pro has it)."""
+    """What an Anker's off-grid (backup) port gives now (10233-10234; the E5000 Pro and the X1 have it)."""
 
     _attr_device_class = SensorDeviceClass.POWER
     _attr_state_class = SensorStateClass.MEASUREMENT
@@ -887,10 +887,12 @@ class NextCheap(_Base):
 
 
 class Efficiency(_BatteryBase):
-    """Round-trip efficiency: energy discharged / energy charged over the battery's recorded life, as HomePower counts it on
-    the battery's AC side. From the battery's own lifetime counters only while HomePower's counting is shown to miss energy
-    (an X1 whose battery-power register reads 0 W while its charge falls): those count at the cells, so their round trip
-    reads near 100 % (#341, the same choice as the Health card's)."""
+    """Round-trip efficiency over the weeks the Health card keeps (about six months): what came out or was kept over what
+    went in, weeks marked as bad data left out, so a faulty spell does not drag it for good. Until a week can be judged,
+    energy discharged / energy charged over the battery's recorded life, as HomePower counts it on the battery's AC side;
+    from the battery's own lifetime counters only while HomePower's counting is shown to miss energy (an X1 whose
+    battery-power register reads 0 W while its charge falls): those count at the cells, so their round trip reads near
+    100 % (#341, the same choice as the Health card's)."""
 
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_native_unit_of_measurement = PERCENTAGE
@@ -901,6 +903,9 @@ class Efficiency(_BatteryBase):
 
     @property
     def native_value(self) -> float | None:
+        weeks = self.coordinator.health.overall(self._did)
+        if weeks is not None:
+            return weeks
         own = (self.coordinator.__dict__.get("_own_last") or {}).get(self._did)     # ((charged, discharged), when)
         from homeassistant.util import dt as dt_util
 

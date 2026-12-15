@@ -43,4 +43,13 @@ if (fld) {
   const after = el.shadowRoot.getElementById(fld.id);
   must("an unsaved Settings edit survives a header-button redraw", after.value === "123456", `${fld.id}: ${after.value} (was ${keep})`);
 } else must("a settings text field exists to test", false);
+// ...and a look at another page of Home Assistant (detached, attached again: the data is reloaded and the page redrawn) too
+if (fld) {
+  const f2 = el.shadowRoot.getElementById(fld.id); f2.value = "654321";
+  el.remove(); await wait(20);
+  el._lastHtml = null;                                   // (so the reload really redraws the page)
+  document.body.appendChild(el); await wait(150);
+  must("an unsaved Settings edit survives the panel being detached and attached again", el.shadowRoot.getElementById(fld.id).value === "654321",
+    el.shadowRoot.getElementById(fld.id).value);
+}
 process.exit(failures ? 1 : 0);

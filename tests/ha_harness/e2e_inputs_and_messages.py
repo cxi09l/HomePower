@@ -259,12 +259,16 @@ async def messages(h):
     coord.usage.days[y] = {"imp": [0.5] * 48, "exp": [0.25] * 48}
     flag = {"tariff": "Other", "current": "Mine", "months": 3, "saved": 4.5}
     coord.tariff_comparison = lambda days: {"monthly": {"cheaper_than_current": flag}}
-    coord.health.efficiency = lambda did: [("w", 88.0)]
+    real_eff = coord.health.efficiency
+    coord.health.efficiency = lambda did: [((monday - timedelta(days=7)).strftime("%G-W%V"), 88.0)]
     coord.trend.warning = lambda did, today=None: "capacity is falling"
     coord.grid_events.outages_since = lambda *a: (2, 15.0)
     text = coord._weekly_digest(monday)
-    for words in ("the batteries saved about", "Imported 24 kWh", "2 grid outages", "88%", "capacity is falling", "Other has been cheaper"):
+    for words in ("the batteries saved about", "Imported 24 kWh", "2 grid outages", "88% last week", "capacity is falling", "Other has been cheaper"):
         assert words in text, (words, text)
+    coord.health.efficiency = lambda did: [("2020-W01", 20.0)]      # an old week's figure is not repeated every week
+    assert "round-trip" not in coord._weekly_digest(monday)
+    coord.health.efficiency = real_eff
     coord.daily.self_consumption = lambda d: 70
     coord.daily.cheap_share = lambda d: 60
     day = coord._daily_summary(monday, {"soc": 50, "stored_kwh": 5, "runtime_h": 4})

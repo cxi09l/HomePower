@@ -158,6 +158,11 @@ async def main():
     assert S.Cycles(coord, entry, "a", "A", 10000).native_value == round(440.0 / (next(x for x in coord.adapters if x.config.device_id == "a").config.caps.capacity_wh / 1000), 1)
     coord._own_last.pop("a")
     assert S.Efficiency(coord, entry, "a", "A").native_value == vals["eff"]
+    # once the Health card has judged weeks, the sensor is their round trip (bad-data weeks left out), not the lifetime one
+    saved_weeks = coord.health.weeks
+    coord.health.weeks = {"2026-W50": {"a": {"in": 10.0, "out": 7.0, "stored": 0.5}}}
+    assert S.Efficiency(coord, entry, "a", "A").native_value == 75.0
+    coord.health.weeks = saved_weeks
     ad = next(x for x in coord.adapters if x.config.device_id == "a")    # control off: the target says so, not what the plan would want
     was = ad.config.extra.get("control_enabled", True); ad.config.extra["control_enabled"] = False
     assert S.BatteryTarget(coord, entry, "a", "A").native_value == "monitor_only"

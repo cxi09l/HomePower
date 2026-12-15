@@ -126,7 +126,7 @@ export default (U) => {
           <span class="hint">${_t("batteries.only_a_battery_that_measures_the")}</span></div>
         <label style="display:flex;gap:6px;align-items:center;margin:4px 0 10px"><input type="checkbox" id="b-backuphouse" ${d.backup_powers_house ? "checked" : ""}>${_t("batteries.its_backup_eps_sockets_power_the")}</label>
         <span class="hint" style="display:block;margin:-6px 0 10px">${_t("batteries.tick_this_if_the_house_is")}</span>
-        <div class="f"><label>${_t("batteries.solar_panels_attached_to_this_battery")}</label><select id="b-solar">${[["auto", _t("batteries.detect_automatically")], ["yes", _t("batteries.yes")], ["no", _t("batteries.no")]].map(([v, l]) => `<option value="${v}" ${(d.solar || "auto") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+        <div class="f"><label>${_t("batteries.solar_panels_attached_to_this_battery")}</label><select id="b-solar">${[["auto", _t("batteries.detect_automatically")], ["yes", _t("batteries.yes")], ["no", _t("batteries.no")]].map(([v, l]) => `<option value="${v}" ${(d.solar || "auto") === v ? "selected" : ""}>${l}</option>`).join("")}</select><span class="hint">${_t("batteries.solar_no_x1_hint")}</span></div>
         <div class="f"><label>${_t("batteries.role")}</label><select id="b-role"><option value="normal" ${d.role !== "reserve" ? "selected" : ""}>${_t("batteries.everyday_used_whenever_the_house_needs")}</option><option value="reserve" ${d.role === "reserve" ? "selected" : ""}>${_t("batteries.reserve_held_back_until_the_other")}</option></select>
           <span class="hint">${_t("batteries.a_reserve_battery_needs_control_allowed")}</span></div></details>
       <h3>${_t("batteries.4_control")}</h3>

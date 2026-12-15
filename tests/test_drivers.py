@@ -199,6 +199,40 @@ def test_x1_grid_limits_only_ever_tighten_and_skip_what_is_already_right():
     asyncio.run(go())
 
 
+def test_x1_percent_limit_is_compared_in_watts_of_its_rated_power():
+    """Limit mode 1 is a percentage of the X1's rated power (10124): 80 % of 12 kW is 9600 W, looser than HomePower's 3680 W
+    (so tightened), 10 % is 1200 W, stricter (left alone). With its rated power unknown, a percent limit is left alone."""
+    async def go():
+        async with fake_anker() as dev:
+            for a in range(10060, 10085):
+                dev.hold.setdefault(a, 0)
+            dev.put(10124, 12000)
+            d = AnkerModbusDriver(cfg(dev.port, house_meter=True))
+            d._order = "big"
+            try:
+                dev.hold[10074], dev.hold[10076] = 1, 80                                 # installer: export at most 80 %
+                mine, orig = {}, {}
+                assert await d.set_grid_limits(None, 3680, mine, orig) == ["export limit 3680 W"]
+                assert dev.hold[10074] == 2 and orig["export"] == [1, 80]
+                assert await d.set_grid_limits(None, 20000, mine, orig) == ["export limit 9600 W"]   # never above the 80 % it had
+                assert await d.set_grid_limits(None, None, mine, orig) == ["export limit back to its own setting"]
+                assert dev.hold[10074] == 1 and dev.hold[10076] == 80
+                dev.hold[10076] = 10                                                     # 10 %: 1200 W, stricter
+                assert await d.set_grid_limits(None, 3680, {}, {}) == [] and dev.hold[10074] == 1
+                del dev.inp[10124], dev.inp[10125]; dev.hold[10076] = 80                 # rated power not answered
+                d2 = AnkerModbusDriver(cfg(dev.port, house_meter=True)); d2._order = "big"
+                try:
+                    assert await d2.set_grid_limits(None, 3680, {}, {}) == [] and dev.hold[10074] == 1
+                    m2, o2 = {"export": 3680}, {"export": [1, 80]}                      # ours, taken from a percent limit
+                    dev.hold[10074], dev.hold[10075], dev.hold[10076] = 2, 0, 3680
+                    assert await d2.set_grid_limits(None, 5000, m2, o2) == []            # its watts unknown: left where it is
+                finally:
+                    await d2.close()
+            finally:
+                await d.close()
+    asyncio.run(go())
+
+
 def test_x1_pv_strings_voltage_current_and_total_power():
     async def go():
         async with fake_anker() as dev:
@@ -247,6 +281,66 @@ def test_x1_extras_from_anker_register_document():
     x1, sb = describe_all(True), describe_all(False)
     assert x1["10064"][2] == "setting" and x1["10156"][2] == "live" and x1["10075"][0].startswith("Export")
     assert sb["60000"][0].startswith("Charge limit") and "60000" not in x1
+
+
+def test_x1_under_third_party_control_reports_no_available_power_and_probe_takes_its_rated_power():
+    """An X1 in VPP mode echoes its command in 10036 / 10038 (40 W while held at 0 W: afewyards/anker-x1-ha): neither a
+    charge cap nor, on Detect, its power limits. Those come from 10124 / 10126; its serial is all 12 registers."""
+    async def go():
+        async with fake_anker() as dev:
+            dev.put(10036, 40); dev.put(10038, 40)
+            dev.put(10124, 12000); dev.put(10126, 11000)
+            serial = "X1SERIAL0123456789AB"
+            for i in range(12):
+                c = serial[2 * i:2 * i + 2].ljust(2, "\0")
+                dev.inp[10100 + i] = ord(c[0]) | (ord(c[1]) << 8)           # low byte first, as an X1 keeps text
+            d = AnkerModbusDriver(cfg(dev.port, house_meter=True))
+            sb = AnkerModbusDriver(cfg(dev.port))
+            try:
+                a = await d.read()
+                assert a.avail_charge_w == 40.0 and a.avail_discharge_w == 40.0      # not under HomePower's control: as read
+                dev.hold[10064] = 3                                                   # third-party (VPP) control
+                a = await d.read()
+                assert a.avail_charge_w is None and a.avail_discharge_w is None
+                b = await sb.read()
+                assert b.avail_charge_w == 40.0                                       # a Solarbank's is its own figure
+                info = await d.probe()
+                assert info["max_charge_w"] == 12000 and info["max_discharge_w"] == 11000
+                assert info["serial"] == serial
+                dev.put(10124, 0); dev.put(10126, 0)                                  # no reading: what it had
+                info = await d.probe()
+                assert info["max_charge_w"] == 40 and info["max_discharge_w"] == 40
+                for a_ in range(10124, 10128):
+                    del dev.inp[a_]                                                   # not answered at all
+                info = await d.probe()
+                assert info["max_charge_w"] == 40 and info["serial"] == serial
+            finally:
+                await d.close(); await sb.close()
+    asyncio.run(go())
+
+
+def test_an_x1_said_to_have_no_panels_reports_no_solar():
+    """Some X1 firmware counts grid overflow as PV with no panels connected, with noise in the strings (afewyards/anker-x1-ha's
+    "PV connected" option): its Solar setting "no" makes HomePower take none of it. A Solarbank's is read as before."""
+    async def go():
+        async with fake_anker() as dev:
+            dev.put(10002, 800)                                           # "PV" 800 W
+            dev.put(10008, -300)                                          # charging 300 W
+            dev.inp[10167], dev.inp[10168] = 3500, 120                    # PV1 350 V, 1.2 A of noise
+            dev.put(10183, 800)
+            on = AnkerModbusDriver(cfg(dev.port, house_meter=True))
+            off = AnkerModbusDriver(cfg(dev.port, house_meter=True, solar="no"))
+            sb = AnkerModbusDriver(cfg(dev.port, solar="no"))
+            try:
+                a = await on.read()
+                assert a.pv_w == 800 and a.pv_total_w == 800 and a.pv_strings and a.ac_w == 500
+                b = await off.read()
+                assert b.pv_w == 0.0 and b.pv_total_w is None and b.pv_strings == () and b.ac_w == -300
+                c = await sb.read()
+                assert c.pv_w == 800                                      # only an X1's is ignored
+            finally:
+                await on.close(); await off.close(); await sb.close()
+    asyncio.run(go())
 
 
 def test_solarbank_reports_its_own_limits_and_x1_extras_are_not_used_on_it():
@@ -341,11 +435,12 @@ def test_solarbank_reads_its_status_health_power_limits_backup_port_and_lifetime
                     await fresh.close()
             finally:
                 await m.close()
-            x = AnkerModbusDriver(cfg(dev.port, house_meter=True))            # an X1: no backup port read, no totals
+            x = AnkerModbusDriver(cfg(dev.port, house_meter=True))            # an X1: its backup port ("Backup active power"), no totals
             x.config.kind = "anker_x1"
+            dev.put(10233, 420)
             try:
                 a = await x.read()
-                assert a.eps_w is None and a.totals is None
+                assert a.eps_w == 420.0 and a.totals is None
                 assert a.ac_port_apart is False                               # an X1's AC figure (solar + battery) includes its port
             finally:
                 await x.close()

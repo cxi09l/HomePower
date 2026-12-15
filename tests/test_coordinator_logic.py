@@ -851,15 +851,19 @@ def test_a_battery_at_its_own_charge_ceiling_is_not_said_to_ignore_a_charge():
         a = FakeAdapter(cfg, None)
         c.adapters = [a]
         c.manager.paused = False
-        for act in (Actual(online=True, soc=95, power_w=0, grid_w=-800.0, limits=(95, 10, 10, False)),
-                    Actual(online=True, soc=80, power_w=0, grid_w=-800.0, avail_charge_w=0.0)):
-            c._snap.devices["e"] = coordinator.DeviceStatus(desired=Desired(Mode.CHARGE, 2000, target_soc=100), reason="schedule x",
+        for act, w in ((Actual(online=True, soc=95, power_w=0, grid_w=-800.0, limits=(95, 10, 10, False)), 2000),
+                       (Actual(online=True, soc=80, power_w=0, grid_w=-800.0, avail_charge_w=0.0), 2000),
+                       # asked for only 40 W (all a cold battery offers): charging that slowly reads as not charging
+                       (Actual(online=True, soc=80, power_w=40, grid_w=-800.0, avail_charge_w=40.0), 40)):
+            c._snap.devices["e"] = coordinator.DeviceStatus(desired=Desired(Mode.CHARGE, w, target_soc=100), reason="schedule x",
                                                             actual=act, decision=coordinator.Decision.OK)
             c.charge_watch.forget("e")
             await c._check_alerts(0, [a])
             await c._check_alerts(300, [a])
             assert ("stuck:e", True) not in sent, act
         c._snap.devices["e"].actual = Actual(online=True, soc=80, power_w=0, grid_w=-800.0, avail_charge_w=1800.0)
+        c._snap.devices["e"].desired = Desired(Mode.CHARGE, 2000, target_soc=100)
+        c.charge_watch.forget("e")
         await c._check_alerts(600, [a])
         await c._check_alerts(900, [a])
         assert ("stuck:e", True) in sent, "one that can charge, and does not, still is"

@@ -25,7 +25,7 @@ from .core.models import Actual, Desired, Mode
 from .core.meter import MeterReader
 from .core.pv_health import PvHealth
 from .core.capacity import CapacityLog
-from .core.insights import BatteryFigures, DailyStats, Diverter, GridEvents, Health, HealthTrend, LoadProfile, PlanLog, UsageHistory, combine, drop_impossible
+from .core.insights import RECENT_WEEKS, BatteryFigures, DailyStats, Diverter, GridEvents, Health, HealthTrend, LoadProfile, PlanLog, UsageHistory, combine, drop_impossible
 from .core.rates import RateTable
 from .core.report import charge_efficiency, startup_summary
 from .core.traces import CommandTrace
@@ -63,9 +63,6 @@ if TYPE_CHECKING:
     from .core.models import DeviceConfig
     from .core.reconcile import Diff
     from .manager import HomePowerManager
-
-
-_NO_EFFICIENCY: list[tuple[str | None, float | None]] = [(None, None)]     # not measured yet: the default efficiency is used
 
 
 class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSocketsMixin, InputsMixin, AccountingMixin, PricesMixin, AlertsMixin, ForecastMixin, ReportsMixin, AdviceMixin, ExtrasMixin, MoreMixin, UpdatesMixin, DataUpdateCoordinator[Snapshot]):
@@ -550,7 +547,7 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
             export_better=self._export_better(rates, now),
             dispatching=self._dispatching(), carbon_at=self._carbon_lookup(),
             solar_ceiling=self._solar_ceilings(now, actuals, rates),
-            efficiency={a.config.device_id: charge_efficiency((self.health.efficiency(a.config.device_id) or _NO_EFFICIENCY)[-1][1]) for a in adapters},
+            efficiency={a.config.device_id: charge_efficiency(self.health.overall(a.config.device_id, RECENT_WEEKS)) for a in adapters},
             wear=self._wear_weights(actuals),
             price_now=self._price_now(rates, now), price_later_max=self._price_later_max(rates, now),
             cold_extra_wh=self.weather.get("extra_wh", 0.0) if self.settings.weather_boost else 0.0,

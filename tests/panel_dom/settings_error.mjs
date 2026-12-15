@@ -22,7 +22,7 @@ await new Promise((r) => setTimeout(r, 200));
 el.tab = "settings"; el._render(); await el._tabLoad(); await new Promise((r) => setTimeout(r, 50));
 el.shadowRoot.querySelector('[data-act="save-settings"]').dispatchEvent(new w.MouseEvent("click", { bubbles: true, composed: true }));
 await new Promise((r) => setTimeout(r, 100));
-const shown = el.shadowRoot.getElementById("g-msg").textContent;
+const shown = el.shadowRoot.getElementById("g-msg-grid").textContent;
 const ok = shown.startsWith('"Show a battery offline after (minutes)" must be 1-1440') && !shown.includes("offline_after_min");
 console.log(ok ? "ok   a refused save names the field by its label" : "FAIL message: " + shown);
 el._hass.config = { time_zone: "America/Los_Angeles" };
@@ -39,4 +39,71 @@ el.data.settings.pushover_sound = "mine"; el._render();
 const once3 = soundOpts().filter((v) => v === "mine").length === 1;
 const ok3 = once1 && once2 && once3;
 console.log(ok3 ? "ok   a saved Pushover sound is offered once" : `FAIL Pushover sounds offered: ${once1} ${once2} ${once3} ${soundOpts()}`);
-process.exit(ok && ok2 && ok3 ? 0 : 1);
+// Settings in sub-tabs (one shown at a time), each with its own Save that sends only its own settings, and what was typed in
+// another sub-tab kept: switching does not redraw, and a save's redraw keeps it (the load rules' rows included)
+const R = el.shadowRoot, clickEl = (x) => x.dispatchEvent(new w.MouseEvent("click", { bubbles: true, composed: true }));
+const saves = [];
+el.hass = { ...el._hass, callWS: async (m) => { if (m.type === "homepower/get") return payload.get; if (m.type === "homepower/settings/save") saves.push(m.settings); return {}; } };
+el._setSub = null; el._render();
+const panes = [...R.querySelectorAll(".setpane")], shownPanes = panes.filter((p) => !p.hidden);
+const ok4 = panes.length === 7 && shownPanes.length === 1 && shownPanes[0].dataset.sub === "grid" && R.querySelectorAll('[data-act="save-settings"]').length === 7
+  && panes.every((p) => p.querySelector(".card"));
+R.getElementById("st-export_price").value = "0.15";                     // typed on Prices, not saved
+clickEl(R.querySelector('[data-act="settings-sub"][data-id="backup"]'));
+const onBackup = !R.querySelector('.setpane[data-sub="backup"]').hidden && R.querySelector('.setpane[data-sub="grid"]').hidden && el._setSub === "backup";
+clickEl(R.querySelector('[data-act="add-rule"]'));
+R.querySelector("#st-rules .rule:last-child .r-ent").value = "sensor.ev_power";   // a rule added, not saved
+clickEl(R.querySelector('[data-act="settings-sub"][data-id="grid"]'));
+R.getElementById("st-offline_after_min").value = "7";
+clickEl(R.querySelector('[data-act="save-settings"][data-id="grid"]'));
+await new Promise((r) => setTimeout(r, 150));
+const sent = saves[0] || {};
+const ok5 = saves.length === 1 && sent.offline_after_min === "7" && "grid_order" in sent && !("export_price" in sent) && !("load_rules" in sent);
+const kept = R.getElementById("st-export_price").value === "0.15" && [...R.querySelectorAll("#st-rules .r-ent")].some((x) => x.value === "sensor.ev_power")
+  && !R.querySelector('.setpane[data-sub="grid"]').hidden && R.getElementById("g-msg-grid").textContent !== ""
+  && R.getElementById("st-offline_after_min").value === String(payload.get.settings.offline_after_min ?? "");     // (the saved sub-tab shows what was stored)
+const all = el._collectSettings();
+const ok6 = "export_price" in all && "load_rules" in all && "offline_after_min" in all
+  && Object.values(el._settingGroups).reduce((n, fs) => n + fs.length, 0) === el._settingKeys.length;
+el.tab = "overview"; el._setSub = "grid"; el._render();
+const go = document.createElement("button"); go.dataset.act = "goto-tariff";
+await el._click({ target: go });
+const ok7 = el.tab === "settings" && !R.querySelector('.setpane[data-sub="prices"]').hidden;
+console.log(ok7 ? "ok   'Set my tariff' opens Settings on its Prices sub-tab" : "FAIL goto-tariff: " + el.tab + " " + el._setSub);
+// a load rule added with no entity yet, and typing anywhere, survive another sub-tab's save, the Pushover sounds and a backup
+el.hass = { ...el._hass, callWS: async (m) => {
+  if (m.type === "homepower/get") return payload.get; if (m.type === "homepower/settings/save") saves.push(m.settings);
+  if (m.type === "homepower/pushover/sounds") return { sounds: { a: "A" } }; if (m.type === "homepower/backups/now") return { backups: [] }; return {}; } };
+el._render();
+clickEl(R.querySelector('[data-act="add-rule"]'));
+const nRules = R.querySelectorAll("#st-rules .rule").length;
+R.querySelector("#st-rules .rule:last-child .r-above").value = "1500";            // a threshold typed before the entity
+R.getElementById("st-export_price").value = "0.21";
+clickEl(R.querySelector('[data-act="save-settings"][data-id="solar"]'));
+await new Promise((r) => setTimeout(r, 150));
+const blankKept = R.querySelectorAll("#st-rules .rule").length === nRules && R.querySelector("#st-rules .rule:last-child .r-above").value === "1500";
+console.log(blankKept ? "ok   a load rule with no entity yet stays after another sub-tab's save" : "FAIL blank load rule lost: " + R.querySelectorAll("#st-rules .rule").length + "/" + nRules);
+let redrawKeeps = true;
+for (const act of ["pushover-sounds", "backup-now"]) {
+  R.getElementById("st-export_price").value = "0.3" + act.length;
+  const b = document.createElement("button"); b.dataset.act = act;
+  await el._click({ target: b });
+  if (R.getElementById("st-export_price").value !== "0.3" + act.length || R.querySelectorAll("#st-rules .rule").length !== nRules) { redrawKeeps = false; console.log("FAIL lost after " + act); }
+}
+if (redrawKeeps) console.log("ok   Pushover sounds and Back up now keep what was typed");
+// every sub-tab saves on its own without an error, each sending only its own settings
+saves.length = 0; let eachOk = true;
+for (const g of Object.keys(el._settingGroups)) {
+  clickEl(R.querySelector('[data-act="settings-sub"][data-id="' + g + '"]'));
+  clickEl(R.querySelector('[data-act="save-settings"][data-id="' + g + '"]'));
+  await new Promise((r) => setTimeout(r, 120));
+  const got = saves[saves.length - 1] || {}, mine = new Set(el._settingGroups[g].map((f) => f.k));
+  if (!Object.keys(got).length || Object.keys(got).some((k) => !mine.has(k)) || R.getElementById("g-msg-" + g).textContent !== "Saved.") { eachOk = false; console.log("FAIL saving " + g + ": " + JSON.stringify(got).slice(0, 120) + " / " + R.getElementById("g-msg-" + g).textContent); }
+}
+if (eachOk) console.log("ok   every sub-tab saves on its own");
+console.log(ok4 ? "ok   settings in 7 sub-tabs, one shown, each with its own Save" : "FAIL sub-tabs: " + panes.map((p) => p.dataset.sub + (p.hidden ? "" : "*")));
+console.log(onBackup ? "ok   a sub-tab is shown without a redraw" : "FAIL switching sub-tabs");
+console.log(ok5 ? "ok   a sub-tab's Save sends only its own settings" : "FAIL saved: " + JSON.stringify(saves));
+console.log(kept ? "ok   what is typed in the other sub-tabs stays after a save (a new load rule too)" : "FAIL typed values lost after a save");
+console.log(ok6 ? "ok   every setting is in exactly one sub-tab" : "FAIL settings missing from the sub-tabs");
+process.exit(ok && ok2 && ok3 && ok4 && onBackup && ok5 && kept && ok6 && ok7 && blankKept && redrawKeeps && eachOk ? 0 : 1);

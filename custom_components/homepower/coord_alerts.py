@@ -18,7 +18,7 @@ from .core.models import Actual
 from .core.anker_x1_map import X1_ALARMS
 from .core.alarm_help import FAULT, with_help
 from .core.rates import RateTable
-from .core.sanity import grid_sign_mismatch, judge_grid_sources, mirror_images, offline_hint, readings_disagree, reverse_fix
+from .core.sanity import CHARGING_W, grid_sign_mismatch, judge_grid_sources, mirror_images, offline_hint, readings_disagree, reverse_fix
 from .core.reconcile import Decision
 from .coord_base import (_LOGGER, OFFLINE_ALERT_AFTER_S, PROTECT_ALERT_AFTER_S, UNCONFIRMED_ALERT_AFTER, ACTION_PAUSE, ACTION_HAND_BACK, ACTION_SNOOZE, ACTION_BACKUP, ACTION_HOLD, REPAIR_KINDS, repair_id)
 
@@ -106,10 +106,11 @@ class AlertsMixin:
         count, mins = self.grid_events.outages_since(cutoff, now)
         if count:
             parts.append(f"{count} grid outage{'s' if count != 1 else ''}, {mins:.0f} min in total.")
+        last_week = (now - timedelta(days=7)).strftime("%G-W%V")
         for a in self.adapters:
             eff = self.health.efficiency(a.config.device_id)
-            if eff:
-                parts.append(f"{a.config.name}: round-trip efficiency {eff[-1][1]:g}%.")
+            if eff and eff[-1][0] == last_week:      # the week just ended only: an older figure would be repeated every week
+                parts.append(f"{a.config.name}: round-trip efficiency {eff[-1][1]:g}% last week.")
             if (w := self.trend.warning(a.config.device_id, now.strftime("%Y-%m-%d"))):
                 parts.append(f"{a.config.name}: {w}.")
         try:
@@ -533,7 +534,9 @@ class AlertsMixin:
                     if own is not None:                 # it stops at its own charge limit (Solarbank): no higher is asked of it
                         tgt = own if tgt is None else min(tgt, own)
                     # a battery that says it can take no charge now (full at its own ceiling, or cold) is not ignoring HomePower
-                    wanted = self._grid_charging(st) and act.avail_charge_w != 0
+                    # (nor one asked for so little power, all a cold or nearly full battery offers, that it reads as not charging)
+                    wanted = (self._grid_charging(st) and act.avail_charge_w != 0
+                              and not (st.desired is not None and st.desired.power_w is not None and st.desired.power_w < 2 * CHARGING_W))
                     stuck = self.charge_watch.stuck(did, wanted, act.soc, act.power_w, tgt, now_s)
                 else:
                     self.charge_watch.forget(did)
@@ -553,6 +556,18 @@ class AlertsMixin:
                 # alert clears rather than standing for good
                 checks[f"alarm:{did}:{FAULT}"] = (bool(helpful and act and act.online and act.status == FAULT),
                                                   with_help(name, FAULT, True), 60)
+                # an X1 handed back to a mode the Anker app runs: writing the mode back does not start the app's schedule again
+                # (afewyards/anker-x1-ha, firmware 1.0.19.16), and the X1 still reads that mode, so nothing can tell: say so
+                if a.config.extra.get("house_meter"):
+                    from time import monotonic
+                    from .drivers.anker import APP_RUN_MODES, HANDBACK_NOTE_S
+
+                    hb = getattr(getattr(a, "driver", None), "app_mode_handback", None)
+                    on = hb is not None and monotonic() - hb[1] < HANDBACK_NOTE_S
+                    checks[f"handback:{did}"] = (on, f"{name} was handed back to its {APP_RUN_MODES.get(hb[0], 'own')} mode. On the X1 that "
+                                                 "does not start the Anker app's schedule again: open the Anker app and choose the mode there "
+                                                 "(until then it runs as self-consumption)." if on and hb
+                                                 else f"{name}: the reminder to choose its mode again in the Anker app has ended.", 0)
                 # (a new firmware version is said once, by the firmware log: coord_accounting._watch_firmware, #449)
                 oc = getattr(self, "own_counters", None)
                 gap = oc.gap(did, dt_util.now().strftime("%Y-%m-%d")) if oc is not None else None

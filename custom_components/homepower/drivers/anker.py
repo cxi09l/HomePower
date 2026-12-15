@@ -34,6 +34,8 @@ REG_HOLD_BASE, REG_HOLD_COUNT = 10060, 13  # 10060..10072
 MODE_REG, SETPOINT_REG, WATCHDOG_REG = 10064, 10071, 10080
 MODE_THIRD_PARTY = 3
 WATCHDOG_SECONDS = 600
+APP_RUN_MODES = {16: "Dynamic Tariff", 20: "app-managed"}    # X1 work modes whose schedule only the Anker app starts
+HANDBACK_NOTE_S = 6 * 3600     # how long the "choose it again in the app" alert stands after such a hand-back
 
 
 PAIRS = (10002, 10008, 10010, 10012, 10036, 10038)  # 32-bit power registers used to detect word order
@@ -87,6 +89,9 @@ class AnkerModbusDriver:
         self._restore_val: int | None = int(orig["restore"]) if isinstance(orig, dict) and isinstance(orig.get("restore"), int) else None
         # X1: the comms watchdog it had before HomePower set its own (put back on hand-back, saved with the work mode)
         self._watchdog_orig: int | None = int(orig["watchdog"]) if isinstance(orig, dict) and isinstance(orig.get("watchdog"), int) else None
+        # X1: handed back to a mode the Anker app runs (16 dynamic tariff, 20 app-managed) and when (monotonic). Writing it does
+        # not start the app's schedule again (afewyards/anker-x1-ha, firmware 1.0.19.16): the user is told to choose it in the app
+        self.app_mode_handback: tuple[int, float] | None = None
         self._order: str | None = None    # "big" / "little" once detected
         self._slow_at = 0.0               # X1: next time to refresh the slowly-changing extras (temperature)
         self._firmware: str | None = None
@@ -228,20 +233,27 @@ class AnkerModbusDriver:
         off_grid = (plant == 2) if plant in (1, 2) else None
         status = STATUS.get(inp[0])                 # shown for every model; only an X1's is trusted to stop control (above)
         soh = self._soh if x1 else (float(inp[15]) if 0 < inp[15] <= 100 else None)     # a Solarbank's: 10015, in the block
+        # An X1 under third-party (VPP) control reports the command it was given as its "available" power, not what it could
+        # take (40 W while held at 0 W: afewyards/anker-x1-ha's README, seen on hardware): no limit to cap a charge by, then.
+        # Its cold protection still comes from its packs' temperatures.
+        echo = x1 and mode_raw == MODE_THIRD_PARTY
+        # An X1 the user says has no panels (its Solar setting "no"): some firmware counts grid overflow as PV and leaves noise
+        # in the string registers (afewyards/anker-x1-ha's "PV connected" option), so its PV readings are not taken at all
+        no_pv = x1 and self.config.extra.get("solar") == "no"
         return Actual(
             online=True, off_grid=off_grid, protected=bool(off_grid), alarms=alarms, firmware=self._firmware, temp_c=self._temp, limits=self._limits, pack_v=self._pack_v, own_kwh=self._own_kwh, soh=soh,
             packs=self._packs if x1 else (), rated_kwh=self._rated,
             inner_temp_c=self._inner_temp if x1 else None,
-            status=status, avail_charge_w=self._avail(inp, 10036), avail_discharge_w=self._avail(inp, 10038),
-            eps_w=None if x1 else self._eps, totals=None if x1 else self._totals(inp),
+            status=status, avail_charge_w=None if echo else self._avail(inp, 10036), avail_discharge_w=None if echo else self._avail(inp, 10038),
+            eps_w=self._eps, totals=None if x1 else self._totals(inp),
             grid_metered=None if not x1 or self._meter_status is None else self._meter_status == 0,
-            pv_strings=self._pv, pv_total_w=self._pv_total_now(),
+            pv_strings=() if no_pv else self._pv, pv_total_w=None if no_pv else self._pv_total_now(),
             soc=float(inp[14]),
             power_w=float(-self._i32(inp, 10008)),  # register: negative = charging; we use + charging
             mode=mode, set_power_w=set_w,
-            grid_w=float(self._i32(inp, 10012)), pv_w=self._solar_w(inp), load_w=float(self._i32(inp, 10010)),
+            grid_w=float(self._i32(inp, 10012)), pv_w=0.0 if no_pv else self._solar_w(inp), load_w=float(self._i32(inp, 10010)),
             # (an X1's 10006 does not add up with its battery and solar, so its AC side is its inverter's PV less its charging)
-            ac_w=(float(self._i32(inp, 10002)) + self._i32(inp, 10008)) if x1 else float(self._i32(inp, 10006)),
+            ac_w=((0.0 if no_pv else float(self._i32(inp, 10002))) + self._i32(inp, 10008)) if x1 else float(self._i32(inp, 10006)),
             # (its 10006 is the inverter's whole AC output, its backup port (10233) included: seen live, an E5000 Pro discharging
             # 280 W with 280 W on 10006 and 280 W on its port. So ac_port_apart stays False: the port is taken off, #320)
             pv_ext_w=self._ext_solar_w(inp),
@@ -346,8 +358,8 @@ class AnkerModbusDriver:
         """A Solarbank's off-grid (backup) port: its power now (10233-10234, signed 32-bit W; the E5000 Pro has it). A model
         that refuses the register as one it does not have (illegal function / address) is not asked again; any other refusal
         (busy, a gateway error while its Modbus server restarts) or no answer leaves it unknown this cycle (#315)."""
-        if self.config.kind not in EPS_MODELS or not self._eps_ok:
-            return
+        if (self.config.kind not in EPS_MODELS and not self.config.extra.get("house_meter")) or not self._eps_ok:
+            return          # (an X1's is "Backup active power" in Anker's X1 document, as afewyards/anker-x1-ha reads it)
         try:
             r = await self.client.read_input(10233, 2)
         except ModbusError as err:
@@ -491,7 +503,16 @@ class AnkerModbusDriver:
             "min_soc": None,
         }
         x1 = bool(self.config.extra.get("house_meter"))
-        for key, addr, count in (("serial", 10100, 8), ("model", 10090 if x1 else 32768, 10 if x1 else 16)):
+        if x1:   # its rated power (charging) and most active power (discharging), 10124 / 10126 (U32, W): 10036 / 10038 follow
+            try:  # the command under third-party control (see _decode), so a battery HomePower holds at 0 W would read 40 W
+                r = await self.client.read_input(10124, 4)
+                for key, w in (("max_charge_w", to_u32(r[0], r[1], self._order or "little")), ("max_discharge_w", to_u32(r[2], r[3], self._order or "little"))):
+                    if 0 < w <= 100_000:          # (beyond that is no reading)
+                        info[key] = w
+            except ModbusError:
+                pass
+        info["serial"] = await read_serial(self.client, x1)        # the same read as the network scan's (an X1's is 12 registers)
+        for key, addr, count in (("model", 10090 if x1 else 32768, 10 if x1 else 16),):
             try:
                 regs = await self.client.read_input(addr, count)
                 info[key] = (to_text_low_first(regs) if x1 else to_text(regs)) or None
@@ -533,6 +554,20 @@ class AnkerModbusDriver:
         orig = orig if orig is not None else {}
         hold = await self.client.read_holding(10074, 6)
         order, changed = self._order, []
+        rated: list[int | None] = []
+
+        async def watts(m: int, v: int) -> int | None:
+            """A limit slot's value in watts: mode 1 is percent of its rated power (10124), read once; unknown: None."""
+            if m != 1:
+                return v
+            if not rated:
+                try:
+                    r = await self.client.read_input(10124, 2)
+                    rated.append(to_u32(r[0], r[1], order) or None)
+                except ModbusError:
+                    rated.append(None)
+            return round(v * rated[0] / 100) if rated[0] else None
+
         for label, base, want in (("export", 0, export_w), ("import", 3, import_w)):
             if want and want > X1_LIMIT_MAX_W:
                 want = None      # more than the X1's limit takes (Anker's own tools stop at 30 kW): not mirrored, as if none
@@ -555,15 +590,20 @@ class AnkerModbusDriver:
                     orig.pop(label, None)
                 continue
             was = orig.get(label)
-            if (ours and isinstance(was, list) and len(was) == 2 and was[0] != 0 and (was[1] or was[0] == 2)
-                    and int(was[1]) < want):
+            was_w = await watts(int(was[0]), int(was[1])) if isinstance(was, list) and len(was) == 2 and was[0] != 0 else None
+            if ours and isinstance(was, list) and len(was) == 2 and was[0] != 0 and (was[1] or was[0] == 2) and (was_w is None or was_w < want):
                 # taken over from someone else's limit (an installer's, often a grid-code one): HomePower's follows its own
-                # setting up again, but never above the limit that was there before (#323)
-                want = int(was[1])
+                # setting up again, but never above the limit that was there before (#323; a percent one in watts, or left
+                # where it is if its watts cannot be known)
+                if was_w is None:
+                    continue
+                want = was_w
             if mode == 2 and cur == want:
                 continue
-            if mode != 0 and (cur or mode == 2) and cur < want and not ours:
-                continue          # the inverter already has a stricter limit someone else set (0 W fixed: no export at all): leave it alone
+            cur_w = await watts(mode, cur) if mode != 0 else None
+            if mode != 0 and (cur or mode == 2) and (cur_w is None or cur_w < want) and not ours:
+                continue          # the inverter already has a stricter limit someone else set (0 W fixed: no export at all), or a
+                                  # percent one whose watts cannot be known: leave it alone
             if not ours and label not in orig:
                 orig[label] = [int(mode), int(cur)]              # what the slot had before HomePower's first write
             await self.client.write_multiple(10074 + base + 1, from_i32(int(want), order))
@@ -675,6 +715,8 @@ class AnkerModbusDriver:
                 await self._set_setpoint(0)
                 await self._put_back_watchdog()
                 await self.client.write_register(MODE_REG, self._restore)
+                if self.config.extra.get("house_meter") and self._restore in APP_RUN_MODES:
+                    self.app_mode_handback = (self._restore, time.monotonic())
                 self._restore = None
             elif self._restore is not None:
                 # Out of third-party control already (someone chose another mode in the app, or the X1's watchdog fired):
@@ -694,6 +736,7 @@ class AnkerModbusDriver:
                     _LOGGER.warning("%s: could not read the comms watchdog, so it will not be put back: %s", self.config.device_id, err)
             self._watchdog_orig = wd
             self._restore = cur_mode
+            self.app_mode_handback = None
             self._warned_unknown = False
             await self.client.write_register(MODE_REG, MODE_THIRD_PARTY)
             if extra.get("watchdog"):

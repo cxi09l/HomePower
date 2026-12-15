@@ -51,8 +51,17 @@ p.el.remove();
 p = await open(true);
 check(p.el.tab === "settings" && p.sent.includes("homepower/backups"), "on: opens on the tab it was last on, with that tab's data");
 check(p.shown() === "settings", "the tab bar shows it");
+p.el.shadowRoot.querySelector('[data-act="settings-sub"][data-id="alerts"]').click(); await sleep(20);
+check(localStorage.getItem("homepower.settingsSub") === "alerts", "on: Settings' sub-tab is kept too");
 await goTo(p.el, "overview");
 check(localStorage.getItem("homepower.tab") === "overview", "going back to Overview is kept too");
+p.el.remove();
+localStorage.setItem("homepower.tab", "settings");
+p = await open(true);
+check(p.el.tab === "settings" && !p.el.shadowRoot.querySelector('.setpane[data-sub="alerts"]').hidden, "on: Settings opens on the sub-tab it was last on");
+p.el.remove();
+p = await open(false);
+check(localStorage.getItem("homepower.settingsSub") === null, "off: the kept sub-tab is forgotten too");
 p.el.remove();
 
 // kept before the Batteries tab became Inverters (#499): opens on Inverters
