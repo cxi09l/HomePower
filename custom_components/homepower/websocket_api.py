@@ -545,7 +545,13 @@ async def ws_save_settings(hass: HomeAssistant, msg: dict[str, Any]) -> Any:
         from .core.warranty import parse as parse_warranty
         names = {k.lower() for k in mgr.devices} | {str(d.get("name") or "").lower() for d in mgr.devices.values()}
         for key, label, read in (("warranty", "warranty", parse_warranty), ("bad_data", "bad data", parse_bad)):
-            if new.get(key) and (miss := [t.who for t in read(new[key]) if t.who.lower() not in names]):
+            # (a name already saved, for a battery since removed, is left alone: Insights says it is not there, and the
+            # other settings saved with it must not be refused for it)
+            try:
+                kept = {t.who.lower() for t in read(str(entry.options.get(key) or ""))}
+            except ValueError:
+                kept = set()
+            if new.get(key) and (miss := [t.who for t in read(new[key]) if t.who.lower() not in names | kept]):
                 have = ", ".join(str(d.get("name") or k) for k, d in mgr.devices.items()) or "none yet"
                 raise ValidationError(f"{label}: no battery is called '{miss[0][:60]}' (yours: {have[:300]})")
         # a newly picked grid sensor may not be one a socket measures

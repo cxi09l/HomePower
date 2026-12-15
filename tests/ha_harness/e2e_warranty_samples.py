@@ -125,6 +125,15 @@ async def main():
     assert r[0] == "err" and "bad data: no battery is called 'ghost'" in r[2], r
     r = await call(settings={"bad_data": "barn: 20-11-2026 to 03-12-2026 13:00 # faulty"})
     assert r[0] == "ok", r
+    # a line saved before, for a battery since removed, does not stop the settings saved with it being saved again
+    update(entry, {**entry.options, "warranty": "Gone: 30 MWh", "bad_data": "gone: 20-11-2026 to 21-11-2026"})
+    r = await call(settings={"warranty": "Gone: 30 MWh\nbarn: 5 MWh", "bad_data": "gone: 20-11-2026 to 21-11-2026", "losses_report": True})
+    assert r[0] == "ok", r
+    r = await call(settings={"warranty": "Gone: 30 MWh\nOther: 5 MWh"})                # ...but a new unknown name still is refused
+    assert r[0] == "err" and "'Other'" in r[2], r
+    update(entry, {**entry.options, "warranty": "broken line"})                         # (a saved text that no longer reads: no names kept)
+    r = await call(settings={"warranty": "Gone: 30 MWh"})
+    assert r[0] == "err" and "'Gone'" in r[2], r
 
     # removed: its sample goes; another battery's line, and lines in use, stay
     update(entry, {**entry.options, "warranty": f"Workshop: 30 MWh\n# Barn: from {today:%d-%m-%Y}, 10 years, 6000 cycles\n# Loft: 1 MWh"})
