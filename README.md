@@ -1218,7 +1218,8 @@ small), so a card has something to show the day it is switched on.
   start date, the cycles (energy out over the usable capacity) and the energy at the last 30 days' rate. Energy comes from
   the battery's own lifetime counter where it reports one, else HomePower's count since it first saw the battery.
 - **Bad data** (Settings > Bad data): a battery that was faulty or misread for a while, one period per line, as
-  `X1: 2026-11-20 to 2026-12-03 13:00 # faulty` (the battery's name or id; a date without a time is the whole day). Its
+  `X1: 20-11-2026 to 03-12-2026 13:00 # faulty` (the battery's name or id; dates day-month-year, `20/11/2026` and
+  `20.11.2026` too; a date without a time is the whole day; a name none of your batteries has is refused when saved). Its
   weekly round-trip efficiency (and its round-trip efficiency sensor), measured capacity and daily losses leave out the weeks and days the period touches, and
   Insights says how many. Nothing is deleted: taking the line away brings them back.
 - **Batteries charging from each other** (Settings > Advice and extras): energy one battery gives out while another takes

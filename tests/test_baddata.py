@@ -18,8 +18,24 @@ def test_parse_lines():
     assert parse("") == [] and parse(None) == []
 
 
+@pytest.mark.parametrize("line, start, end", [
+    # day first (any of - / .), a time with : or .; year-first (as lines were first written) still reads
+    ("X1: 20-11-2026 to 03-12-2026 13:00 # faulty", datetime(2026, 11, 20), datetime(2026, 12, 3, 13, 0)),
+    ("X1: 20/11/2026 - 3/12/2026", datetime(2026, 11, 20), datetime(2026, 12, 4)),
+    ("X1: 20.11.2026 13.30 to 21.11.2026", datetime(2026, 11, 20, 13, 30), datetime(2026, 11, 22)),
+    ("X1: 2026-11-20-2026-12-03", datetime(2026, 11, 20), datetime(2026, 12, 4)),
+])
+def test_parse_day_first(line, start, end):
+    p = parse(line)[0]
+    assert (p.start, p.end) == (start, end)
+
+
 @pytest.mark.parametrize("text, words", [
-    ("X1 2026-11-20 to 2026-12-03", "line 1: write it as"),
+    ("X1 2026-11-20 to 2026-12-03", "line 1: write it as 'battery: 20-11-2026 to 03-12-2026 13:00'"),
+    ("X1: 11-20-2026 to 12-03-2026", "not a real date: write it as 20-11-2026 \\(day, month, year\\), the day first"),
+    ("X1: 31-02-2026 to 01-03-2026", "'31-02-2026' is not a real date"),
+    ("X1: 20-11-2026 25:00 to 21-11-2026", "'25:00' is not a time of day"),
+    ("X1: 20-11-26 to 21-11-26", "the year in full"),
     ("X1: 2026-02-30 to 2026-03-01", "line 1:"),
     ("X1: 2026-01-01 to 9999-12-31", "line 1: date value out of range"),       # (its end runs to the next day)
     ("X1: 2026-12-03 to 2026-12-02", "the end must come after"),

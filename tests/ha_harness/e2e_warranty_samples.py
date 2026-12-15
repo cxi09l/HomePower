@@ -120,6 +120,11 @@ async def main():
     assert r[0] == "ok", r
     r = await call(settings={"warranty": "Barn: from 01-15-2026, 10 years"})
     assert r[0] == "err" and "the day first" in r[2], r
+    # bad data the same: a period for a battery there is no such name for is refused; one by name or id is saved
+    r = await call(settings={"bad_data": "ghost: 20-11-2026 to 03-12-2026"})
+    assert r[0] == "err" and "bad data: no battery is called 'ghost'" in r[2], r
+    r = await call(settings={"bad_data": "barn: 20-11-2026 to 03-12-2026 13:00 # faulty"})
+    assert r[0] == "ok", r
 
     # removed: its sample goes; another battery's line, and lines in use, stay
     update(entry, {**entry.options, "warranty": f"Workshop: 30 MWh\n# Barn: from {today:%d-%m-%Y}, 10 years, 6000 cycles\n# Loft: 1 MWh"})
