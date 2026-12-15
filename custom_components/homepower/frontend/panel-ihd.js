@@ -8,7 +8,7 @@ export default (U) => {
   const INK = U.INK || {};
   const hint = (t) => `<span class="hint" style="font-size:12px;color:var(--secondary-text-color)">${t}</span>`;
   const num = (v, d) => v == null ? "–" : Number(v).toFixed(d);
-  const when = (iso) => { if (!iso) return "–"; const d = new Date(iso); return isNaN(d) ? "–" : d.toLocaleString([], { dateStyle: "short", timeStyle: "short" }); };
+  const when = (iso) => { if (!iso) return "–"; const d = new Date(iso); return isNaN(d) ? "–" : d.toLocaleString(U.loc(), { dateStyle: "short", timeStyle: "short" }); };
   return {
   // The IHD tab.
   _ihdView() {
@@ -68,7 +68,7 @@ export default (U) => {
   _tariffBandsCard() {
     const b = this.live.tariff_bands, cur = esc(this.live.currency || "");
     if (!b) return "";
-    const t = (iso, o) => (iso ? new Date(iso).toLocaleString([], this._tzOpt(o)) : "–");
+    const t = (iso, o) => (iso ? new Date(iso).toLocaleString(U.loc(), this._tzOpt(o)) : "–");
     const n = b.levels.length;
     const name = (i) => (n === 1 ? _t("ihd.single_rate") : i === 0 ? _t("ihd.cheap") : i === n - 1 ? _t("ihd.peak") : n === 3 ? _t("ihd.standard") : _t("ihd.mid_rate", { i }));
     const span = (w) => (w[0] === w[1] ? _t("ihd.all_day") : `${w[0]}–${w[1]}`);
@@ -291,7 +291,7 @@ export default (U) => {
       if (r) chips.push(`<span class="chip">${_t("ihd.today")} <b>${num(r.today_kwh, 2)} kWh</b></span>`);
       if (r && r.import_kwh != null) chips.push(`<span class="chip">${_t("ihd.hw_imported")} <b>${num(r.import_kwh, 1)} kWh</b></span>`);
       if (r && r.export_kwh != null) chips.push(`<span class="chip">${_t("ihd.hw_exported")} <b>${num(r.export_kwh, 1)} kWh</b></span>`);
-      const rows = r && r.read_at ? `<tr><td>${_t("ihd.octo_newest")}</td><td>${esc(new Date(r.read_at).toLocaleString())}</td></tr>` : "";
+      const rows = r && r.read_at ? `<tr><td>${_t("ihd.octo_newest")}</td><td>${esc(new Date(r.read_at).toLocaleString(U.loc()))}</td></tr>` : "";
       return `<div class="card"><div class="nm" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><ha-icon icon="mdi:meter-electric"></ha-icon><b>${esc(m.name)}</b> ${status}</div>
         <div class="chips">${chips.join("")}</div>${rows ? `<table class="kv" style="margin-top:8px;font-size:13px">${rows}</table>` : ""}</div>`;
     }).join("");
@@ -323,7 +323,7 @@ export default (U) => {
       const chips = !r ? `<span class="chip bad">${_t("ihd.n3_no_data")}</span>` : [
         `<span class="chip">${_t("ihd.today")} <b>${r.today == null ? "–" : `${num(r.today, 2)} ${u}`}</b></span>`,
         `<span class="chip">${_t("ihd.n3_yesterday")} <b>${r.yesterday != null ? `${num(r.yesterday, 2)} ${u}` : r.yesterday_so_far != null ? _t("ihd.n3_incomplete", { p0: `${num(r.yesterday_so_far, 2)} ${u}` }) : "–"}</b></span>`,
-        r.newest_at ? `<span class="chip">${_t("ihd.n3_newest")} <b>${esc(new Date(r.newest_at).toLocaleString())}</b></span>` : ""].join("");
+        r.newest_at ? `<span class="chip">${_t("ihd.n3_newest")} <b>${esc(new Date(r.newest_at).toLocaleString(U.loc()))}</b></span>` : ""].join("");
       return `<div class="card"><div class="nm" style="display:flex;gap:8px;align-items:center"><ha-icon icon="${fuel === "gas" ? "mdi:fire" : "mdi:flash"}"></ha-icon><b>${fuel === "gas" ? _t("ihd.top_gas_meter") : _t("ihd.n3_electricity")}</b></div>
         <div class="chips">${chips}</div></div>`;
     }).join("");

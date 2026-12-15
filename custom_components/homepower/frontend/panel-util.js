@@ -240,4 +240,24 @@ const onFill = (hex) => {
   return (L + 0.05) / (0.0056 + 0.05) > 1.05 / (L + 0.05) ? "#111" : "#fff";      // #111 has a luminance of 0.0056
 };
 
-export { MODES, SERIES, DAYS, esc, fmtW, fmtKwh, slug, CSS, INK, onFill, t as _t, en, setTexts, langFor, LANGS };
+// Dates as they are read here: the day first. "2026-12-01" -> "01-12-2026", a month "2026-12" -> "12-2026", anything else as
+// it is. (Kept year first in the data and in CSV files, which spreadsheets sort; only what is shown is turned round.)
+const fmtDay = (s) => {
+  const v = String(s ?? ""), m = v.match(/^(\d{4})-(\d{2})(?:-(\d{2}))?$/);
+  return m ? (m[3] ? `${m[3]}-${m[2]}-${m[1]}` : `${m[2]}-${m[1]}`) : v;
+};
+// ...the day and month only: "2026-12-01" -> "01-12"
+const fmtDM = (s) => { const v = String(s ?? ""), m = v.match(/^\d{4}-(\d{2})-(\d{2})$/); return m ? `${m[2]}-${m[1]}` : v; };
+
+// The locale dates and times are written in: never month first unless the user chose that in their Home Assistant profile
+// (Date format: MDY). English is written the British way (15/12/2026); another language its own way (its names, its order).
+let LOC = "en-GB";
+const setLocale = (hass) => {
+  const l = (hass && hass.locale) || {}, lang = String(l.language || (hass && hass.language) || "en");
+  let want = /^en\b/i.test(lang) ? (l.date_format === "MDY" ? "en-US" : "en-GB") : lang;
+  try { new Intl.DateTimeFormat(want); } catch (e) { want = "en-GB"; }       // (a language the browser cannot write)
+  LOC = want;
+};
+const loc = () => LOC;
+
+export { MODES, SERIES, DAYS, esc, fmtW, fmtKwh, fmtDay, fmtDM, slug, CSS, INK, onFill, t as _t, en, setTexts, langFor, LANGS, setLocale, loc };

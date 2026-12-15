@@ -1,6 +1,6 @@
 /* HomePower panel: part of homepower-panel.js (loaded by it; methods are added to the panel class). */
 export default (U) => {
-  const { MODES, SERIES, DAYS, esc, fmtW, fmtKwh, slug, CSS, _t, en } = U;
+  const { MODES, SERIES, DAYS, esc, fmtW, fmtDay, fmtDM, fmtKwh, slug, CSS, _t, en } = U;
   return {
   // ---- diagnostics tab -----------------------------------------------------------
   _portScanCard() {
@@ -9,7 +9,7 @@ export default (U) => {
     if (ps.error) out = `<div class="err">${esc(ps.error)}</div>`;
     else if (ps.busy) out = `<div class="sub">${ps.wide ? _t("diag.wide_scan_running_ports_1_to") : _t("diag.scanning_this_takes_a_few_seconds")}</div>`;
     else if (rows.length || ps.wide) {
-      const wide = !!ps.wide, prev = ps.prev && !!ps.prev.wide === wide ? ps.prev : null, at = prev ? new Date(prev.at).toLocaleTimeString([], this._tzOpt()) : "";
+      const wide = !!ps.wide, prev = ps.prev && !!ps.prev.wide === wide ? ps.prev : null, at = prev ? new Date(prev.at).toLocaleTimeString(U.loc(), this._tzOpt()) : "";
       const open = rows.filter((r) => r.state === "open");
       const sum = open.length ? `<b class="ok">${_t("diag.open_2", { length: open.length, p0: open.map((r) => r.port + (r.service ? " (" + esc(r.service) + ")" : "")).join(", ") })}</b>`
         : (wide ? `<b>${_t("diag.no_open_port_found")}</b>` : `<b>${_t("diag.nothing_is_listening_on_these_ports")}</b>`);
@@ -21,7 +21,7 @@ export default (U) => {
           : `<div class="sub" style="margin-top:4px">${_t("diag.no_change_since_the_scan_at", { at })}</div>`;
       }
       const c = ps.counts || {};
-      const tally = wide ? `<div class="sub" style="font-size:12px;color:var(--secondary-text-color);margin-top:4px">${_t("diag.checked_ports_1_to_open_closed", { p0: (ps.total || 0).toLocaleString([], this._tzOpt()), p1: c.open || 0, p2: (c.closed || 0).toLocaleString([], this._tzOpt()), p3: (c["no answer"] || 0).toLocaleString([], this._tzOpt()), p4: ps.complete === false ? `. <b class="bad">${_t("diag.incomplete_the_device_answered_too_slowly", { p0: (c.skipped || 0).toLocaleString([], this._tzOpt()) })}</b>` : "." })}</div>` : "";
+      const tally = wide ? `<div class="sub" style="font-size:12px;color:var(--secondary-text-color);margin-top:4px">${_t("diag.checked_ports_1_to_open_closed", { p0: (ps.total || 0).toLocaleString(U.loc(), this._tzOpt()), p1: c.open || 0, p2: (c.closed || 0).toLocaleString(U.loc(), this._tzOpt()), p3: (c["no answer"] || 0).toLocaleString(U.loc(), this._tzOpt()), p4: ps.complete === false ? `. <b class="bad">${_t("diag.incomplete_the_device_answered_too_slowly", { p0: (c.skipped || 0).toLocaleString(U.loc(), this._tzOpt()) })}</b>` : "." })}</div>` : "";
       const table = rows.length ? `<div class="tblw"><table class="tbl"><tr><th>${_t("diag.port")}</th><th>${_t("diag.service")}</th><th>${_t("diag.state")}</th><th>${_t("diag.it_says")}</th></tr>${rows.map((r) => `<tr><td>${r.port}</td><td>${esc(r.service)}</td><td class="${r.state === "open" ? "ok" : ""}">${r.state === "open" ? _t("diag.open") : esc(r.state)}</td><td>${esc(r.banner)}</td></tr>`).join("")}</table></div>` : "";
       out = `<p style="margin:8px 0 4px">${sum} <span class="sub" style="font-size:12px;color:var(--secondary-text-color)">(${esc(ps.address || ps.host)}${wide ? _t("diag.wide_scan") : ""})</span></p>${diff}${tally}${table}`;
     }
@@ -92,22 +92,22 @@ export default (U) => {
     if (!dg) return `<div class="bar-actions"><h2>${_t("diag.diagnostics")}</h2></div><div class="card">${_t("diag.loading")}</div>`;
     const rows = Object.entries(dg.devices).map(([id, x]) => `<div class="card" style="margin-bottom:12px"><h2>${esc(x.name)} <span class="chip ${x.online ? "" : x.link === "stale" ? "warn" : "bad"}">${x.online ? _t("diag.online") : x.link === "stale" ? _t("diag.read_failed_not_offline_yet") : _t("diag.offline")}</span> <span class="chip">${esc(x.driver || "")}</span> ${x.control_enabled ? "" : `<span class="chip warn">${_t("diag.monitor_only")}</span>`}</h2>
       <table class="tbl"><tr><th>${_t("diag.connection")}</th><td>${esc(Object.entries(x.connection || {}).filter(([k]) => k !== "map").map(([k, v]) => `${k}=${v}`).join("  "))}</td></tr>
-      <tr><th>${_t("diag.last_good_read")}</th><td>${x.last_read_ok ? new Date(x.last_read_ok).toLocaleString([], this._tzOpt()) : _t("diag.never")}</td></tr>
+      <tr><th>${_t("diag.last_good_read")}</th><td>${x.last_read_ok ? new Date(x.last_read_ok).toLocaleString(U.loc(), this._tzOpt()) : _t("diag.never")}</td></tr>
       <tr><th>${_t("diag.battery_reports")}</th><td>${esc(x.actual_mode || "?")}${x.word_order ? ` · ${_t("diag.32_bit_word_order", { p0: esc(x.word_order) })}` : ""}${(this.live.devices || {})[id] && this.live.devices[id].firmware ? ` · ${_t("diag.software", { p0: esc(this.live.devices[id].firmware) })}` : ""}</td></tr>
       <tr><th>${_t("diag.homepower_wants")}</th><td>${x.desired ? esc(x.desired.mode) + (x.desired.power_w ? " " + fmtW(x.desired.power_w) : "") : _t("diag.nothing_battery_runs_itself")} ${x.reason ? "· " + esc(x.reason) : ""}</td></tr>
-      <tr><th>${_t("diag.last_command")}</th><td>${x.last_command ? `${_t("diag.command_at", { mode: esc(x.last_command.mode), power: x.last_command.power_w ? fmtW(x.last_command.power_w) : "", time: new Date(x.last_command.at).toLocaleTimeString([], this._tzOpt()), result: esc(x.last_command.result) })}${x.last_command.why ? `<div class="sub" style="font-size:12px;color:var(--secondary-text-color)">${_t("diag.because", { p0: esc(x.last_command.why), p1: x.last_command.soc != null ? ` · ${_t("diag.charge", { p0: Math.round(x.last_command.soc) })}` : "", p2: x.last_command.target_soc != null ? ` → ${x.last_command.target_soc}%` : "", p3: x.last_command.price != null ? ` · ${_t("diag.price_now", { p0: (+x.last_command.price).toFixed(3) })}` : "", p4: x.last_command.grid_w != null ? ` · ${_t("diag.grid_w", { p0: Math.round(x.last_command.grid_w) })}` : "" })}</div>` : ""}` : _t("diag.none_yet")}</td></tr>
+      <tr><th>${_t("diag.last_command")}</th><td>${x.last_command ? `${_t("diag.command_at", { mode: esc(x.last_command.mode), power: x.last_command.power_w ? fmtW(x.last_command.power_w) : "", time: new Date(x.last_command.at).toLocaleTimeString(U.loc(), this._tzOpt()), result: esc(x.last_command.result) })}${x.last_command.why ? `<div class="sub" style="font-size:12px;color:var(--secondary-text-color)">${_t("diag.because", { p0: esc(x.last_command.why), p1: x.last_command.soc != null ? ` · ${_t("diag.charge", { p0: Math.round(x.last_command.soc) })}` : "", p2: x.last_command.target_soc != null ? ` → ${x.last_command.target_soc}%` : "", p3: x.last_command.price != null ? ` · ${_t("diag.price_now", { p0: (+x.last_command.price).toFixed(3) })}` : "", p4: x.last_command.grid_w != null ? ` · ${_t("diag.grid_w", { p0: Math.round(x.last_command.grid_w) })}` : "" })}</div>` : ""}` : _t("diag.none_yet")}</td></tr>
       <tr><th>${_t("diag.problems")}</th><td>${x.last_error ? `<span class="bad">${esc(x.last_error)}</span>` : _t("diag.none")}${x.unconfirmed ? ` · ${_t("diag.unconfirmed", { unconfirmed: x.unconfirmed })}` : ""}${x.release_pending ? _t("diag.holding_control") : ""}</td></tr></table>
       <div style="margin-top:10px"><button class="btn sm" data-act="test-control" data-id="${esc(id)}"><ha-icon icon="mdi:flask-outline" style="--mdc-icon-size:16px"></ha-icon>${_t("diag.test_control")}</button>
         ${x.driver === "anker_modbus" ? `<button class="btn sm" data-act="scan-save" data-id="${esc(id)}" title="${_t("diag.read_every_register_read_only_and")}">${_t("diag.registers_save_baseline")}</button> <button class="btn sm" data-act="scan-compare" data-id="${esc(id)}" title="${_t("diag.read_the_registers_again_and_list")}">${_t("diag.registers_compare")}</button> <button class="btn sm" data-act="scan-show" data-id="${esc(id)}" title="${_t("diag.read_every_register_read_only_and_2")}">${_t("diag.registers_show_all")}</button> <button class="btn sm" data-act="scan-watch" data-id="${esc(id)}" title="${_t("diag.watch_chosen_registers_live_read_only")}">${_t("diag.registers_watch")}</button> <a class="sub" style="font-size:12px" href="${x.kind === "anker_x1" ? "https://salesforce-knowledge-download.s3.us-west-2.amazonaws.com/000029136/en_US/000029136.pdf" : "https://salesforce-knowledge-download.s3.us-west-2.amazonaws.com/000039871/en_US/000039871.pdf"}" target="_blank" rel="noopener">${x.kind === "anker_x1" ? _t("diag.anker_s_x1_register_list_pdf") : _t("diag.anker_solix_register_list_pdf")}</a>` : ""}</div>
       <div class="steps" id="scan-${esc(id)}" style="margin-top:8px">${this._scans && this._scans[id] ? this._scans[id].html || "" : ""}</div>
       <div class="steps" id="test-${esc(id)}" style="margin-top:8px">${this._tests && this._tests[id] ? this._tests[id] : ""}</div></div>`).join("");
-    const ev = (dg.events || []).slice().reverse().slice(0, 40).map(([t, id, m]) => `<div><span class="t">${esc(new Date(t).toLocaleTimeString([], this._tzOpt()))}</span> <b>${esc(id)}</b> ${esc(m)}</div>`).join("");
+    const ev = (dg.events || []).slice().reverse().slice(0, 40).map(([t, id, m]) => `<div><span class="t">${esc(new Date(t).toLocaleTimeString(U.loc(), this._tzOpt()))}</span> <b>${esc(id)}</b> ${esc(m)}</div>`).join("");
     const dec = (dg.decisions || []).map((e) => {
       const i = e.inputs || {};
       const bits = [i.charge_pct != null ? _t("diag.charge", { p0: Math.round(i.charge_pct) }) : "", i.grid_w != null ? _t("diag.grid_power", { p0: fmtW(i.grid_w) }) : "", i.price_now != null ? _t("diag.price_now", { p0: i.price_now }) : "",
         i.cheap_rate ? _t("diag.cheap_rate") : "", i.backup_mode ? _t("diag.backup_mode") : "", i.away ? _t("diag.away") : "", i.paused ? _t("diag.paused") : "", i.forecast_kwh != null ? _t("diag.solar_forecast_kwh", { forecast_kwh: i.forecast_kwh }) : "",
         i.reserve_floor_pct ? _t("diag.reserve_floor", { reserve_floor_pct: i.reserve_floor_pct }) : "", i.solar_ceiling_pct != null ? _t("diag.room_for_solar_limit", { solar_ceiling_pct: i.solar_ceiling_pct }) : ""].filter(Boolean);
-      return `<details><summary><span class="t">${esc(new Date(e.t).toLocaleTimeString([], this._tzOpt()))}</span> <b>${esc(e.name)}</b> → ${esc(e.mode)}${e.power_w ? " " + fmtW(e.power_w) : ""}: ${esc(e.reason)}</summary><div class="sub" style="margin:4px 0 8px 12px">${esc(bits.join(" · ") || _t("diag.no_readings"))}${(i.notes || []).length ? "<br>" + esc(i.notes.join("; ")) : ""}</div></details>`;
+      return `<details><summary><span class="t">${esc(new Date(e.t).toLocaleTimeString(U.loc(), this._tzOpt()))}</span> <b>${esc(e.name)}</b> → ${esc(e.mode)}${e.power_w ? " " + fmtW(e.power_w) : ""}: ${esc(e.reason)}</summary><div class="sub" style="margin:4px 0 8px 12px">${esc(bits.join(" · ") || _t("diag.no_readings"))}${(i.notes || []).length ? "<br>" + esc(i.notes.join("; ")) : ""}</div></details>`;
     }).join("");
     return `<div class="bar-actions"><h2>${_t("diag.diagnostics")}</h2><span><a class="btn" href="${esc(this._issueUrl())}" target="_blank" rel="noopener noreferrer" title="${_t("diag.opens_github_with_your_homepower_and")}"><ha-icon icon="mdi:bug-outline" style="--mdc-icon-size:16px"></ha-icon>${_t("diag.report_an_issue")}</a> <button class="btn" data-act="download-debug" title="${_t("diag.one_file_with_the_readings_command")}"><ha-icon icon="mdi:download" style="--mdc-icon-size:16px"></ha-icon>${_t("diag.download_debug_file")}</button> <button class="btn" data-act="copy-debug"><ha-icon icon="mdi:content-copy" style="--mdc-icon-size:16px"></ha-icon>${_t("diag.copy_debug_info")}</button> <button class="btn" data-act="download-hw-report" title="${_t("diag.how_each_battery_really_responded_to")}"><ha-icon icon="mdi:clipboard-check-outline" style="--mdc-icon-size:16px"></ha-icon>${_t("diag.hardware_report")}</button></span></div>
       ${this.live.startup ? `<p class="sub" style="font-size:12px;color:var(--secondary-text-color);margin:0 0 8px">${esc(this.live.startup)}</p>` : ""}
@@ -234,7 +234,7 @@ export default (U) => {
       try {
         const r = await this._hass.callWS({ type: "homepower/device/registers", device_id: id, addresses: addrs, names: !w.names });
         if (r.names) w.names = r.names;
-        const now = r.values, t = new Date().toLocaleTimeString([], this._tzOpt()), moved = new Set();
+        const now = r.values, t = new Date().toLocaleTimeString(U.loc(), this._tzOpt()), moved = new Set();
         if (!w.first) w.first = { ...now };
         for (const a of addrs) {
           const x = w.last ? w.last[a] : undefined, y = now[a];
@@ -296,14 +296,14 @@ export default (U) => {
     if (r.missing === "sun") return _t("diag.sunrise_and_sunset_could_not_be");
     const b = Object.values(r.batteries || {}).map((x) => _t("diag.up_to_kwh_of_solar", { name: x.name, ceiling: x.ceiling, solar_kwh: x.solar_kwh })).join("; ");
     const pct = (this.live.solar_forecast || {}).use_pct;
-    return `${_t("diag.forecast_for_kwh_sunrise_sunset_charging", { day: r.day, forecast_kwh: r.forecast_kwh, p0: pct != null && pct !== 100 ? ` ${_t("diag.of_the_forecast", { p0: +pct })}` : "", sunrise: r.sunrise, sunset: r.sunset, charge_ends: r.charge_ends, b, p1: (r.other_solar_batteries || []).length ? ` ${_t("diag.also_counted_as_they_soak_up", { p0: r.other_solar_batteries.join(", ") })}` : "" })}`;
+    return `${_t("diag.forecast_for_kwh_sunrise_sunset_charging", { day: fmtDay(r.day), forecast_kwh: r.forecast_kwh, p0: pct != null && pct !== 100 ? ` ${_t("diag.of_the_forecast", { p0: +pct })}` : "", sunrise: r.sunrise, sunset: r.sunset, charge_ends: r.charge_ends, b, p1: (r.other_solar_batteries || []).length ? ` ${_t("diag.also_counted_as_they_soak_up", { p0: r.other_solar_batteries.join(", ") })}` : "" })}`;
   },
 
   _forecastReserveText() {
     const r = this.live.forecast_reserve || {};
     if (!r.day) return _t("diag.off_or_no_solar_forecast_found");
-    if (r.forecast_kwh == null) return _t("diag.forecast_for_not_available_so_no", { day: r.day });
-    return r.active ? _t("diag.forecast_for_is_kwh_below_batteries", { day: r.day, forecast_kwh: r.forecast_kwh, below_kwh: r.below_kwh, pct: r.pct }) : _t("diag.forecast_for_is_kwh_not_below", { day: r.day, forecast_kwh: r.forecast_kwh, below_kwh: r.below_kwh });
+    if (r.forecast_kwh == null) return _t("diag.forecast_for_not_available_so_no", { day: fmtDay(r.day) });
+    return r.active ? _t("diag.forecast_for_is_kwh_below_batteries", { day: fmtDay(r.day), forecast_kwh: r.forecast_kwh, below_kwh: r.below_kwh, pct: r.pct }) : _t("diag.forecast_for_is_kwh_not_below", { day: fmtDay(r.day), forecast_kwh: r.forecast_kwh, below_kwh: r.below_kwh });
   },
 
   };

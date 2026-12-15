@@ -13,7 +13,7 @@ export default (U) => {
     const ev = (this.live.events || []).slice().reverse().slice(0, 30);
     if (!ev.length) return `<div class="sub" style="color:var(--secondary-text-color)">${_t("schedules.nothing_yet_commands_homepower_sends_to")}</div>`;
     const name = (id) => (this.data.devices.find((d) => d.device_id === id) || {}).name || id;
-    return `<div class="log">${ev.map(([t, id, m]) => `<div><span class="t">${esc(new Date(t).toLocaleTimeString([], this._tzOpt()))}</span> <b>${esc(name(id))}</b> ${esc(m)}</div>`).join("")}</div>`;
+    return `<div class="log">${ev.map(([t, id, m]) => `<div><span class="t">${esc(new Date(t).toLocaleTimeString(U.loc(), this._tzOpt()))}</span> <b>${esc(name(id))}</b> ${esc(m)}</div>`).join("")}</div>`;
   },
 
   // ---- schedules tab -----------------------------------------------------

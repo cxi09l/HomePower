@@ -3,7 +3,7 @@
    ever read. Each shows what it draws now and its energy, share of the house's use and cost today; the Flow chart shows them
    taking power from the house. A smart meter's circuits are listed too (read-only here: edited on the Meters tab). */
 export default (U) => {
-  const { esc, fmtW, slug, _t, en } = U;
+  const { esc, fmtW, fmtDay, fmtDM, slug, _t, en } = U;
   const hint = (t) => `<span class="hint" style="font-size:12px;color:var(--secondary-text-color)">${t}</span>`;
   const kwh = (v) => v == null ? "–" : v >= 10 ? `${v.toFixed(1)} kWh` : `${v.toFixed(2)} kWh`;
   const ago = (s) => s < 90 ? `${Math.round(s)} s` : s < 5400 ? _t("sockets.min", { p0: Math.round(s / 60) }) : `${Math.round(s / 3600)} h`;
@@ -48,7 +48,7 @@ export default (U) => {
     const W = 240, H = 40, mx = Math.max(...slots, 1e-6), bw = W / 48;
     const today = slots.map((v, i) => v > 0 ? `<rect x="${(i * bw + 0.5).toFixed(1)}" y="${(H - (v / mx) * H).toFixed(1)}" width="${(bw - 1).toFixed(1)}" height="${((v / mx) * H).toFixed(1)}" fill="var(--primary-color, #03a9f4)"><title>${String(Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"} ${kwh(v)}</title></rect>` : "").join("");
     const dm = Math.max(...days.map((d) => d.kwh), 1e-6), dw = days.length ? 100 / days.length : 0;
-    const week = days.map((d, i) => `<rect x="${(i * dw + 1).toFixed(1)}" y="${(H - (d.kwh / dm) * H).toFixed(1)}" width="${(dw - 2).toFixed(1)}" height="${((d.kwh / dm) * H).toFixed(1)}" fill="var(--secondary-text-color, #6b7280)" opacity=".7"><title>${esc(d.day)}: ${kwh(d.kwh)}</title></rect>`).join("");
+    const week = days.map((d, i) => `<rect x="${(i * dw + 1).toFixed(1)}" y="${(H - (d.kwh / dm) * H).toFixed(1)}" width="${(dw - 2).toFixed(1)}" height="${((d.kwh / dm) * H).toFixed(1)}" fill="var(--secondary-text-color, #6b7280)" opacity=".7"><title>${esc(fmtDay(d.day))}: ${kwh(d.kwh)}</title></rect>`).join("");
     return `<div style="display:flex;gap:12px;margin-top:10px;align-items:end;font-size:11px;color:var(--secondary-text-color)">
       <div style="flex:3"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:40px" role="img" aria-label="${_t("sockets.today_by_half_hour")}">${today}</svg>${_t("sockets.today")}</div>
       <div style="flex:1.2"><svg viewBox="0 0 100 ${H}" preserveAspectRatio="none" style="width:100%;height:40px" role="img" aria-label="${_t("sockets.the_last_days", { length: days.length })}">${week}</svg>${_t("sockets.days", { length: days.length })}</div></div>`;

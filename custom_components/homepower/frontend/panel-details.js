@@ -11,7 +11,7 @@ export default (U) => {
   _timelineHtml(det) {
     if (!det) return "";
     const tl = det.timeline || [], fw = det.firmware || [];
-    const when = (t) => (t ? new Date(t).toLocaleString([], this._tzOpt({ weekday: "short", hour: "2-digit", minute: "2-digit" })) : "");
+    const when = (t) => (t ? new Date(t).toLocaleString(U.loc(), this._tzOpt({ weekday: "short", hour: "2-digit", minute: "2-digit" })) : "");
     const inputs = (x) => Object.entries(x || {}).map(([k, v]) => `${esc(k.replace(/_/g, " "))} ${esc(v === true ? _t("details.yes_word") : String(v))}`).join(" · ");
     const rows = tl.map((e) => `<tr><th>${when(e.t)}</th><td>${e.kind === "decision" ? `<b>${esc(e.text)}</b>${Object.keys(e.inputs || {}).length ? `<br><small>${inputs(e.inputs)}</small>` : ""}` : esc(e.text)}</td></tr>`).join("");
     const fwh = fw.length ? `<p class="sub" style="font-size:12px">${_t("details.firmware_changes")}: ${fw.map((r) => esc(`${r[0]}: ${r[1]} → ${r[2]}`)).join(" · ")}</p>` : "";
@@ -159,7 +159,7 @@ export default (U) => {
 
   _detailsHtml(d, dg, det) {
     const id = d.device_id, r = this._reading(d), lv = r.lv || {}, prof = this._profile(d.kind);
-    const when = (s) => (s ? new Date(s).toLocaleString([], this._tzOpt()) : null);
+    const when = (s) => (s ? new Date(s).toLocaleString(U.loc(), this._tzOpt()) : null);
     const yn = (v) => (v ? _t("details.yes") : _t("details.no"));
     const L = (lv.limits || null);
     const rows = (list) => `<table class="tbl">${list.filter(([, v]) => v != null && v !== "").map(([k, v]) => `<tr><th>${esc(k)}</th><td>${v}</td></tr>`).join("")}</table>`;
@@ -223,7 +223,7 @@ export default (U) => {
         [_t("details.32_bit_word_order"), t(dg.word_order)], [_t("details.driver_error"), t(dg.driver_error)],
         [_t("details.recent_dropouts"), (dg.recent_outages || []).length ? dg.recent_outages.slice().reverse().map((o) => esc(_t("details.silent_for", { at: o.at, p0: o.seconds >= 120 ? _t("panel.min", { p0: Math.round(o.seconds / 60) }) : o.seconds + " s" }))).join("<br>") : null],
         [_t("details.solar_readings_held_back"), dg.pv_readings_ignored ? _t("details.ecoflow_sometimes_reports_grid_charging_as", { pv_readings_ignored: dg.pv_readings_ignored }) : null],
-        [_t("details.last_command"), lc ? _t("details.at", { p0: esc(lc.mode), p1: lc.power_w ? " " + fmtW(lc.power_w) : "", p2: esc(new Date(lc.at).toLocaleTimeString([], this._tzOpt())), p3: esc(lc.result) }) : _t("details.none_yet")],
+        [_t("details.last_command"), lc ? _t("details.at", { p0: esc(lc.mode), p1: lc.power_w ? " " + fmtW(lc.power_w) : "", p2: esc(new Date(lc.at).toLocaleTimeString(U.loc(), this._tzOpt())), p3: esc(lc.result) }) : _t("details.none_yet")],
         [_t("details.unconfirmed_commands"), dg.unconfirmed ? dg.unconfirmed : null], [_t("details.holding_control"), dg.release_pending ? _t("details.yes") : null],
       ]);
     }
