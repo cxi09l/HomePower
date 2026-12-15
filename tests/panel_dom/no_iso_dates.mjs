@@ -36,6 +36,7 @@ const DETAILS = { changes: [{ at: "2026-12-15 10:00:00", key: "mode", from: "a",
 const DIAG = clone(payload.diag);
 for (const v of Object.values(DIAG.devices || {})) v.recent_outages = [{ at: "2026-12-15 10:00:00", seconds: 30 }];
 const el = document.createElement("homepower-panel"); document.body.appendChild(el);
+el._reloadPage = () => {};        // (data from another version asks for a reload: there is no page to reload here)
 el.hass = { states: {}, config: { time_zone: "Europe/London" }, locale: { language: "en" },
   callWS: async (m) => (m.type === "homepower/get" ? clone(get) : m.type === "homepower/diagnostics" ? clone(DIAG) : m.type === "homepower/device/details" ? clone(DETAILS)
     : m.type === "homepower/preview" ? clone(payload.preview) : m.type === "homepower/tariffs/compare" ? clone(payload.tariffs)
