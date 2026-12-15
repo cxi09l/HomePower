@@ -784,6 +784,9 @@ class HomePowerManager(MetersMixin, SocketsMixin, IhdMixin, DetailsMixin, Backup
         self._remove_entities(device_id)
         for mid in [k for k, m in self.meters.items() if m.get("kind") == "anker_x1_meter" and (m.get("connection") or {}).get("battery") == device_id]:
             await self.delete_meter(mid)          # an X1's meter is read through that X1: it goes with it (its sensors, energy, circuits)
+        for sk in self.sockets.values():          # a socket on its backup port: the house's now (else its draw is in no figure)
+            if sk.get("parent") == device_id:
+                sk["parent"] = ""
         for coll in (self.schedules, self.goals):  # drop references; an empty list would mean "all batteries"
             for item in coll.values():
                 if device_id in item.get("device_ids", []):

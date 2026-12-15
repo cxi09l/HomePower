@@ -143,7 +143,11 @@ async def main():
 
     # removed: its sample goes; another battery's line, and lines in use, stay
     update(entry, {**entry.options, "warranty": f"Workshop: 30 MWh\n# Barn: from {today:%d-%m-%Y}, 10 years, 6000 cycles\n# Loft: 1 MWh"})
+    sk = await mgr.save_socket({"socket_id": "desk", "name": "Desk", "entity": "sensor.desk_power", "parent": "b"}, new=True)
     await mgr.delete_device("b")
+    # a socket on its backup port is the house's now, so its draw counts somewhere again (and it can be saved again)
+    assert mgr.sockets[sk["socket_id"]]["parent"] == "", mgr.sockets[sk["socket_id"]]
+    await mgr.save_socket({**mgr.sockets[sk["socket_id"]], "name": "Desk lamp"})
     assert w() == "Workshop: 30 MWh\n# Loft: 1 MWh" and "b" not in mgr.warranty_seeded, w()
     await mgr.delete_device("old")
     assert w() == "Workshop: 30 MWh\n# Loft: 1 MWh", w()
