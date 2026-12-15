@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, cast
 
 import asyncio
-from datetime import timedelta
+from datetime import date, datetime, timedelta
 import logging
 from functools import partial
 
@@ -212,6 +212,8 @@ class HomePowerManager(MetersMixin, SocketsMixin, IhdMixin, DetailsMixin, Backup
         self.own_check_data, self.availability_data = dict(plain("own_check")), dict(plain("availability"))
         self.solar_forecast_data = dict(plain("solar_forecast"))
         self.overrides_data = {k: v for k, v in plain("overrides").items() if isinstance(v, dict)}
+        # batteries a sample warranty line was written for: each gets one once, so a sample the user deleted stays deleted
+        self.warranty_seeded = {x for x in seq("warranty_seeded") if isinstance(x, str)}
         conf = data.get("confirmed")
         self.confirmed = {c for c in conf if isinstance(c, str)} if isinstance(conf, list) else set()
         dis = data.get("setup_dismissed")
@@ -247,7 +249,7 @@ class HomePowerManager(MetersMixin, SocketsMixin, IhdMixin, DetailsMixin, Backup
             "solar_forecast": c.solar_log.dump() if c else self.solar_forecast_data,
             "overrides": c.dump_overrides() if c else getattr(self, "overrides_data", {}),
             "traces": c.traces.dump() if c else self.trace_data,
-            "ihd": self.ihd_conf,
+            "ihd": self.ihd_conf, "warranty_seeded": sorted(getattr(self, "warranty_seeded", ())),
             "weather": ({"temps": c.temp_log.dump(), "model": c.cold_model.dump()} if c else self.weather_data), "confirmed": sorted(self.confirmed), "setup_dismissed": sorted(self.setup_dismissed),
         })
 
@@ -674,8 +676,63 @@ class HomePowerManager(MetersMixin, SocketsMixin, IhdMixin, DetailsMixin, Backup
         if old and old.get("control_enabled", True) and not d["control_enabled"]:
             await self._hand_back(d["device_id"])   # control is being revoked: don't leave it forced
         self.devices[d["device_id"]] = d
+        if old and str(old.get("name") or "") not in ("", d["name"]):   # its warranty line (or sample) follows the new name
+            from .core.warranty import renamed
+            self._set_warranty(renamed(self._warranty_text(), str(old["name"]), d["name"]))
         await self._apply()
+        if new:                                    # (one added another way gets its sample when HomePower next starts)
+            await self.seed_warranty()
         return d
+
+    # ------------------------------------------------------------------ warranty samples (Settings > Warranty)
+    def _warranty_text(self) -> str:
+        c = self.coordinator
+        return str(cast("ConfigEntry[Any]", c.config_entry).options.get("warranty") or "") if c is not None else ""
+
+    def _set_warranty(self, text: str) -> None:
+        c = self.coordinator
+        if c is None or text == self._warranty_text():
+            return
+        entry = cast("ConfigEntry[Any]", c.config_entry)
+        self.hass.config_entries.async_update_entry(entry, options={**entry.options, "warranty": text})
+
+    def _added_on(self, device_id: str) -> date:
+        """The day a battery was added: when Home Assistant first had its device, else today."""
+        from homeassistant.helpers import device_registry as dr
+
+        from .entity import battery_identifier, find_device
+
+        from homeassistant.util import dt as dt_util
+
+        today = dt_util.now().date()
+        c = self.coordinator
+        try:
+            eid = cast("ConfigEntry[Any]", c.config_entry).entry_id if c is not None else ""
+            dev = find_device(dr.async_get(self.hass), battery_identifier(eid, device_id), eid)
+            at = getattr(dev, "created_at", None)
+            day = dt_util.as_local(at).date() if isinstance(at, datetime) else None
+        except Exception:  # noqa: BLE001 - only the sample's date: today will do
+            day = None
+        return day if day is not None and 2000 <= day.year and day <= today else today
+
+    async def seed_warranty(self) -> None:
+        """A sample warranty line for each battery that never had one (added now, or before samples were written): a note
+        (`# ...`, so nothing is tracked) with the day it was added and common terms, for the user to put right and switch on."""
+        from .core.warranty import has_line, sample_line
+
+        if self.coordinator is None:
+            return
+        text, add, new = self._warranty_text(), [], [did for did in self.devices if did not in self.warranty_seeded]
+        for did in new:
+            d = self.devices[did]
+            self.warranty_seeded.add(did)
+            name = str(d.get("name") or did)
+            if not has_line(text, {name.lower(), did.lower()}):
+                add.append(sample_line(name if ":" not in name and not name.lstrip().startswith("#") else did, self._added_on(did)))
+        if add:
+            self._set_warranty("\n".join([x for x in [text.rstrip("\n")] if x] + add))
+        if new:
+            await self._save()
 
     async def confirm_first_command(self, device_id: str) -> None:
         """The user allowed the first real command to a battery whose control has not been proven yet."""
@@ -704,6 +761,9 @@ class HomePowerManager(MetersMixin, SocketsMixin, IhdMixin, DetailsMixin, Backup
                                       "Try again in a minute (or use Safe mode first); it was not deleted.")
         self.register_notes.pop(device_id, None)
         gone = self.devices.pop(device_id, None) or {}
+        from .core.warranty import without_samples
+        self._set_warranty(without_samples(self._warranty_text(), {device_id.lower(), str(gone.get("name") or device_id).lower()}))
+        self.warranty_seeded.discard(device_id)
         self._forget_hw_tokens(gone)
         self.forced.discard(device_id)
         self.tests.pop(device_id, None)

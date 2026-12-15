@@ -93,6 +93,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: HomePowerConfigEntry) ->
         await manager.async_close()     # Home Assistant retries setup: don't leave battery connections open meanwhile
         raise
     entry.runtime_data = HomePowerData(manager, coordinator)
+    try:            # a sample warranty line for each battery that has never had one (its devices exist now): never a failed start
+        await manager.seed_warranty()
+    except Exception:  # noqa: BLE001
+        _LOGGER.debug("warranty samples not written", exc_info=True)
 
     # The panel's live feed follows this signal rather than one coordinator, so it keeps working after a reload.
     @callback

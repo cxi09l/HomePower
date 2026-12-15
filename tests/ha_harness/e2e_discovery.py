@@ -161,7 +161,7 @@ async def main():
     assert pending[0]["name"] == "Loft" and pending[0]["connection"]["serial"] == "AZV1NEW1"
     updated = {}
     new_entry = SimpleNamespace(data={"discovered": pending, "kept": 1})
-    hass.config_entries.async_update_entry = lambda e, data=None, **kw: updated.update(data=data)
+    hass.config_entries.async_update_entry = lambda e, data=None, **kw: data is None or updated.update(data=data)   # (its data; options aside)
     await _add_discovered(hass, new_entry, mgr)
     assert "loft" in mgr.devices and mgr.devices["loft"]["control_enabled"] is False
     assert updated["data"] == {"kept": 1}, "added once: forgotten from the entry"

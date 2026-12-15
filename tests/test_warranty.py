@@ -4,7 +4,7 @@ from datetime import date
 import pytest
 
 from core.settings import SettingsError, build, clean
-from core.warranty import OutLog, Terms, parse, status
+from core.warranty import OutLog, Terms, has_line, line_who, parse, renamed, sample_line, status, without_samples
 
 
 def test_parse():
@@ -12,9 +12,34 @@ def test_parse():
     assert t == [Terms("X1", date(2026, 1, 15), 10.0, 6000.0, 30.0), Terms("es", None, None, None, 3.5)]
 
 
+@pytest.mark.parametrize("line, want", [
+    # dates day first (any of - / .), the year in full; year-first (as lines were first written) still reads
+    ("X1: from 15-01-2026, 10 years", Terms("X1", date(2026, 1, 15), 10.0)),
+    ("X1: from 15/01/2026, 10 years", Terms("X1", date(2026, 1, 15), 10.0)),
+    ("X1: from 5.1.2026, 10 years", Terms("X1", date(2026, 1, 5), 10.0)),
+    ("X1: since 2026-01-15, 10 years", Terms("X1", date(2026, 1, 15), 10.0)),
+    # written loosely: thousands commas, short units, kWh, no commas, words around, the order any, the capacity kept
+    ("X1: from 15-01-2026, 10 years, 6,000 cycles", Terms("X1", date(2026, 1, 15), 10.0, 6000.0)),
+    ("X1: 1,000,000 kWh", Terms("X1", mwh=1000.0)),
+    ("X1: from 15-01-2026, 10 yrs", Terms("X1", date(2026, 1, 15), 10.0)),
+    ("X1: 30000 kWh", Terms("X1", mwh=30.0)),
+    ("X1: 10-year warranty from 15-01-2026", Terms("X1", date(2026, 1, 15), 10.0)),
+    ("X1: from 15-01-2026 10 years 6000 cycles", Terms("X1", date(2026, 1, 15), 10.0, 6000.0)),
+    ("X1: 6000 cycles or 10 years whichever first, from 15-01-2026, 70% capacity", Terms("X1", date(2026, 1, 15), 10.0, 6000.0)),
+])
+def test_parse_reads_what_people_write(line, want):
+    assert parse(line) == [want]
+
+
 @pytest.mark.parametrize("text, words", [
-    ("X1 10 years", "write it as"), ("X1: from 2026-02-30, 10 years", "line 1:"), ("X1: 0 cycles", "more than 0"),
-    ("X1: 10 weeks", "is not"), ("X1: from 2026-01-01", "at least one"), ("X1: 10 years", "need the date"),
+    ("X1 10 years", "the battery's name and a colon"), ("X1: from 2026-02-30, 10 years", "not a real date"),
+    ("X1: from 31-02-2026, 10 years", "not a real date: write it as 15-01-2026"),
+    ("X1: from 01-15-2026, 10 years", "the day first"), ("X1: from 15-01-26, 10 years", "the year in full"),
+    ("X1: from 15-01-1900, 10 years", "not a date a warranty started on"),
+    ("X1: from 15-01-2026, from 16-01-2026, 10 years", "one start date only"),
+    ("X1: 10 years, 5 years, from 1-1-2026", "a second time"), ("X1: 5 MWh, 900 kWh", "energy a second time"),
+    ("X1: 0 cycles", "more than 0"), ("X1: 10 weeks", "'10 weeks' is not understood"), ("X1: banana 6000 cycles", "'banana'"),
+    ("X1: from 2026-01-01", "at least one"), ("X1: 10 years", "need the date"),
     ("\n".join(["a: 1 MWh"] * 31), "at most 30"), ("X1: from 2026-01-01, 10000 years", "100 years at most"),
 ])
 def test_parse_refuses(text, words):
@@ -64,3 +89,18 @@ def test_a_warranty_ending_past_the_year_9999_has_no_date_rather_than_failing():
     # (an error here took every advice section after the warranty off the Insights tab)
     rows = status(Terms("X1", start=date(9999, 6, 1), years=10), date(2026, 12, 6), None, 5000, None)
     assert rows[0]["kind"] == "years" and rows[0]["reached"] is None and rows[0]["used_pct"] == 0.0
+
+
+def test_sample_lines():
+    # each battery's sample: a note (nothing tracked), with the day it was added and common terms, that reads once the # goes
+    line = sample_line("Garage", date(2025, 6, 5))
+    assert line == "# Garage: from 05-06-2025, 10 years, 6000 cycles" and parse(line) == []
+    assert parse(line.lstrip("# ")) == [Terms("Garage", date(2025, 6, 5), 10.0, 6000.0)]
+    assert line_who(line) == "garage" and line_who("  Shed : 1 MWh") == "shed" and line_who("# a note") is None and line_who("") is None
+    text = "Garage: 1 MWh\n#   Shed: from 01-01-2026, 10 years\n# note: anything\nother"
+    assert has_line(text, {"shed"}) and has_line(text, {"garage", "x"}) and not has_line(text, {"loft"}) and not has_line("", {"a"})
+    # renamed: a line in use, and a note, both follow; others stay as written
+    assert renamed(text, "SHED", "Barn") == "Garage: 1 MWh\n# Barn: from 01-01-2026, 10 years\n# note: anything\nother"
+    assert renamed("  Garage: 1 MWh", "garage", "Loft") == "  Loft: 1 MWh"
+    # removed: its notes go, a line in use stays (Insights then says no battery is called that)
+    assert without_samples(text + "\n# Garage: 5 MWh", {"garage", "shed"}) == "Garage: 1 MWh\n# note: anything\nother"

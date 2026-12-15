@@ -1208,8 +1208,13 @@ small), so a card has something to show the day it is switched on.
   half-hours of one price at the lowest power that still gets there (10 % to spare, so it ends a little early), rather than
   flat out in the first ones and then sitting full. The cheapest half-hours are still used first and the cost is the same;
   lower power means less heat and conversion loss. A battery whose charge power cannot be set still takes whole half-hours.
-- **Warranty** (Settings > Warranty): one battery per line, `X1: from 2026-01-15, 10 years, 6000 cycles, 30 MWh` (any
-  of the three). Insights shows how much of each limit is used and the date each would be reached: the years from the
+- **Warranty** (Settings > Warranty): one battery per line, `X1: from 15-01-2026, 10 years, 6000 cycles, 30 MWh` (any
+  of the three). Dates are day-month-year (`15-01-2026`, `15/01/2026` or `15.1.2026`, the year in full); it may be written
+  loosely (`6,000 cycles`, `10 yrs`, `10-year warranty`, `30000 kWh`, a `70%` capacity, commas or none), and a line for a
+  name none of your batteries has is refused when saved. Each battery gets a sample line, starting `#` so nothing is
+  tracked, with the day it was added and common terms (`# X1: from 05-06-2025, 10 years, 6000 cycles`): put its date and
+  terms right from your warranty and take the `#` away. A rename moves its lines to the new name; removing the battery
+  takes its sample away. Insights shows how much of each limit is used and the date each would be reached: the years from the
   start date, the cycles (energy out over the usable capacity) and the energy at the last 30 days' rate. Energy comes from
   the battery's own lifetime counter where it reports one, else HomePower's count since it first saw the battery.
 - **Bad data** (Settings > Bad data): a battery that was faulty or misread for a while, one period per line, as

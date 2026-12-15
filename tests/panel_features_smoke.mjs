@@ -325,7 +325,7 @@ p.live.alerts = [];
   const keepLive = p.live, keepSet = p.data.settings;
   p.live = { ...keepLive, advice: {}, currency: "£", setup: [] };
   must("advice: nothing shown when off", p._adviceCards() === "");
-  p.live.advice = {
+  const baseAdvice = {
     losses: { a: { days: [{ day: "2026-12-01", in_kwh: 5, out_kwh: 4, loss_kwh: 0.8, cost: 0.11, idle_kwh: 0.1 }, { day: "2026-12-02", in_kwh: 1, out_kwh: 1, loss_kwh: null, cost: null, idle_kwh: 0 }], loss_kwh_day: 0.8, cost_day: 0.11, idle_kwh_day: 0.05, share: 16 } },
     efficient_first: true,
     peak_import: [{ day: "2026-12-01", kwh: 0.8, cost: 0.23, stored_kwh: 25, price: 0.289, from: "22:00", causes: { a: "not_discharging", b: null } }],
@@ -334,7 +334,13 @@ p.live.alerts = [];
     runs: { "sensor.wash": { name: "Washer", runs: [{ start: "2026-12-01T10:00:00+00:00", end: "2026-12-01T12:00:00+00:00", kwh: 0.9, cost: 0.12 }], now: { kwh: 0.2, cost: 0.03 } }, "sensor.p": { name: "Printer", runs: [], now: null } },
     frost: { night: "2026-12-01", low_c: -3, below_c: 0, reserve_kwh: 3, nights: 2, guess: false, active: true, pct: 35 },
     storm: { entity: "sensor.lightning", value: 12, on: true, below: 20, above: null } };
+  p.live.advice = { ...baseAdvice };
   const ad = p._adviceCards();
+  // the warranty: its dates day-month-year, as they are typed (never month first)
+  p.live.advice = { warranty: { batteries: { a: { limits: [{ kind: "years", limit: 10, used_pct: 9.5, reached: "2036-01-15" }], own_counter: true, out_kwh: 1, rate_kwh_day: 1 } }, unmatched: [] } };
+  const wa = p._adviceCards();
+  must("advice: warranty dates are day-month-year", wa.includes("15-01-2036") && !wa.includes("2036-01-15") && !/Jan|01\/15/.test(wa), wa.slice(0, 300));
+  p.live.advice = { ...baseAdvice };
   must("advice: losses card", ad.includes("Battery losses") && ad.includes("0.8 kWh") && ad.includes("£0.11") && ad.includes("16% of what went in") && ad.includes("The most efficient battery is used first"));
   must("advice: standard-rate import card", ad.includes("Standard-rate import with charge stored") && ad.includes("22:00") && ad.includes("A: not discharging (its own schedule or mode)"));
   must("advice: sized charge card", ad.includes("about <b>62%</b>") && ad.includes("reached about 96%") && ad.includes("6.8 kWh less") && ad.includes("monitor-only"));

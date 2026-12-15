@@ -539,7 +539,14 @@ async def ws_save_settings(hass: HomeAssistant, msg: dict[str, Any]) -> Any:
                 clean({k: new[k] if k in new else entry.options.get(k) or "" for k in pair})
     except SettingsError as err:
         raise ValidationError(str(err)) from err
-    if (mgr := running_manager(hass)) is not None:     # a newly picked grid sensor may not be one a socket measures
+    if (mgr := running_manager(hass)) is not None and new.get("warranty"):
+        # a warranty line for a battery there is no such name for would be saved and then silently do nothing
+        from .core.warranty import parse as parse_warranty
+        names = {k.lower() for k in mgr.devices} | {str(d.get("name") or "").lower() for d in mgr.devices.values()}
+        if miss := [t.who for t in parse_warranty(new["warranty"]) if t.who.lower() not in names]:
+            have = ", ".join(str(d.get("name") or k) for k, d in mgr.devices.items()) or "none yet"
+            raise ValidationError(f"warranty: no battery is called '{miss[0][:60]}' (yours: {have[:300]})")
+    if mgr is not None:     # a newly picked grid sensor may not be one a socket measures
         mgr.check_not_a_socket([new.get(k) for k in ("grid_import_entity", "grid_export_entity") if new.get(k) != entry.options.get(k)],
                                "the grid reading")
     # The options update listener applies these in place (no reload).
