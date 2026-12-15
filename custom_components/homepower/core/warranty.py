@@ -138,6 +138,20 @@ def renamed(text: str, old: str, new: str) -> str:
     return "\n".join(out)
 
 
+_YEAR_FIRST = re.compile(r"(?<![\d\-/.])(\d{4})-(\d{1,2})-(\d{1,2})(?![\d\-/.])")
+
+
+def day_first(text: str) -> str:
+    """Year-first dates (2026-11-01, as saved before dates were typed day first) written day first, 01-11-2026: a box of
+    lines by battery (warranty, bad data) then reads the way it is typed. Only real dates change; the rest stays as it is."""
+    def one(m: re.Match[str]) -> str:
+        try:
+            return f"{date(int(m[1]), int(m[2]), int(m[3])):%d-%m-%Y}"
+        except ValueError:
+            return m[0]
+    return _YEAR_FIRST.sub(one, text)
+
+
 def without_samples(text: str, names: set[str]) -> str:
     """The notes (lines starting `#`) for a battery that was removed taken out; lines in use stay (they say it is gone)."""
     return "\n".join(x for x in str(text or "").splitlines() if not (x.lstrip().startswith("#") and line_who(x) in names))

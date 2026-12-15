@@ -1214,7 +1214,8 @@ small), so a card has something to show the day it is switched on.
   name none of your batteries has is refused when saved. Each battery gets a sample line, starting `#` so nothing is
   tracked, with the day it was added and common terms (`# X1: from 05-06-2025, 10 years, 6000 cycles`): put its date and
   terms right from your warranty and take the `#` away. A rename moves its lines to the new name; removing the battery
-  takes its sample away. Insights shows how much of each limit is used and the date each would be reached: the years from the
+  takes its sample away. Dates saved year first by older releases are rewritten day first when HomePower starts (here and
+  in Bad data). Insights shows how much of each limit is used and the date each would be reached: the years from the
   start date, the cycles (energy out over the usable capacity) and the energy at the last 30 days' rate. Energy comes from
   the battery's own lifetime counter where it reports one, else HomePower's count since it first saw the battery.
 - **Bad data** (Settings > Bad data): a battery that was faulty or misread for a while, one period per line, as

@@ -727,10 +727,12 @@ class HomePowerManager(MetersMixin, SocketsMixin, IhdMixin, DetailsMixin, Backup
     async def seed_warranty(self) -> None:
         """A sample warranty line for each battery that never had one (added now, or before samples were written): a note
         (`# ...`, so nothing is tracked) with the day it was added and common terms, for the user to put right and switch on."""
-        from .core.warranty import has_line, sample_line
+        from .core.warranty import day_first, has_line, sample_line
 
         if self.coordinator is None:
             return
+        for key in ("warranty", "bad_data"):       # saved year first before dates were typed day first: shown as typed now
+            self._set_warranty(day_first(self._warranty_text(key)), key)
         text, add, new = self._warranty_text(), [], [did for did in self.devices if did not in self.warranty_seeded]
         for did in new:
             d = self.devices[did]

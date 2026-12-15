@@ -57,6 +57,11 @@ async def main():
     update(entry, {**entry.options, "warranty": ""})
     await mgr.seed_warranty()
     assert w() == ""
+    # lines saved year first, before dates were typed day first: written day first at the start, so the boxes read as typed
+    update(entry, {**entry.options, "warranty": "Garage: from 2025-02-01, 10 years", "bad_data": "Garage: 2026-11-01 to 2026-12-03 13:00 # faulty"})
+    await mgr.seed_warranty()
+    assert (w(), entry.options["bad_data"]) == ("Garage: from 01-02-2025, 10 years", "Garage: 01-11-2026 to 03-12-2026 13:00 # faulty"), entry.options
+    update(entry, {**entry.options, "warranty": "", "bad_data": ""})
     # a registry with no date, or a date from before 2000 (a device kept from before dates were kept), or none: today
     for found in (None, SimpleNamespace(created_at=datetime(1970, 1, 1, tzinfo=timezone.utc)), SimpleNamespace()):
         E.find_device = lambda reg, ident, eid, f=found: f

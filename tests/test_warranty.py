@@ -113,3 +113,12 @@ def test_years_run_by_the_calendar():
     assert status(Terms("a", date(2024, 2, 29), 1.0), date(2024, 3, 1), None, 0, None)[0]["reached"] == "2025-02-28"
     assert status(Terms("a", date(2026, 1, 31), 2.5), date(2026, 2, 1), None, 0, None)[0]["reached"] == "2028-07-31"
     assert status(Terms("a", date(2026, 8, 31), 0.25), date(2026, 9, 1), None, 0, None)[0]["reached"] == "2026-11-30"
+
+
+def test_day_first():
+    from core.warranty import day_first
+    assert day_first("X1: 2026-11-01 to 2026-12-03 13:00 # faulty") == "X1: 01-11-2026 to 03-12-2026 13:00 # faulty"
+    assert day_first("a: from 2025-2-1, 10 years") == "a: from 01-02-2025, 10 years"
+    # not a real date, part of a longer number, or already day first: left as it is
+    assert day_first("a: 2026-13-01; 12026-01-01; 2026-01-01-5; 01-11-2026") == "a: 2026-13-01; 12026-01-01; 2026-01-01-5; 01-11-2026"
+    assert day_first("") == ""

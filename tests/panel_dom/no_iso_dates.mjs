@@ -32,7 +32,7 @@ L.shadow = { [did]: { days: [["2026-12-02", -0.41, 3.2]], cost: -0.41, kwh: 3.2,
 L.suppressed = [{ key: "k", label: "An alert", at: "2026-11-30T10:00+00:00", active: true }];     // (as the integration writes it)
 const lvd = (L.devices || {})[did];
 if (lvd) Object.assign(lvd, { setting_changes: [{ at: "2026-12-15 10:00:00", key: "mode", from: "a", to: "b" }],
-  traces: [{ at: "2026-12-15T10:00:00+00:00", mode: "charge", ok: true, peak_w: 1000 }] });
+  traces: [{ at: "2026-12-15T10:00:00+00:00", mode: "charge", ok: true, reaction_s: 4, peak_w: 1000 }] });
 const DETAILS = { changes: [{ at: "2026-12-15 10:00:00", key: "mode", from: "a", to: "b" }], settings: [], registers: [] };
 const DIAG = clone(payload.diag);
 for (const v of Object.values(DIAG.devices || {})) v.recent_outages = [{ at: "2026-12-15 10:00:00", seconds: 30 }];
@@ -56,6 +56,9 @@ const shown = (root) => {
   }
   return out.join(" | ");
 };
+// ...nor a value that went missing on the way (undefined, NaN, an object) or a figure with its float tail (0.30000000000000004)
+const JUNK = /\bundefined\b|\bNaN\b|\[object |\d\.\d{5,}/;
+const clean = (what, text) => { const j = text.match(JUNK); must(`${what}: no missing value or long decimal`, !j, j ? text.slice(Math.max(0, j.index - 80), j.index + 40) : ""); };
 const TABS = ["overview", "flow", "plan", "schedules", "inverters", "meters", "sockets", "insights", "diagnostics", "settings"];
 for (const tab of TABS) {
   el.tab = tab; el._lastHtml = null;
@@ -63,12 +66,14 @@ for (const tab of TABS) {
   const text = shown(el.shadowRoot);
   const m = text.match(BAD);
   must(`${tab}: no date year first or month first`, !m, m ? text.slice(Math.max(0, m.index - 80), m.index + 40) : "");
+  clean(tab, text);
 }
 // each settings sub-tab
 for (const sub of ["grid", "prices", "solar", "backup", "alerts", "extras", "system"]) {
   el.tab = "settings"; el._settingsSub(sub); el._lastHtml = null; el._render(); await wait(10);
   const text = shown(el.shadowRoot), m = text.match(BAD);
   must(`settings/${sub}: no date year first`, !m, m ? text.slice(Math.max(0, m.index - 80), m.index + 40) : "");
+  clean(`settings/${sub}`, text);
 }
 // every battery's details sheet
 for (const d of get.devices || []) {
@@ -76,6 +81,7 @@ for (const d of get.devices || []) {
   await el._batteryDetails(d.device_id); await wait(30);
   const text = shown(el.shadowRoot.getElementById("modal")), m = text.match(BAD);
   must(`details of ${d.name}: no date year first`, !m, m ? text.slice(Math.max(0, m.index - 80), m.index + 40) : "");
+  clean(`details of ${d.name}`, text);
   el._closeModal && el._closeModal();
 }
 process.exit(failures ? 1 : 0);
