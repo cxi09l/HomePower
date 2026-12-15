@@ -27,6 +27,8 @@ def test_a_real_drop_is_still_found_and_old_weeks_still_count():
     assert [v for _w, v in h.efficiency("b")] == [90.0, 90.0, 90.0]        # saved before "stored" was kept: as they were
     h.update("2026-W44", {"b": (40.0, 33.0, 5.0)})                          # 10 in, 6 out, holds the same: 60 %
     assert h.efficiency("b")[-1] == ("2026-W43", 60.0) and "fell to 60%" in (h.degraded("b") or "")
+    # the week by its Monday, day first, and the usual level as a whole number (it is "about")
+    assert "in the week of 19-10-2026 (it was about 90%)" in h.degraded("b"), h.degraded("b")
     assert Health(h.dump()).base["b"]["stored"] == 5.0                       # kept over a restart
 
 
@@ -122,3 +124,9 @@ def test_a_counter_going_back_is_no_week():
     h.update("2026-W50", {"b": (100.0, 80.0, 5.0, False)})
     h.update("2026-W51", {"b": (10.0, 8.0, 5.0, False)})                   # HomePower's counting started again
     assert h.efficiency("b") == []
+
+
+def test_week_words():
+    from core.insights import week_words
+    assert week_words("2026-W50") == "the week of 07-12-2026" and week_words("2027-W01") == "the week of 04-01-2027"
+    assert week_words("junk") == "week junk" and week_words("2026-W60") == "week 2026-W60"

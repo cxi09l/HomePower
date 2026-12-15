@@ -54,9 +54,9 @@ export default (U) => {
 
   _fmtT(t, span) {
     const d = new Date(t);
-    if (span <= 36 * 3600e3) return d.toLocaleTimeString([], this._tzOpt({ hour: "2-digit", minute: "2-digit" }));
-    if (span <= 3 * 86400e3) return d.toLocaleString([], this._tzOpt({ weekday: "short", hour: "2-digit", minute: "2-digit" }));
-    return d.toLocaleDateString([], this._tzOpt({ month: "short", day: "numeric" }));
+    if (span <= 36 * 3600e3) return d.toLocaleTimeString(U.loc(), this._tzOpt({ hour: "2-digit", minute: "2-digit" }));
+    if (span <= 3 * 86400e3) return d.toLocaleString(U.loc(), this._tzOpt({ weekday: "short", hour: "2-digit", minute: "2-digit" }));
+    return d.toLocaleDateString(U.loc(), this._tzOpt({ month: "short", day: "numeric" }));
   },
 
   // series: [{pts:[{t,v}], color, width, dash}]; o: {lo, hi, ticks, tmin, tmax, fmtY, height, ariaLabel, gapMs}
@@ -126,7 +126,7 @@ export default (U) => {
     if (!rows.length) { tip.hidden = cur.hidden = true; return; }
     const when = new Date(rows[0][1].t), o = span <= 36 * 3600e3 ? { hour: "2-digit", minute: "2-digit" } : { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" };
     const val = (v) => d.fmt(Math.abs(v) < 100 ? +v.toFixed(1) : Math.round(v));
-    tip.innerHTML = `<b>${esc(when.toLocaleString([], this._tzOpt(o)))}</b>` + rows.map(([s, p]) =>
+    tip.innerHTML = `<b>${esc(when.toLocaleString(U.loc(), this._tzOpt(o)))}</b>` + rows.map(([s, p]) =>
       `<div><i class="sw" style="background:${s.color}"></i>${s.name ? `${esc(s.name)}: ` : ""}<b>${esc(String(val(p.v)))}</b></div>`).join("");
     const x = (f * 100).toFixed(2);
     cur.style.left = `${x}%`;

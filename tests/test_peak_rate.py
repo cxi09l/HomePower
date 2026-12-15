@@ -95,7 +95,8 @@ def test_compared_tariffs_can_have_a_peak_rate_in_its_hours():
     assert res["monthly"]["totals"] == {"Flux": [0.9], "Flat": [0.9]}
     for bad, says in (("X; peak=0.3; dear=0.4", "dear=... and dear_window"), ("X; peak=0.3; dear_window=16:00-19:00", "dear=... and dear_window"),
                       ("X; peak=0.3; dear=0.4; dear_window=16:00-16:00", "different times"), ("X; peak=0.3; dear=nan; dear_window=16:00-19:00", "a number"),
-                      ("X; peak=0.3; dear=5000; dear_window=16:00-19:00", "within"), ("X; peak=0.3; dear=0.4; dear_window=4pm", "not valid"),
+                      ("X; peak=0.3; dear=5000; dear_window=16:00-19:00", "within"), ("X; peak=0.3; dear=0.4; dear_window=4pm", "'4pm' is not a time range"),
+                      ("X; peak=0.3x; dear=0.4; dear_window=16:00-19:00", "a price is not a number"),
                       ("X; peak=0.3; tea=1", "dear_window")):
         with pytest.raises(ValueError, match=says):
             parse_tariffs(bad)
@@ -136,3 +137,9 @@ def test_cheap_hours_typed_across_priced_peak_hours_are_not_cheap_there_and_end_
     r = RateTable(peak=0.30, offpeak=0.10, offpeak_start=time(1), offpeak_end=time(3), extra_windows=[(time(3), time(5))], dear=0.4,
                   dear_windows=[(time(16), time(19))])
     assert r.cheap_window_end(day.replace(hour=2)) == day.replace(hour=5)
+
+
+def test_compared_tariff_hours_read_as_the_settings_boxes_read_them():
+    from core.tariffs import parse_tariffs
+    t = parse_tariffs("Go; peak=0.28; cheap=0.08; window=00.30 to 05.30; dear=0.4; dear_window=16:00-19:00, 22:00-24:00")[0]
+    assert t["windows"] == [(time(0, 30), time(5, 30))] and t["dear_windows"] == [(time(16), time(19)), (time(22), time(0))]

@@ -296,7 +296,7 @@ def schedule_from_dict(d: dict[str, Any]) -> ScheduleEntry:
         season = (md(d.get("season_start")), md(d.get("season_end")))
         on_date = date.fromisoformat(d["on_date"]) if d.get("on_date") else None
     except (ValueError, TypeError) as e:
-        raise ValidationError("invalid date") from e
+        raise ValidationError("a season is a day of the year, day first (01-10 for 1 October), and a one-off date a real date") from e
     if (season[0] is None) != (season[1] is None):
         raise ValidationError("season needs both start and end")
     all_day = _flag(d.get("all_day"), "all day", False)

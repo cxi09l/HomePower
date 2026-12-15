@@ -5,6 +5,7 @@ charging cost), the daily energy figures (solar, grid import and export, the sha
 battery's capacity. A month that has not ended is reported so far."""
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 
@@ -17,6 +18,18 @@ def saved_text(amount: float, currency: str) -> str:
 
 def month_keys(days: dict[str, Any], month: str) -> list[str]:
     return sorted(k for k in days if k.startswith(month + "-"))
+
+
+def month_name(month: str) -> str:
+    """'2026-11' as people read it: 'November 2026' (never a bare number that could be read month first)."""
+    try:
+        d = date.fromisoformat(f"{month}-01")
+    except ValueError:
+        return month
+    return f"{_MONTHS[d.month - 1]} {d.year}"
+
+
+_MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
 
 
 def month_report(month: str, ledger_days: dict[str, dict[str, float]], daily_days: dict[str, dict[str, float]],
@@ -45,7 +58,7 @@ def month_report(month: str, ledger_days: dict[str, dict[str, float]], daily_day
         "export_kwh": round(exp, 1), "pv_used_kwh": round(used, 1), "self_use_pct": round(100 * (1 - min(exp, used) / used)) if used >= 0.2 else None,
         "cheap_pct": round(100 * ds("import_cheap") / known) if known >= 0.2 else None,
     }
-    parts = [f"{month}: the batteries {saved_text(saved, currency)}"
+    parts = [f"{month_name(month)}: the batteries {saved_text(saved, currency)}"
              + (f" (they cost {currency}{r['bought']:.2f} to charge from the grid)" if r["bought"] else "") + "."]
     parts.append(f"In {r['charged_kwh']:g} kWh, out {r['discharged_kwh']:g} kWh"
                  + (f", about {r['cycles']:g} full cycles" if r["cycles"] is not None else "") + ".")

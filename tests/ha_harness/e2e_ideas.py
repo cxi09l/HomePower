@@ -414,7 +414,7 @@ async def planning_extras(h):
     coord.apply_settings({**coord.config_entry.options, "monthly_report": True, "daily_summary_time": "08:00"})
     first = dtm.datetime(2026, 12, 1, 9, 0, tzinfo=now.tzinfo)
     await coord._check_events(first, 0, {}, None)
-    assert any(k == "event_monthly" and "2026-11" in m for k, m in notes), notes
+    assert any(k == "event_monthly" and m.startswith("November 2026: ") for k, m in notes), notes
     n = len(notes)
     await coord._check_events(first + dtm.timedelta(minutes=5), 0, {}, None)
     assert len(notes) == n                                                          # once

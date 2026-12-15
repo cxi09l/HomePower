@@ -81,7 +81,7 @@ export default (U) => {
     const steps = (t.steps || []).map((x) => `<li>${x.ok ? "✓" : "✗"} ${esc(x.name)}: ${esc(x.detail)}</li>`).join("");
     const running = ["hold", "charge", "watch"].includes(t.stage);
     const bar = running ? `<div style="height:6px;border-radius:3px;background:var(--divider-color);margin:6px 0"><div style="height:6px;border-radius:3px;width:${Math.round((t.progress || 0) * 100)}%;background:var(--primary-color)"></div></div>` : "";
-    const until = running && t.ends ? ` ${_t("batteries.trial_until", { p0: new Date(t.ends).toLocaleString([], this._tzOpt({ weekday: "short", hour: "2-digit", minute: "2-digit" })) })}` : "";
+    const until = running && t.ends ? ` ${_t("batteries.trial_until", { p0: new Date(t.ends).toLocaleString(U.loc(), this._tzOpt({ weekday: "short", hour: "2-digit", minute: "2-digit" })) })}` : "";
     const follow = running && t.followed_pct != null ? ` · ${_t("batteries.trial_followed", { p0: t.followed_pct })}` : "";
     const btns = running ? `<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm" data-act="trial-stop" data-id="${id}" data-keep="1">${_t("batteries.trial_end_keep")}</button><button class="btn sm" data-act="trial-stop" data-id="${id}" data-keep="0">${_t("batteries.trial_end_hand_back")}</button></div>` : "";
     return `<div class="trial" style="margin-top:10px;border-top:1px solid var(--divider-color);padding-top:8px"><b>${_t("batteries.trial_of_control")}</b>: ${stage}${until}${follow}${t.reason ? ` <span class="sub">(${esc(t.reason)})</span>` : ""}${bar}${steps ? `<ul style="margin:4px 0;padding-left:18px;font-size:12px">${steps}</ul>` : ""}${btns}</div>${running ? "" : offer}`;

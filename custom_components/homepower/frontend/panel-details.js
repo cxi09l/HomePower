@@ -2,7 +2,7 @@
    The battery details sheet: readings, HomePower's settings, the settings the battery lets you change, what it reports itself,
    its solar strings and the matching Home Assistant device. */
 export default (U) => {
-  const { MODES, SERIES, DAYS, esc, fmtW, fmtKwh, slug, CSS, _t, en } = U;
+  const { MODES, SERIES, DAYS, esc, fmtW, fmtDMT, fmtDay, fmtKwh, slug, CSS, _t, en } = U;
   return {
   // The sheet for one battery: HomePower's settings, the live readings, the settings the battery lets you change (checked and sent by
   // the backend), what the battery itself reports (Anker's named registers, EcoFlow's values) and the Home Assistant device and its
@@ -11,10 +11,10 @@ export default (U) => {
   _timelineHtml(det) {
     if (!det) return "";
     const tl = det.timeline || [], fw = det.firmware || [];
-    const when = (t) => (t ? new Date(t).toLocaleString([], this._tzOpt({ weekday: "short", hour: "2-digit", minute: "2-digit" })) : "");
+    const when = (t) => (t ? new Date(t).toLocaleString(U.loc(), this._tzOpt({ weekday: "short", hour: "2-digit", minute: "2-digit" })) : "");
     const inputs = (x) => Object.entries(x || {}).map(([k, v]) => `${esc(k.replace(/_/g, " "))} ${esc(v === true ? _t("details.yes_word") : String(v))}`).join(" · ");
     const rows = tl.map((e) => `<tr><th>${when(e.t)}</th><td>${e.kind === "decision" ? `<b>${esc(e.text)}</b>${Object.keys(e.inputs || {}).length ? `<br><small>${inputs(e.inputs)}</small>` : ""}` : esc(e.text)}</td></tr>`).join("");
-    const fwh = fw.length ? `<p class="sub" style="font-size:12px">${_t("details.firmware_changes")}: ${fw.map((r) => esc(`${r[0]}: ${r[1]} → ${r[2]}`)).join(" · ")}</p>` : "";
+    const fwh = fw.length ? `<p class="sub" style="font-size:12px">${_t("details.firmware_changes")}: ${fw.map((r) => esc(`${fmtDay(r[0])}: ${r[1]} → ${r[2]}`)).join(" · ")}</p>` : "";
     return `<h3>${_t("details.why_it_did_that")}</h3>${rows ? `<details><summary>${_t("details.timeline_entries", { length: tl.length })}</summary><div class="tblw"><table class="tbl">${rows}</table></div></details>` : `<p class="sub">${_t("details.nothing_recorded_yet")}</p>`}${fwh}`;
   },
 
@@ -159,7 +159,7 @@ export default (U) => {
 
   _detailsHtml(d, dg, det) {
     const id = d.device_id, r = this._reading(d), lv = r.lv || {}, prof = this._profile(d.kind);
-    const when = (s) => (s ? new Date(s).toLocaleString([], this._tzOpt()) : null);
+    const when = (s) => (s ? new Date(s).toLocaleString(U.loc(), this._tzOpt()) : null);
     const yn = (v) => (v ? _t("details.yes") : _t("details.no"));
     const L = (lv.limits || null);
     const rows = (list) => `<table class="tbl">${list.filter(([, v]) => v != null && v !== "").map(([k, v]) => `<tr><th>${esc(k)}</th><td>${v}</td></tr>`).join("")}</table>`;
@@ -207,9 +207,9 @@ export default (U) => {
       [_t("details.manual_override"), lv.override ? _t("details.until", { p0: esc((MODES[lv.override.mode] || {}).label || lv.override.mode), p1: when(lv.override.until) }) : null],
       [_t("details.last_write_failed"), t(lv.last_error)],
       [_t("details.charge_command"), lv.charge_verdict === "unreliable" ? _t("details.not_working_no_effect") : null],
-      [_t("details.command_results"), (lv.traces || []).length ? (lv.traces || []).map((x) => esc(_t("details.peak_w", { p0: (x.at || "").slice(5, 16).replace("T", " "), mode: x.mode, p1: x.ok ? _t("details.reacted_after") + x.reaction_s + " s" : _t("details.no_effect"), peak_w: x.peak_w }))).join("<br>") : null],
+      [_t("details.command_results"), (lv.traces || []).length ? (lv.traces || []).map((x) => esc(_t("details.peak_w", { p0: fmtDMT(x.at).replace("T", " "), mode: x.mode, p1: x.ok ? _t("details.reacted_after") + x.reaction_s + " s" : _t("details.no_effect"), peak_w: x.peak_w }))).join("<br>") : null],
       [_t("details.battery_id_for_actions"), `<code>${esc(id)}</code>`],
-      [_t("details.settings_changed"), (lv.setting_changes || []).length ? lv.setting_changes.map((c) => esc(`${c.at} ${c.key}: ${c.from} → ${c.to}`)).join("<br>") : null],
+      [_t("details.settings_changed"), (lv.setting_changes || []).length ? lv.setting_changes.map((c) => esc(`${fmtDay(c.at)} ${c.key}: ${c.from} → ${c.to}`)).join("<br>") : null],
     ]);
     const loading = `<div class="sub" style="font-size:13px;color:var(--secondary-text-color)">${_t("details.loading")}</div>`;
     const none = (m) => `<div class="sub" style="font-size:13px;color:var(--secondary-text-color)">${m}</div>`;
@@ -221,9 +221,9 @@ export default (U) => {
       tech = rows([
         [_t("details.connection"), conn ? esc(conn) : null], [_t("details.last_good_read"), when(dg.last_read_ok) || _t("details.never")],
         [_t("details.32_bit_word_order"), t(dg.word_order)], [_t("details.driver_error"), t(dg.driver_error)],
-        [_t("details.recent_dropouts"), (dg.recent_outages || []).length ? dg.recent_outages.slice().reverse().map((o) => esc(_t("details.silent_for", { at: o.at, p0: o.seconds >= 120 ? _t("panel.min", { p0: Math.round(o.seconds / 60) }) : o.seconds + " s" }))).join("<br>") : null],
+        [_t("details.recent_dropouts"), (dg.recent_outages || []).length ? dg.recent_outages.slice().reverse().map((o) => esc(_t("details.silent_for", { at: fmtDay(o.at), p0: o.seconds >= 120 ? _t("panel.min", { p0: Math.round(o.seconds / 60) }) : o.seconds + " s" }))).join("<br>") : null],
         [_t("details.solar_readings_held_back"), dg.pv_readings_ignored ? _t("details.ecoflow_sometimes_reports_grid_charging_as", { pv_readings_ignored: dg.pv_readings_ignored }) : null],
-        [_t("details.last_command"), lc ? _t("details.at", { p0: esc(lc.mode), p1: lc.power_w ? " " + fmtW(lc.power_w) : "", p2: esc(new Date(lc.at).toLocaleTimeString([], this._tzOpt())), p3: esc(lc.result) }) : _t("details.none_yet")],
+        [_t("details.last_command"), lc ? _t("details.at", { p0: esc(lc.mode), p1: lc.power_w ? " " + fmtW(lc.power_w) : "", p2: esc(new Date(lc.at).toLocaleTimeString(U.loc(), this._tzOpt())), p3: esc(lc.result) }) : _t("details.none_yet")],
         [_t("details.unconfirmed_commands"), dg.unconfirmed ? dg.unconfirmed : null], [_t("details.holding_control"), dg.release_pending ? _t("details.yes") : null],
       ]);
     }
@@ -250,7 +250,7 @@ export default (U) => {
         else onBattery += `<p class="sub" style="font-size:12px;color:var(--secondary-text-color)">${_t("details.names_and_units_follow_the_ecoflow")}</p>`;
       }
       if (!det.registers && det.raw && Object.keys(det.raw).length) onBattery += `<details style="margin-top:6px"><summary>${_t("details.every_value_the_battery_has_sent", { length: Object.keys(det.raw).length })}</summary><table class="tbl">${Object.entries(det.raw).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(typeof v === "object" && v !== null ? JSON.stringify(v) : String(v))}</td></tr>`).join("")}</table></details>`;
-      if ((det.changes || []).length) onBattery += `<details style="margin-top:6px"><summary>${_t("details.settings_changed_lately", { length: det.changes.length })}</summary><table class="tbl">${det.changes.slice().reverse().map((c) => `<tr><th>${esc(c.at)}</th><td>${esc(c.key)}: ${esc(c.from)} → ${esc(c.to)}</td></tr>`).join("")}</table></details>`;
+      if ((det.changes || []).length) onBattery += `<details style="margin-top:6px"><summary>${_t("details.settings_changed_lately", { length: det.changes.length })}</summary><table class="tbl">${det.changes.slice().reverse().map((c) => `<tr><th>${esc(fmtDay(c.at))}</th><td>${esc(c.key)}: ${esc(c.from)} → ${esc(c.to)}</td></tr>`).join("")}</table></details>`;
       // (read through Home Assistant entities: those are on its Home Assistant device; otherwise the battery sent nothing to show)
       if (!onBattery) onBattery = none(prof.driver === "entities" ? _t("details.homepower_reads_this_battery_through_home") : _t("details.nothing_from_the_battery_itself_yet"));
     }

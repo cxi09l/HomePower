@@ -1,5 +1,5 @@
 """The monthly report (core/monthly.py)."""
-from core.monthly import month_report, previous_month, saved_text
+from core.monthly import month_name, month_report, previous_month, saved_text
 
 LEDGER = {"2026-11-01": {"charged": 10.0, "discharged": 9.0, "cost": 0.7, "value": 2.5, "bought": 0.7},
           "2026-11-02": {"charged": 5.0, "discharged": 4.0, "cost": 0.3, "value": 1.2},
@@ -12,6 +12,7 @@ def test_a_month():
     r = month_report("2026-11", LEDGER, DAILY, 10000)
     assert r["days"] == 3 and r["saved"] == 2.7 and r["bought"] == 0.7 and r["discharged_kwh"] == 13 and r["cycles"] == 1.3
     assert r["import_kwh"] == 11 and r["export_kwh"] == 1 and r["cheap_pct"] == 75 and r["self_use_pct"] == 82
+    assert r["text"].startswith("November 2026: the batteries")          # the month by name, never a number read month first
     assert "saved about £2.70" in r["text"] and "75% at the cheap rate" in r["text"] and "82% used at home" in r["text"]
 
 
@@ -29,3 +30,8 @@ def test_helpers():
 def test_saved_text_never_says_a_negative_saving():
     assert saved_text(1.204, "£") == "saved about £1.20" and saved_text(-0.004, "£") == "saved about £0.00"
     assert saved_text(-0.5, "£") == "cost about £0.50 more than they saved"
+
+
+def test_month_name():
+    assert month_name("2026-01") == "January 2026" and month_name("2025-12") == "December 2025"
+    assert month_name("junk") == "junk" and month_name("2026-13") == "2026-13"

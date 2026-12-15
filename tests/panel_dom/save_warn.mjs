@@ -30,10 +30,20 @@ const ids = [...modal.querySelectorAll("[id]")].map((e) => e.id).filter((i) => i
 console.log("modal ids:", ids.slice(0, 12).join(","));
 const idEl = root.getElementById('s-name');
 idEl.value = "My night";
+root.getElementById("s-ss").value = "1/10"; root.getElementById("s-se").value = "31-03";      // typed day first
 root.querySelector('[data-act="save-schedule"]').dispatchEvent(new w.MouseEvent("click", { bubbles: true, composed: true }));
 await wait(100);
 const saved = calls.find((c) => c.type === "homepower/schedule/save");
 console.log("saved call:", !!saved, "| alerts:", JSON.stringify(alerts));
-const ok = !!saved && alerts.length === 1 && alerts[0].startsWith("Saved, but note:") && alerts[0].includes("minimum charge") && !el._modal;
+// a season is typed and shown day first (DD-MM) and kept month first (MM-DD); a one-off date shown DD-MM-YYYY
+const seasonOk = saved && saved.schedule.season_start === "10-01" && saved.schedule.season_end === "03-31";
+console.log(seasonOk ? "ok   season typed day first is saved month first" : `FAIL season saved as ${saved && saved.schedule.season_start}/${saved && saved.schedule.season_end}`);
+el.data.schedules = [{ id: "s1", device_ids: [], mode: "hold", start: "00:00", end: "06:00", days: [0, 1, 2, 3, 4, 5, 6], enabled: true,
+  season_start: "10-01", season_end: "03-31", on_date: "2026-12-25", priority: 0, presence: "any", source: "grid" }];
+el._lastHtml = null; el.tab = "schedules"; el._render();
+const card = root.querySelector(".sch") ? root.querySelector(".sch").textContent : "";
+const listOk = card.includes("01-10 → 31-03") && card.includes("25-12-2026") && !card.includes("2026-12-25");
+console.log(listOk ? "ok   schedules list shows the season and date day first" : `FAIL list: ${card.slice(0, 200)}`);
+const ok = seasonOk && listOk && !!saved && alerts.length === 1 && alerts[0].startsWith("Saved, but note:") && alerts[0].includes("minimum charge") && !el._modal;
 console.log(ok ? "ok   warning shown after save, modal closed" : "FAIL warning path");
 process.exit(ok ? 0 : 1);

@@ -1,12 +1,19 @@
 /* HomePower panel: part of homepower-panel.js (loaded by it; methods are added to the panel class). */
 export default (U) => {
   const { MODES, SERIES, DAYS, esc, fmtW, fmtKwh, slug, CSS, _t, en } = U;
+  // A season's days are kept month first (MM-DD) but typed and shown day first (DD-MM); a one-off date shown DD-MM-YYYY.
+  const dm = (md) => (md ? String(md).split("-").reverse().join("-") : "");
+  const toMd = (t) => {        // typed DD-MM (or D/M, D.M) -> MM-DD; anything else as typed, for the save to refuse
+    const m = String(t || "").trim().match(/^(\d{1,2})[-/.](\d{1,2})$/);
+    return m ? `${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : (String(t || "").trim() || null);
+  };
+  const dmy = (iso) => (iso ? String(iso).split("-").reverse().join("-") : "");
   return {
   _log() {
     const ev = (this.live.events || []).slice().reverse().slice(0, 30);
     if (!ev.length) return `<div class="sub" style="color:var(--secondary-text-color)">${_t("schedules.nothing_yet_commands_homepower_sends_to")}</div>`;
     const name = (id) => (this.data.devices.find((d) => d.device_id === id) || {}).name || id;
-    return `<div class="log">${ev.map(([t, id, m]) => `<div><span class="t">${esc(new Date(t).toLocaleTimeString([], this._tzOpt()))}</span> <b>${esc(name(id))}</b> ${esc(m)}</div>`).join("")}</div>`;
+    return `<div class="log">${ev.map(([t, id, m]) => `<div><span class="t">${esc(new Date(t).toLocaleTimeString(U.loc(), this._tzOpt()))}</span> <b>${esc(name(id))}</b> ${esc(m)}</div>`).join("")}</div>`;
   },
 
   // ---- schedules tab -----------------------------------------------------
@@ -29,8 +36,8 @@ export default (U) => {
       if (s.mode === "charge" && s.target_soc != null) bits.push(_t("schedules.up_to", { target_soc: s.target_soc }));
       if (s.mode === "discharge" && s.reserve_soc != null) bits.push(_t("schedules.keep", { reserve_soc: s.reserve_soc }));
       if (s.condition_entity) bits.push(_t("schedules.while_is_on", { condition_entity: s.condition_entity }));
-      if (s.on_date) bits.push(_t("schedules.only", { on_date: s.on_date }));
-      if (s.season_start) bits.push(`${s.season_start} → ${s.season_end}`);
+      if (s.on_date) bits.push(_t("schedules.only", { on_date: dmy(s.on_date) }));
+      if (s.season_start) bits.push(`${dm(s.season_start)} → ${dm(s.season_end)}`);
       if (s.priority) bits.push(_t("schedules.priority", { priority: s.priority }));
       return `<div class="card sch ${s.enabled ? "" : "off"}">
         <label class="switch" title="${_t("schedules.enable_disable")}"><input type="checkbox" data-toggle="${esc(s.id)}" ${s.enabled ? "checked" : ""}><i></i></label>
@@ -71,8 +78,8 @@ export default (U) => {
       <label style="display:flex;gap:8px;align-items:center;margin:4px 0 12px"><input type="checkbox" id="s-allday" ${s.all_day ? "checked" : ""}>${_t("schedules.ignore_the_times_above_follow_the")}</label>
       <div class="daypick">${DAYS.map((d, i) => `<label><input type="checkbox" name="s-day" value="${i}" ${s.days.includes(i) ? "checked" : ""}><span>${d}</span></label>`).join("")}</div>
       <details ${s.season_start || s.on_date || s.priority ? "open" : ""}><summary>${_t("schedules.more_options_season_one_off_date")}</summary>
-        <div class="two"><div class="f"><label>${_t("schedules.season_starts_mm_dd")}</label><input type="text" id="s-ss" value="${esc(s.season_start || "")}" placeholder="10-01" pattern="\\d\\d-\\d\\d"></div>
-          <div class="f"><label>${_t("schedules.season_ends_mm_dd")}</label><input type="text" id="s-se" value="${esc(s.season_end || "")}" placeholder="03-31" pattern="\\d\\d-\\d\\d"></div></div>
+        <div class="two"><div class="f"><label>${_t("schedules.season_starts_mm_dd")}</label><input type="text" id="s-ss" value="${esc(dm(s.season_start))}" placeholder="01-10" pattern="\\d{1,2}[\\-\\/.]\\d{1,2}"></div>
+          <div class="f"><label>${_t("schedules.season_ends_mm_dd")}</label><input type="text" id="s-se" value="${esc(dm(s.season_end))}" placeholder="31-03" pattern="\\d{1,2}[\\-\\/.]\\d{1,2}"></div></div>
         <div class="two"><div class="f"><label>${_t("schedules.only_on_this_date")}</label><input type="date" id="s-date" value="${esc(s.on_date || "")}"></div>
           <div class="f"><label>${_t("schedules.priority_higher_wins")}</label><input type="number" id="s-prio" value="${s.priority || 0}" min="-100" max="100"></div></div>
         <div class="two"><div class="f"><label>${_t("schedules.applies_when")}</label><select id="s-presence">${[["any", _t("schedules.always")], ["home", _t("schedules.home_only")], ["away", _t("schedules.away_mode_only")]].map(([v, l]) => `<option value="${v}" ${(s.presence || "any") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
@@ -120,7 +127,7 @@ export default (U) => {
       reserve_soc: mode === "discharge" ? n("s-reserve") : null,
       start: v("s-start"), end: v("s-end"),
       days: [...r.querySelectorAll('input[name="s-day"]:checked')].map((x) => +x.value),
-      season_start: v("s-ss").trim() || null, season_end: v("s-se").trim() || null,
+      season_start: toMd(v("s-ss")), season_end: toMd(v("s-se")),
       on_date: v("s-date") || null, priority: +v("s-prio") || 0, enabled: true,
       presence: v("s-presence") || "any", total_power_w: n("s-total"), source: mode === "charge" ? (v("s-source") || "grid") : "grid",
       all_day: r.getElementById("s-allday").checked, condition_entity: v("s-cond").trim() || null,

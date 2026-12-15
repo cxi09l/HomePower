@@ -14,11 +14,6 @@ MAX_TARIFFS = 8
 MAX_PRICE = 1000.0      # a price per kWh (or standing charge a day) beyond this is a typo: it would make every cost infinite
 
 
-def _t(v: str) -> time:
-    h, m = v.strip().split(":")[:2]
-    return time(int(h), int(m))
-
-
 def parse_tariffs(text: str) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for line in str(text or "").splitlines():
@@ -47,10 +42,13 @@ def parse_tariffs(text: str) -> list[dict[str, Any]]:
             peak = float(kv["peak"])
             cheap = float(kv["cheap"]) if "cheap" in kv else None
             dear = float(kv["dear"]) if "dear" in kv else None
-            windows, dear_windows = _windows(kv.get("window", "")), _windows(kv.get("dear_window", ""))
             export, standing = float(kv.get("export", 0)), float(kv.get("standing", 0))
         except (ValueError, TypeError) as err:
-            raise ValueError(f"'{name}': a number or a time (HH:MM-HH:MM) is not valid") from err
+            raise ValueError(f"'{name}': a price is not a number") from err
+        try:
+            windows, dear_windows = _windows(kv.get("window", "")), _windows(kv.get("dear_window", ""))
+        except ValueError as err:                  # (it says which part: '13:00 16:00' is not a time range, '25:00' not a time)
+            raise ValueError(f"'{name}': {err}") from err
         if any(a == b for a, b in windows + dear_windows):  # it would read as cheap (or dear) round the clock
             raise ValueError(f"'{name}': a window must start and end at different times")
         rates = (peak, export) + tuple(x for x in (cheap, dear) if x is not None)
@@ -70,12 +68,9 @@ def parse_tariffs(text: str) -> list[dict[str, Any]]:
 
 
 def _windows(text: str) -> list[tuple[time, time]]:
-    out = []
-    for w in text.replace("–", "-").split(","):
-        if w.strip():
-            a, b = w.split("-")
-            out.append((_t(a), _t(b)))
-    return out
+    """Read as the Settings boxes read them (13:00-16:00, 13.00 to 16.00, 22:00-24:00), several split by commas."""
+    from .settings import parse_windows
+    return parse_windows(text, same_ok=True)
 
 
 def _in_window(slot: int, windows: list[tuple[time, time]]) -> bool:

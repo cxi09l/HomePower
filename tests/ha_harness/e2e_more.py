@@ -8,6 +8,7 @@ sys.path[:0] = [ROOT, os.path.join(ROOT, "tests")]
 
 import asyncio, json, tempfile
 from datetime import datetime, time, timedelta
+from types import MappingProxyType, SimpleNamespace
 import conftest  # noqa: F401
 import _harness  # noqa: F401 - Python 3.12+ server shutdown (see _harness.py)
 from test_drivers import FakeAnker
@@ -32,6 +33,10 @@ async def main():
     mgr = HomePowerManager(hass); await mgr.async_load()
     coord = HomePowerCoordinator(hass, entry, mgr, *mgr.build()); mgr.coordinator = coord
     _harness.attach(hass, entry, mgr)
+    # (options written by HomePower itself, the warranty samples: kept on the entry as Home Assistant would)
+    hass.config_entries = SimpleNamespace(async_entries=lambda d=None: [entry], async_get_known_entry=lambda i: entry,
+                                          async_update_entry=lambda e, options=None, **kw: object.__setattr__(
+                                              e, "options", MappingProxyType(dict(options or {}))) or True)
     opts = {}
 
     def save(**kw):

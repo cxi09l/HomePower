@@ -4,7 +4,7 @@ const SUBTABS = [["grid", "mdi:transmission-tower"], ["prices", "mdi:cash"], ["s
   ["alerts", "mdi:bell"], ["extras", "mdi:lightbulb-on-outline"], ["system", "mdi:cog"]];
 
 export default (U) => {
-  const { MODES, SERIES, DAYS, esc, fmtW, fmtKwh, slug, CSS, _t, en } = U;
+  const { MODES, SERIES, DAYS, esc, fmtW, fmtDay, fmtDM, fmtKwh, slug, CSS, _t, en } = U;
   return {
   // How the EcoFlow live feed is doing, so a feed that quietly fell back to polling says why.
   _liveText() {
@@ -32,7 +32,7 @@ export default (U) => {
   _dearText() {
     const d = this.live.dear;
     if (!d) return "";
-    const hm = (v) => new Date(v).toLocaleTimeString([], this._tzOpt({ hour: "2-digit", minute: "2-digit" }));
+    const hm = (v) => new Date(v).toLocaleTimeString(U.loc(), this._tzOpt({ hour: "2-digit", minute: "2-digit" }));
     return d.now ? ` ${_t("settings.dear_now_until", { until: hm(d.until) })}` : ` ${_t("settings.dear_next_at", { next: hm(d.next) })}`;
   },
 
@@ -49,7 +49,7 @@ export default (U) => {
   _outageText() {
     const o = (this.live.advice || {}).outage;
     if (!o) return "";
-    const when = new Date(o.start).toLocaleString([], this._tzOpt({ weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }));     // (the hint is escaped where it is shown)
+    const when = new Date(o.start).toLocaleString(U.loc(), this._tzOpt({ weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }));     // (the hint is escaped where it is shown)
     return o.active ? ` ${_t("settings.now_backup_mode_is_on_for", { when })}` : ` ${_t("settings.next", { when })}`;
   },
 
@@ -89,7 +89,7 @@ export default (U) => {
   _octopusText() {
     const o = (this.live.advice || {}).octopus;
     if (!o) return _t("settings.octopus_note_off");
-    return o.at ? _t("settings.octopus_note_read", { at: new Date(o.at).toLocaleString([], this._tzOpt({ weekday: "short", hour: "2-digit", minute: "2-digit" })), tariffs: o.tariffs.join(", ") })
+    return o.at ? _t("settings.octopus_note_read", { at: new Date(o.at).toLocaleString(U.loc(), this._tzOpt({ weekday: "short", hour: "2-digit", minute: "2-digit" })), tariffs: o.tariffs.join(", ") })
       : _t("settings.octopus_note_waiting");
   },
 
@@ -133,7 +133,7 @@ export default (U) => {
         num("wear_cost", _t("settings.battery_wear_per_kwh_optional"), _t("settings.what_cycling_one_kwh_through_the"), "any"),
         { k: "currency", t: "text", label: _t("settings.currency_symbol") }]],
       [_t("settings.lowest_carbon"), "mdi:leaf", "prices", [
-        num("carbon_weight", _t("settings.choose_goal_charging_half_hours_by"), _t("settings.goals_pick_the_half_hours_they") + (this.live.carbon && this.live.carbon.now != null ? ` ${_t("settings.now_gco2_kwh", { p0: Math.round(this.live.carbon.now) })}` : "") + (this.live.carbon && this.live.carbon.greenest ? ` ${_t("settings.greenest_in_the_next_24_h", { p0: new Date(this.live.carbon.greenest.start).toLocaleTimeString([], this._tzOpt({ hour: "2-digit", minute: "2-digit" })), p1: Math.round(this.live.carbon.greenest.g) })}` : "")),
+        num("carbon_weight", _t("settings.choose_goal_charging_half_hours_by"), _t("settings.goals_pick_the_half_hours_they") + (this.live.carbon && this.live.carbon.now != null ? ` ${_t("settings.now_gco2_kwh", { p0: Math.round(this.live.carbon.now) })}` : "") + (this.live.carbon && this.live.carbon.greenest ? ` ${_t("settings.greenest_in_the_next_24_h", { p0: new Date(this.live.carbon.greenest.start).toLocaleTimeString(U.loc(), this._tzOpt({ hour: "2-digit", minute: "2-digit" })), p1: Math.round(this.live.carbon.greenest.g) })}` : "")),
         { k: "carbon_entity", t: "entity", dom: ["sensor"], label: _t("settings.carbon_intensity_forecast_sensor_optional"), hint: _t("settings.a_sensor_listing_from_to_intensity") },
         { k: "carbon_online", t: "bool", label: _t("settings.or_ask_national_grid_eso_s") }]],
       [_t("settings.paid_export"), "mdi:transmission-tower-export", "prices", [
@@ -302,11 +302,11 @@ export default (U) => {
       if (f.t === "area") return `<div class="f"><label>${esc(f.label)}</label><textarea id="st-${f.k}" rows="5" style="width:100%;box-sizing:border-box;font-family:inherit" autocomplete="off">${esc(v ?? "")}</textarea></div>`;
       if (f.t === "learnt") {      // the learnt base load beside the typed one
         const r = this.live.solar_room || {}, l = r.base_load_learnt_w;
-        return `<p class="hint" style="margin:0 0 8px">${l == null ? _t("settings.learnt_base_load_not_known_yet") : _t("settings.learnt_base_load_for_you_typed", { p0: esc(r.day || _t("settings.the_next_day")), p1: fmtW(l), p2: fmtW(r.base_load_typed_w || 0), p3: r.base_load_used === "learnt" ? _t("settings.the_learnt_one") : _t("settings.the_one_you_typed") })}</p>`;
+        return `<p class="hint" style="margin:0 0 8px">${l == null ? _t("settings.learnt_base_load_not_known_yet") : _t("settings.learnt_base_load_for_you_typed", { p0: esc(r.day ? fmtDay(r.day) : _t("settings.the_next_day")), p1: fmtW(l), p2: fmtW(r.base_load_typed_w || 0), p3: r.base_load_used === "learnt" ? _t("settings.the_learnt_one") : _t("settings.the_one_you_typed") })}</p>`;
       }
       if (f.t === "suppressed") {     // alerts silenced from their banner: one battery's (or meter's) only, brought back here
         const list = this.live.suppressed || [];
-        return `<div class="f"><label>${_t("settings.suppressed_alerts")}</label>${list.length ? `<div class="tblw"><table class="tbl">${list.map((x) => `<tr><td>${esc(x.label)}${x.active ? ` <span class="chip">${_t("settings.active_now")}</span>` : ""}</td><td class="sub" style="color:var(--secondary-text-color);font-size:12px">${x.until ? _t("settings.snoozed_until", { p0: esc(new Date(x.until).toLocaleString([], this._tzOpt({ weekday: "short", hour: "2-digit", minute: "2-digit" }))) }) : _t("settings.suppressed", { p0: esc((x.at || "").replace("T", " ")) })}</td><td style="text-align:right"><button class="btn sm" data-act="alert-unsuppress" data-key="${esc(x.key)}">${_t("settings.unsuppress")}</button></td></tr>`).join("")}</table></div>`
+        return `<div class="f"><label>${_t("settings.suppressed_alerts")}</label>${list.length ? `<div class="tblw"><table class="tbl">${list.map((x) => `<tr><td>${esc(x.label)}${x.active ? ` <span class="chip">${_t("settings.active_now")}</span>` : ""}</td><td class="sub" style="color:var(--secondary-text-color);font-size:12px">${x.until ? _t("settings.snoozed_until", { p0: esc(new Date(x.until).toLocaleString(U.loc(), this._tzOpt({ weekday: "short", hour: "2-digit", minute: "2-digit" }))) }) : _t("settings.suppressed", { p0: esc(fmtDay(x.at || "")) })}</td><td style="text-align:right"><button class="btn sm" data-act="alert-unsuppress" data-key="${esc(x.key)}">${_t("settings.unsuppress")}</button></td></tr>`).join("")}</table></div>`
           : `<p class="hint" style="margin:0">${_t("settings.none_an_alert_s_snooze_a")}</p>`}</div>`;
       }
       if (f.t === "note") return `<p class="hint" style="margin:0 0 8px">${esc(f.label)}</p>`;
@@ -319,7 +319,7 @@ export default (U) => {
         <span class="hint">${_t("settings.setup_copy_hint")}</span>
         <div class="f"><label>${_t("settings.restore_from_a_backup_file")}</label><input type="file" id="imp-file" accept=".json,application/json"></div>
         <div class="presets"><button class="btn sm" data-act="do-import"><ha-icon icon="mdi:upload"></ha-icon>${_t("settings.restore")}</button></div><div class="err" id="bk-msg"></div>
-        <div class="f" style="margin-top:12px"><label>${_t("settings.automatic_daily_copies_kept_in_home")}</label>${(this._backups || []).length ? this._backups.map((b) => `<div style="display:flex;gap:10px;align-items:center;margin:4px 0"><span>${esc(b.name.replace(/^homepower-|\.json$/g, ""))}</span><span class="sub">${_t("settings.kb", { p0: Math.max(1, Math.round(b.size / 1024)) })}</span><button class="btn sm" data-act="restore-backup" data-id="${esc(b.name)}">${_t("settings.restore")}</button></div>`).join("") : `<span class="hint">${_t("settings.none_yet_the_first_is_written")}</span>`}</div>
+        <div class="f" style="margin-top:12px"><label>${_t("settings.automatic_daily_copies_kept_in_home")}</label>${(this._backups || []).length ? this._backups.map((b) => `<div style="display:flex;gap:10px;align-items:center;margin:4px 0"><span>${esc(fmtDay(b.name.replace(/^homepower-|\.json$/g, "")))}</span><span class="sub">${_t("settings.kb", { p0: Math.max(1, Math.round(b.size / 1024)) })}</span><button class="btn sm" data-act="restore-backup" data-id="${esc(b.name)}">${_t("settings.restore")}</button></div>`).join("") : `<span class="hint">${_t("settings.none_yet_the_first_is_written")}</span>`}</div>
         <div class="presets"><button class="btn sm" data-act="backup-now"><ha-icon icon="mdi:content-save"></ha-icon>${_t("settings.back_up_now")}</button></div>`;
       if (f.t === "rules") {
         const rows = (s.load_rules || []).map((r) => this._ruleRow(r)).join("");

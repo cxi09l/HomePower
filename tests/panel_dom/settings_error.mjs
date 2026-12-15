@@ -106,4 +106,9 @@ console.log(onBackup ? "ok   a sub-tab is shown without a redraw" : "FAIL switch
 console.log(ok5 ? "ok   a sub-tab's Save sends only its own settings" : "FAIL saved: " + JSON.stringify(saves));
 console.log(kept ? "ok   what is typed in the other sub-tabs stays after a save (a new load rule too)" : "FAIL typed values lost after a save");
 console.log(ok6 ? "ok   every setting is in exactly one sub-tab" : "FAIL settings missing from the sub-tabs");
-process.exit(ok && ok2 && ok3 && ok4 && onBackup && ok5 && kept && ok6 && ok7 && blankKept && redrawKeeps && eachOk ? 0 : 1);
+// the daily backups are listed by their day, day first (the file names stay year first)
+el._backups = [{ name: "homepower-2026-12-15.json", size: 1000 }]; el._lastHtml = null; el._render();
+const bkText = el.shadowRoot.textContent;
+const bkOk = bkText.includes("15-12-2026") && !bkText.includes("2026-12-15");
+console.log(bkOk ? "ok   backups listed day first" : "FAIL backups list: " + bkText.slice(bkText.indexOf("2026") - 20, bkText.indexOf("2026") + 20));
+process.exit(ok && ok2 && ok3 && ok4 && onBackup && ok5 && kept && ok6 && ok7 && blankKept && redrawKeeps && eachOk && bkOk ? 0 : 1);

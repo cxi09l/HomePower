@@ -12,6 +12,15 @@ from statistics import median
 # ---------------------------------------------------------------- usual load by time of day
 
 
+
+def week_words(week: str) -> str:
+    """'2026-W50' as people read it: 'the week of 07-12-2026' (its Monday, day first); anything else as it is."""
+    try:
+        y, w = str(week).split("-W")
+        return f"the week of {date.fromisocalendar(int(y), int(w), 1):%d-%m-%Y}"
+    except ValueError:
+        return f"week {week}"
+
 class LoadProfile:
     """Average house load for each half-hour of the day, learned across days.
 
@@ -384,7 +393,7 @@ class Health:
         *before, (week, latest) = eff[-5:]
         base = median(v for _, v in before)
         if base - latest >= drop:
-            return f"round-trip efficiency fell to {latest:g}% in week {week} (it was about {base:g}%)"
+            return f"round-trip efficiency fell to {latest:g}% in {week_words(week)} (it was about {round(base)}%)"
         return None
 
     def dump(self) -> dict[str, Any]:

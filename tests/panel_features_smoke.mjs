@@ -212,9 +212,11 @@ p.live.alerts = [];
 {
   p._hass.config = { time_zone: "Pacific/Auckland" };
   const at = Date.UTC(2026, 0, 15, 0, 0);                         // 13:00 in Auckland (summer, UTC+13)
-  // (compared in this machine's own locale: "13:00" with a 24-hour clock, "01:00 PM" with a 12-hour one)
-  const fmt = (timeZone) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", timeZone });
-  must("plan times use Home Assistant's time zone", p._fmtT(at, 3600e3) === fmt("Pacific/Auckland") && fmt("Pacific/Auckland") !== fmt("UTC"));
+  // (compared in the panel's locale, British English with no Home Assistant locale given: never the machine's own, which
+  // on a US-English machine wrote "01:00 PM")
+  const fmt = (timeZone) => new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone });
+  must("plan times use Home Assistant's time zone", p._fmtT(at, 3600e3) === fmt("Pacific/Auckland") && fmt("Pacific/Auckland") === "13:00",
+    `${p._fmtT(at, 3600e3)} / ${fmt("Pacific/Auckland")}`);
   p._hass.config = { time_zone: "Not/AZone" };
   must("an unknown zone falls back to the browser's clock", typeof p._fmtT(at, 3600e3) === "string");
   p._hass.config = {};
@@ -325,7 +327,7 @@ p.live.alerts = [];
   const keepLive = p.live, keepSet = p.data.settings;
   p.live = { ...keepLive, advice: {}, currency: "£", setup: [] };
   must("advice: nothing shown when off", p._adviceCards() === "");
-  p.live.advice = {
+  const baseAdvice = {
     losses: { a: { days: [{ day: "2026-12-01", in_kwh: 5, out_kwh: 4, loss_kwh: 0.8, cost: 0.11, idle_kwh: 0.1 }, { day: "2026-12-02", in_kwh: 1, out_kwh: 1, loss_kwh: null, cost: null, idle_kwh: 0 }], loss_kwh_day: 0.8, cost_day: 0.11, idle_kwh_day: 0.05, share: 16 } },
     efficient_first: true,
     peak_import: [{ day: "2026-12-01", kwh: 0.8, cost: 0.23, stored_kwh: 25, price: 0.289, from: "22:00", causes: { a: "not_discharging", b: null } }],
@@ -334,7 +336,13 @@ p.live.alerts = [];
     runs: { "sensor.wash": { name: "Washer", runs: [{ start: "2026-12-01T10:00:00+00:00", end: "2026-12-01T12:00:00+00:00", kwh: 0.9, cost: 0.12 }], now: { kwh: 0.2, cost: 0.03 } }, "sensor.p": { name: "Printer", runs: [], now: null } },
     frost: { night: "2026-12-01", low_c: -3, below_c: 0, reserve_kwh: 3, nights: 2, guess: false, active: true, pct: 35 },
     storm: { entity: "sensor.lightning", value: 12, on: true, below: 20, above: null } };
+  p.live.advice = { ...baseAdvice };
   const ad = p._adviceCards();
+  // the warranty: its dates day-month-year, as they are typed (never month first)
+  p.live.advice = { warranty: { batteries: { a: { limits: [{ kind: "years", limit: 10, used_pct: 9.5, reached: "2036-01-15" }], own_counter: true, out_kwh: 1, rate_kwh_day: 1 } }, unmatched: [] } };
+  const wa = p._adviceCards();
+  must("advice: warranty dates are day-month-year", wa.includes("15-01-2036") && !wa.includes("2036-01-15") && !/Jan|01\/15/.test(wa), wa.slice(0, 300));
+  p.live.advice = { ...baseAdvice };
   must("advice: losses card", ad.includes("Battery losses") && ad.includes("0.8 kWh") && ad.includes("£0.11") && ad.includes("16% of what went in") && ad.includes("The most efficient battery is used first"));
   must("advice: standard-rate import card", ad.includes("Standard-rate import with charge stored") && ad.includes("22:00") && ad.includes("A: not discharging (its own schedule or mode)"));
   must("advice: sized charge card", ad.includes("about <b>62%</b>") && ad.includes("reached about 96%") && ad.includes("6.8 kWh less") && ad.includes("monitor-only"));
@@ -353,8 +361,8 @@ p.live.alerts = [];
   must("extras: idle drain a year (#361)", ex.includes("(£36.50 a year)"));
   must("extras: batteries charging from each other (#359)", ex.includes("Batteries charging from each other") && ex.includes("1.2 kWh") && ex.includes("About 15%"));
   must("extras: full charges (#360)", ex.includes("Full charges") && ex.includes("2026-11-28") && ex.includes("overdue") && ex.includes("not since HomePower started watching") && ex.includes("no room kept for solar"));
-  must("extras: payback (#362)", ex.includes("Saved so far: £1500.00 of £6000.00 (25%)") && ex.includes("2033-02-03"));
-  must("extras: CO2 avoided (#364)", ex.includes("This month: about 9.2 kg") && ex.includes("12-01: 1.4 kg") && !ex.includes("CO2 added"));
+  must("extras: payback (#362)", ex.includes("Saved so far: £1500.00 of £6000.00 (25%)") && ex.includes("03-02-2033") && !ex.includes("2033-02-03"));
+  must("extras: CO2 avoided (#364)", ex.includes("This month: about 9.2 kg") && ex.includes("01-12: 1.4 kg") && !ex.includes("12-01: 1.4 kg") && !ex.includes("CO2 added"));
   must("extras: grid voltage (#366)", ex.includes("258.4 V") && ex.includes("Minutes at 253 V or more") && ex.includes(">2<"));
   must("extras: quiet hours (#365)", ex.includes("2 phone message(s) held"));
   p.live.advice = { ...p.live.advice, cross: { days: [], today_kwh: 0, loss_share: 0.15 }, full_charge_lift: false, voltage: { days: [], high: 253 },
@@ -380,7 +388,7 @@ p.live.alerts = [];
   must("more: bill check (#410)", mx.includes("Bill check") && mx.includes("12.5 / 10") && mx.includes("(+25%)") && mx.includes("Further apart than 10%") && mx.includes("(not counted whole)"));
   must("more: panels against the forecast (#415)", mx.includes("Panels against the forecast") && mx.includes("0.7 of the forecast") && mx.includes("worth a look") && mx.includes("11-01: 0.9"));
   must("more: charge readings (#416)", mx.includes("Charge readings") && mx.includes("jumped 31% to 22%") && mx.includes("sat at 5% while 1.2 kWh flowed") && mx.includes("Garage &lt;b&gt;"));
-  must("more: year in review (#419)", mx.includes("Year in review") && mx.includes("2026 (3 months recorded)") && mx.includes("2026-01") && !mx.includes("null") && mx.includes("<td>2026-02</td><td>–</td><td>–</td><td>–</td>"));
+  must("more: year in review (#419)", mx.includes("Year in review") && mx.includes("2026 (3 months recorded)") && mx.includes("01-2026") && !mx.includes("null") && mx.includes("<td>02-2026</td><td>–</td><td>–</td><td>–</td>"));
   const stx = p._settingsView();
   must("more: settings fields (#410-#419)", ["st-bill_kwh_entity", "st-heat_entities", "st-preview_time", "st-notify_routes", "st-octopus_region", "st-good_time_sensors", "do-export-setup"].every((k) => stx.includes(k)));
   must("more: heating now (#413)", stx.includes("water_heater.tank raised to 55 (your own 50)"));

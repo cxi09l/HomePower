@@ -240,4 +240,33 @@ const onFill = (hex) => {
   return (L + 0.05) / (0.0056 + 0.05) > 1.05 / (L + 0.05) ? "#111" : "#fff";      // #111 has a luminance of 0.0056
 };
 
-export { MODES, SERIES, DAYS, esc, fmtW, fmtKwh, slug, CSS, INK, onFill, t as _t, en, setTexts, langFor, LANGS };
+// Dates as they are read here: the day first. "2026-12-01" -> "01-12-2026", a month "2026-12" -> "12-2026", anything else as
+// it is. (Kept year first in the data and in CSV files, which spreadsheets sort; only what is shown is turned round.)
+const fmtDay = (s) => {       // (a time after the day stays, as written: "2026-12-01T13:05+00:00" -> "01-12-2026 13:05")
+  const v = String(s ?? ""), m = v.match(/^(\d{4})-(\d{2})(?:-(\d{2})(?:[ T](\d{2}:\d{2}(?::\d{2})?)(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?)?$/);
+  return m ? (m[3] ? `${m[3]}-${m[2]}-${m[1]}${m[4] ? ` ${m[4]}` : ""}` : `${m[2]}-${m[1]}`) : v;
+};
+// ...the day, month and time of a stamp: "2026-12-01T13:05:00+00:00" -> "01-12 13:05" (its time as written)
+const fmtDMT = (s) => { const m = String(s ?? "").match(/^\d{4}-(\d{2})-(\d{2})[ T](\d{2}:\d{2})/); return m ? `${m[2]}-${m[1]} ${m[3]}` : ""; };
+// ...an ISO week by its Monday, day and month: "2026-W50" -> "07-12" (anything else as it is)
+const fmtWeek = (s) => {
+  const m = String(s ?? "").match(/^(\d{4})-W(\d{1,2})$/);
+  if (!m) return String(s ?? "");
+  const jan4 = new Date(Date.UTC(+m[1], 0, 4)), mon = new Date(jan4.getTime() - ((jan4.getUTCDay() + 6) % 7) * 864e5 + (+m[2] - 1) * 7 * 864e5);
+  return `${String(mon.getUTCDate()).padStart(2, "0")}-${String(mon.getUTCMonth() + 1).padStart(2, "0")}`;
+};
+// ...the day and month only: "2026-12-01" -> "01-12"
+const fmtDM = (s) => { const v = String(s ?? ""), m = v.match(/^\d{4}-(\d{2})-(\d{2})$/); return m ? `${m[2]}-${m[1]}` : v; };
+
+// The locale dates and times are written in: never month first unless the user chose that in their Home Assistant profile
+// (Date format: MDY). English is written the British way (15/12/2026); another language its own way (its names, its order).
+let LOC = "en-GB";
+const setLocale = (hass) => {
+  const l = (hass && hass.locale) || {}, lang = String(l.language || (hass && hass.language) || "en");
+  let want = /^en\b/i.test(lang) ? (l.date_format === "MDY" ? "en-US" : "en-GB") : lang;
+  try { new Intl.DateTimeFormat(want); } catch (e) { want = "en-GB"; }       // (a language the browser cannot write)
+  LOC = want;
+};
+const loc = () => LOC;
+
+export { MODES, SERIES, DAYS, esc, fmtW, fmtKwh, fmtDay, fmtDM, fmtDMT, fmtWeek, slug, CSS, INK, onFill, t as _t, en, setTexts, langFor, LANGS, setLocale, loc };

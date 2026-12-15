@@ -49,6 +49,8 @@ class HomePowerPanel extends HTMLElement {
   set hass(h) {
     const first = !this._hass;
     this._hass = h;
+    // dates in the user's way, never month first unless they chose it (once the parts have loaded, if they have not yet)
+    if (U) U.setLocale(h); else READY.then(() => U.setLocale(this._hass), () => {});
     this.toggleAttribute("dark", !!(h && h.themes && h.themes.darkMode));     // theme-aware text colours (panel-util CSS)
     if (first) this._init();
     this._useLang(h);
@@ -192,7 +194,7 @@ class HomePowerPanel extends HTMLElement {
   _linkChip(r) {
     const mins = (this.data.settings || {}).offline_after_min || 5;
     const why = _t("panel.homepower_could_not_read_it_just", { mins });
-    const last = r.lv && r.lv.last_read_ok ? ` ${_t("panel.last_good_read", { p0: new Date(r.lv.last_read_ok).toLocaleTimeString([], this._tzOpt({ hour: "2-digit", minute: "2-digit", second: "2-digit" })) })}` : "";
+    const last = r.lv && r.lv.last_read_ok ? ` ${_t("panel.last_good_read", { p0: new Date(r.lv.last_read_ok).toLocaleTimeString(U.loc(), this._tzOpt({ hour: "2-digit", minute: "2-digit", second: "2-digit" })) })}` : "";
     if (r.online && r.stale) return `<span class="chip warn" title="${esc(why + last)}">${_t("panel.readings_stale")}</span>`;
     if (r.online) return `<span class="chip">${_t("panel.online")}</span>`;
     if (r.waiting) return `<span class="chip warn" title="${esc(why)}">${_t("panel.waiting_for_readings")}</span>`;

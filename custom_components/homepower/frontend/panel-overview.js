@@ -1,6 +1,6 @@
 /* HomePower panel: part of homepower-panel.js (loaded by it; methods are added to the panel class). */
 export default (U) => {
-  const { MODES, SERIES, DAYS, esc, fmtW, fmtKwh, slug, CSS, _t, en } = U;
+  const { MODES, SERIES, DAYS, esc, fmtW, fmtDay, fmtDMT, fmtKwh, slug, CSS, _t, en } = U;
   return {
   // All batteries as one: charge level, stored energy, flow, and how long it will last / take to fill.
   _readinessCard() {
@@ -35,7 +35,7 @@ export default (U) => {
   _dearSub() {
     const d = this.live.dear;
     if (!d) return _t("overview.from_your_rates");
-    const hm = (v) => new Date(v).toLocaleTimeString([], this._tzOpt({ hour: "2-digit", minute: "2-digit" }));
+    const hm = (v) => new Date(v).toLocaleTimeString(U.loc(), this._tzOpt({ hour: "2-digit", minute: "2-digit" }));
     return d.now ? _t("overview.peak_rate_until_avoid", { until: hm(d.until) }) : _t("overview.next_peak_rate_at", { next: hm(d.next) });
   },
 
@@ -201,22 +201,22 @@ export default (U) => {
     if (lv.temp_c != null) chips.push(`<span class="chip" title="${_t("overview.battery_temperature")}">${lv.temp_c.toFixed(0)}°C</span>`);
     for (const al of lv.alarms || []) chips.push(`<span class="chip warn" title="${esc((lv.alarm_help || {})[al] || _t("overview.the_device_itself_reports_this"))}">${esc(al)}</span>`);   // (the help in plain words, #417)
     if (lv.reason) chips.push(`<span class="chip" title="${_t("overview.why_homepower_is_doing_this")}">${esc(lv.reason)}</span>`);
-    if (lv.override) chips.push(`<span class="chip m" style="background:#7c3aed;color:${U.onFill("#7c3aed")}">${_t("overview.manual_until", { label: (MODES[lv.override.mode] || {}).label, p0: new Date(lv.override.until).toLocaleTimeString([], this._tzOpt({ hour: "2-digit", minute: "2-digit" })) })}</span>`);
+    if (lv.override) chips.push(`<span class="chip m" style="background:#7c3aed;color:${U.onFill("#7c3aed")}">${_t("overview.manual_until", { label: (MODES[lv.override.mode] || {}).label, p0: new Date(lv.override.until).toLocaleTimeString(U.loc(), this._tzOpt({ hour: "2-digit", minute: "2-digit" })) })}</span>`);
     if (d.control_enabled === false) chips.push(`<span class="chip warn" title="${_t("overview.homepower_reads_this_battery_but_never")}">${_t("overview.monitor_only")}</span>`);
     if (lv.guard_held) chips.push(`<span class="chip" title="${_t("overview.held_by_the_soc_limit")}">${_t("overview.soc_limit_reached")}</span>`);
     if (lv.last_error) chips.push(`<span class="chip bad" title="${esc(lv.last_error)}">${_t("overview.last_write_failed")}</span>`);
     if (lv.awaiting_confirm) chips.push(`<button class="btn sm pri" data-act="confirm-first" data-id="${esc(d.device_id)}" title="${_t("overview.this_battery_s_control_has_not")}">${_t("overview.allow_first_command")}</button>`);
     if (lv.charge_verdict === "unreliable") chips.push(`<span class="chip bad" title="${_t("overview.several_charge_commands_had_no_effect")}">${_t("overview.charge_not_working")}</span>`);
-    if ((lv.traces || []).length) chips.push(`<span class="chip" title="${esc(lv.traces.map((t) => _t("overview.peak_w", { p0: (t.at || "").slice(5, 16).replace("T", " "), mode: t.mode, p1: t.ok ? _t("overview.reacted_after") + t.reaction_s + " s" : _t("overview.no_effect"), peak_w: t.peak_w })).join("\n"))}">${_t("overview.command_results", { length: lv.traces.length })}</span>`);
+    if ((lv.traces || []).length) chips.push(`<span class="chip" title="${esc(lv.traces.map((t) => _t("overview.peak_w", { p0: fmtDMT(t.at).replace("T", " "), mode: t.mode, p1: t.ok ? _t("overview.reacted_after") + t.reaction_s + " s" : _t("overview.no_effect"), peak_w: t.peak_w })).join("\n"))}">${_t("overview.command_results", { length: lv.traces.length })}</span>`);
     if (lv.why && !lv.last_error && d.control_enabled !== false && lv.online) chips.push(`<span class="chip warn" title="${esc(lv.why)}">${_t("overview.why_idle", { p0: esc(lv.why.length > 48 ? lv.why.slice(0, 46) + "…" : lv.why) })}</span>`);
     if (lv.measured_charge_w) chips.push(`<span class="chip" title="${_t("overview.the_charge_power_this_battery_has")}">${_t("overview.charges_at_measured", { p0: fmtW(lv.measured_charge_w) })}</span>`);
-    if ((lv.setting_changes || []).length) chips.push(`<span class="chip" title="${esc(lv.setting_changes.map((c) => `${c.at}  ${c.key}: ${c.from} → ${c.to}`).join("\n"))}">${_t("overview.settings_changed", { length: lv.setting_changes.length })}</span>`);
+    if ((lv.setting_changes || []).length) chips.push(`<span class="chip" title="${esc(lv.setting_changes.map((c) => `${fmtDay(c.at)}  ${c.key}: ${c.from} → ${c.to}`).join("\n"))}">${_t("overview.settings_changed", { length: lv.setting_changes.length })}</span>`);
     if (this.data.settings.zero_import_device === d.device_id) chips.push(`<span class="chip"><ha-icon icon="mdi:scale-balance" style="--mdc-icon-size:14px"></ha-icon>${_t("overview.zero_import")}</span>`);
     for (const sid of lv.active_schedules || []) chips.push(`<span class="chip"><ha-icon icon="mdi:calendar-clock" style="--mdc-icon-size:14px"></ha-icon>${esc(sid)}</span>`);
     return `<div class="card"><div class="bat">${this._ring(r.soc)}
       <div class="info"><div class="nm"><span class="dot" style="background:${this._color(i)}"></span>${esc(d.name)}${this._socketIcon(lv)}<button class="btn sm" style="margin-left:auto;padding:2px 6px" title="${_t("overview.all_settings_and_readings")}" aria-label="${_t("overview.battery_details")}" data-act="battery-details" data-id="${esc(d.device_id)}"><ha-icon icon="mdi:cog" style="--mdc-icon-size:16px"></ha-icon></button></div>
       <div class="pw" style="color:${col}">${state}${r.online && p != null && Math.abs(p) >= 20 ? " · " + fmtW(Math.abs(p)) : ""}</div>
-      ${!r.online && (lv.last_read_ok || lv.offline_hint || lv.offline_reason) ? `<div class="sub" style="font-size:12px;color:var(--secondary-text-color);margin-top:4px">${lv.last_read_ok ? _t("overview.last_read") + esc(new Date(lv.last_read_ok).toLocaleTimeString([], this._tzOpt({ hour: "2-digit", minute: "2-digit" }))) + ". " : ""}${lv.offline_reason ? esc(lv.offline_reason.charAt(0).toUpperCase() + lv.offline_reason.slice(1)) + ". " : ""}${esc(lv.offline_hint || "")}</div>` : ""}
+      ${!r.online && (lv.last_read_ok || lv.offline_hint || lv.offline_reason) ? `<div class="sub" style="font-size:12px;color:var(--secondary-text-color);margin-top:4px">${lv.last_read_ok ? _t("overview.last_read") + esc(new Date(lv.last_read_ok).toLocaleTimeString(U.loc(), this._tzOpt({ hour: "2-digit", minute: "2-digit" }))) + ". " : ""}${lv.offline_reason ? esc(lv.offline_reason.charAt(0).toUpperCase() + lv.offline_reason.slice(1)) + ". " : ""}${esc(lv.offline_hint || "")}</div>` : ""}
       <div class="sub" style="font-size:12px;color:var(--secondary-text-color)">${[r.soc != null ? _t("overview.kwh_of", { p0: fmtKwh((r.soc / 100) * d.capacity_wh), p1: fmtKwh(d.capacity_wh) }) : fmtKwh(d.capacity_wh),
         d.max_discharge_w > 0 ? _t("overview.max_in_out", { p0: fmtW(d.max_charge_w), p1: fmtW(d.max_discharge_w) }) : _t("overview.max_in", { p0: fmtW(d.max_charge_w) })].join(" · ")}</div>
       <div class="chips">${chips.join("")}</div></div></div>${this._spark(this._hist[d.device_id] || [], this._color(i))}
