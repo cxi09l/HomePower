@@ -7,7 +7,7 @@ from __future__ import annotations
 from typing import Any
 
 from .energy import finite
-from .monthly import month_report, saved_text
+from .monthly import month_name, month_report, saved_text
 
 KEEP_MONTHS = 36
 SUMS = ("saved", "value", "bought", "charged_kwh", "discharged_kwh", "pv_kwh", "import_kwh", "export_kwh")
@@ -85,6 +85,7 @@ class MonthArchive:
         elif r["co2_kg"]:
             parts.append(f"Charging from the grid added about {-r['co2_kg']:g} kg of CO2 more than the batteries and solar avoided.")
         if best is not None and worst is not None and best is not worst:
-            parts.append(f"Best month {best['month']} ({currency}{best['saved']:.2f}), weakest {worst['month']} ({currency}{worst['saved']:.2f}).")
+            parts.append(f"Best month {month_name(best['month'])} ({currency}{best['saved']:.2f}), "
+                         f"weakest {month_name(worst['month'])} ({currency}{worst['saved']:.2f}).")
         r["text"] = " ".join(parts)
         return r
