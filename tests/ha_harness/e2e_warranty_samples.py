@@ -84,6 +84,12 @@ async def main():
     assert "Workshop: from 01-02-2025, 10 years" in w() and "Garage" not in w(), w()
     await mgr.save_device({"device_id": "old", "name": "Workshop", **conn_dev})     # saved again, not renamed: nothing changes
     assert "Workshop: from 01-02-2025, 10 years" in w()
+    # its bad-data periods follow a rename too (they would otherwise stop being left out), times and note kept
+    update(entry, {**entry.options, "bad_data": "Workshop: 20-11-2026 13:00 to 03-12-2026 # faulty\nother: 01-12-2026 to 02-12-2026"})
+    await mgr.save_device({"device_id": "old", "name": "Studio", **conn_dev})
+    assert entry.options["bad_data"] == "Studio: 20-11-2026 13:00 to 03-12-2026 # faulty\nother: 01-12-2026 to 02-12-2026", entry.options
+    assert "Studio: from 01-02-2025, 10 years" in w()
+    await mgr.save_device({"device_id": "old", "name": "Workshop", **conn_dev})
     # renamed to a name a line cannot start with: its lines go by its id, and still read
     await mgr.save_device({"device_id": "b", "name": "Barn: east", **conn_dev})
     assert f"# b: from {today:%d-%m-%Y}" in w() and "Barn" not in w(), w()

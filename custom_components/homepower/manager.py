@@ -678,17 +678,18 @@ class HomePowerManager(MetersMixin, SocketsMixin, IhdMixin, DetailsMixin, Backup
         self.devices[d["device_id"]] = d
         if old and str(old.get("name") or "") not in ("", d["name"]):   # its warranty line (or sample) follows the new name
             from .core.warranty import renamed
-            self._set_warranty(renamed(self._warranty_text(), self._warranty_who(str(old["name"]), d["device_id"]),
-                                        self._warranty_who(d["name"], d["device_id"])))
+            for key in ("warranty", "bad_data"):             # its bad-data periods too: else they would no longer be left out
+                self._set_warranty(renamed(self._warranty_text(key), self._warranty_who(str(old["name"]), d["device_id"]),
+                                           self._warranty_who(d["name"], d["device_id"])), key)
         await self._apply()
         if new:                                    # (one added another way gets its sample when HomePower next starts)
             await self.seed_warranty()
         return d
 
     # ------------------------------------------------------------------ warranty samples (Settings > Warranty)
-    def _warranty_text(self) -> str:
+    def _warranty_text(self, key: str = "warranty") -> str:
         c = self.coordinator
-        return str(cast("ConfigEntry[Any]", c.config_entry).options.get("warranty") or "") if c is not None else ""
+        return str(cast("ConfigEntry[Any]", c.config_entry).options.get(key) or "") if c is not None else ""
 
     @staticmethod
     def _warranty_who(name: str, device_id: str) -> str:
@@ -696,12 +697,13 @@ class HomePowerManager(MetersMixin, SocketsMixin, IhdMixin, DetailsMixin, Backup
         name there; a leading # makes the line a note)."""
         return name if ":" not in name and not name.lstrip().startswith("#") else device_id
 
-    def _set_warranty(self, text: str) -> None:
+    def _set_warranty(self, text: str, key: str = "warranty") -> None:
+        """Write the warranty box (or another box of lines by battery: bad data) as HomePower changed it."""
         c = self.coordinator
-        if c is None or text == self._warranty_text():
+        if c is None or text == self._warranty_text(key):
             return
         entry = cast("ConfigEntry[Any]", c.config_entry)
-        self.hass.config_entries.async_update_entry(entry, options={**entry.options, "warranty": text})
+        self.hass.config_entries.async_update_entry(entry, options={**entry.options, key: text})
 
     def _added_on(self, device_id: str) -> date:
         """The day a battery was added: when Home Assistant first had its device, else today."""
