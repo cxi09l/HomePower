@@ -46,7 +46,9 @@ async def main():
 
     # a battery added before samples were written: its device says when it was added (a date the user can check)
     mgr.devices["old"] = {"device_id": "old", "name": "Garage", "capacity_wh": 5000, "max_charge_w": 1000, "max_discharge_w": 1000, **conn_dev}
-    real_find = E.find_device
+    from homeassistant.helpers import device_registry as dr
+    real_find, real_reg = E.find_device, dr.async_get
+    dr.async_get = lambda h: object()          # (the registry itself is not loaded here: newer releases refuse to give it)
     E.find_device = lambda reg, ident, eid: SimpleNamespace(created_at=datetime(2025, 6, 4, 23, 30, tzinfo=timezone.utc))
     await mgr.seed_warranty()
     assert w() == "# Garage: from 05-06-2025, 10 years, 6000 cycles", w()       # (23:30 UTC on 4 June was the 5th in London)
@@ -61,7 +63,7 @@ async def main():
         assert mgr._added_on("old") == today
     E.find_device = lambda reg, ident, eid: 1 / 0
     assert mgr._added_on("old") == today
-    E.find_device = real_find
+    E.find_device, dr.async_get = real_find, real_reg
 
     # a new battery: its sample, after the user's own lines (kept as they are)
     update(entry, {**entry.options, "warranty": "Garage: from 01-02-2025, 10 years\n"})
