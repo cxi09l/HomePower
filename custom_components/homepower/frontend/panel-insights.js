@@ -180,7 +180,7 @@ export default (U) => {
       const x = sh[d.device_id], c = x.cost;
       const verdict = c < -0.004 ? `<span class="ok">${_t("insights.would_have_saved_about", { cur, p0: (-c).toFixed(2) })}</span>` : c > 0.004 ? `<span class="bad">${_t("insights.would_have_cost_about_more", { cur, p0: c.toFixed(2) })}</span>` : _t("insights.no_difference");
       const held = Math.abs(x.held_kwh) >= 0.05 ? (x.held_kwh > 0 ? _t("insights.would_hold_more_now", { p0: fmtKwh(Math.abs(x.held_kwh) * 1000) }) : _t("insights.would_hold_less_now", { p0: fmtKwh(Math.abs(x.held_kwh) * 1000) })) : "";
-      const days = x.days.map((r) => `${r[0].slice(5)}: ${r[1] < 0 ? "−" : r[1] > 0 ? "+" : ""}${cur}${Math.abs(r[1]).toFixed(2)}`).join(" · ");
+      const days = x.days.map((r) => `${fmtDM(r[0])}: ${r[1] < 0 ? "−" : r[1] > 0 ? "+" : ""}${cur}${Math.abs(r[1]).toFixed(2)}`).join(" · ");
       return `<tr><td>${esc(d.name)}</td><td>${verdict}</td><td>${_t("insights.kwh_moved_differently_over_hours", { p0: x.kwh.toFixed(1), hours: x.hours })}${held ? `<br><small>${held}</small>` : ""}</td><td class="sub" style="font-size:12px;color:var(--secondary-text-color)">${days}</td></tr>`;
     }).join("");
     if (!rows) return "";

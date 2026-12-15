@@ -82,6 +82,7 @@ el.tab = "settings"; el._render();
 const un = el.shadowRoot.querySelector('[data-act="alert-unsuppress"]');
 check(!!un && /X1 - battery alarm - Meter communication failure/.test(el.shadowRoot.textContent) && /active now/.test(el.shadowRoot.textContent), "Settings lists it, with Unsuppress");
 check(/snoozed until/.test(el.shadowRoot.textContent), "a snoozed one says until when");
+check(/30-11-2026 10:00/.test(el.shadowRoot.textContent) && !/2026-11-30/.test(el.shadowRoot.textContent), "when it was suppressed, day first");
 un.click(); await new Promise((r) => setTimeout(r, 50));
 const back = sent.filter((m) => m.type === "homepower/alert/suppress").pop();
 check(back.key === k && back.suppressed === false && el.shadowRoot.querySelectorAll('[data-act="alert-unsuppress"]').length === 1, "Unsuppress sends it back, and it leaves the list");

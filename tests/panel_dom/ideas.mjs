@@ -64,7 +64,7 @@ el.live = { ...el.live, currency: "£", shadow: { [dev.device_id]: { days: [["20
 el._render();
 let sc = card("If HomePower had controlled them");
 check(!!sc && sc.textContent.includes(dev.name) && sc.textContent.includes("would have saved about £0.36") && sc.querySelector(".ok"), "a saving is shown in money, in green");
-check(sc.textContent.includes("3.6 kWh moved differently") && sc.textContent.includes("more now") && sc.textContent.includes("12-02: −£0.41"), "with the energy, what it would hold now and each day");
+check(sc.textContent.includes("3.6 kWh moved differently") && sc.textContent.includes("more now") && sc.textContent.includes("02-12: −£0.41") && !sc.textContent.includes("12-02:"), "with the energy, what it would hold now and each day");
 el.live = { ...el.live, shadow: { [dev.device_id]: { days: [["2026-12-03", 0.2, 1]], cost: 0.2, kwh: 1, hours: 2, held_kwh: -0.5 } } }; el._render();
 sc = card("If HomePower had controlled them");
 check(sc.textContent.includes("would have cost about £0.20 more") && sc.querySelector(".bad") && sc.textContent.includes("less now"), "a cost is shown as one, in red");
