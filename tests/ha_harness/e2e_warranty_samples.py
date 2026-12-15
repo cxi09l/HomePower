@@ -84,6 +84,11 @@ async def main():
     assert "Workshop: from 01-02-2025, 10 years" in w() and "Garage" not in w(), w()
     await mgr.save_device({"device_id": "old", "name": "Workshop", **conn_dev})     # saved again, not renamed: nothing changes
     assert "Workshop: from 01-02-2025, 10 years" in w()
+    # renamed to a name a line cannot start with: its lines go by its id, and still read
+    await mgr.save_device({"device_id": "b", "name": "Barn: east", **conn_dev})
+    assert f"# b: from {today:%d-%m-%Y}" in w() and "Barn" not in w(), w()
+    await mgr.save_device({"device_id": "b", "name": "Barn", **conn_dev})
+    assert f"# Barn: from {today:%d-%m-%Y}" in w(), w()
 
     # the settings save: a line for a battery there is no such name for is refused, naming the ones there are; by name or id is fine
     hass.data.setdefault("websocket_api", {})

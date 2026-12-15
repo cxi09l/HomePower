@@ -678,7 +678,8 @@ class HomePowerManager(MetersMixin, SocketsMixin, IhdMixin, DetailsMixin, Backup
         self.devices[d["device_id"]] = d
         if old and str(old.get("name") or "") not in ("", d["name"]):   # its warranty line (or sample) follows the new name
             from .core.warranty import renamed
-            self._set_warranty(renamed(self._warranty_text(), str(old["name"]), d["name"]))
+            self._set_warranty(renamed(self._warranty_text(), self._warranty_who(str(old["name"]), d["device_id"]),
+                                        self._warranty_who(d["name"], d["device_id"])))
         await self._apply()
         if new:                                    # (one added another way gets its sample when HomePower next starts)
             await self.seed_warranty()
@@ -688,6 +689,12 @@ class HomePowerManager(MetersMixin, SocketsMixin, IhdMixin, DetailsMixin, Backup
     def _warranty_text(self) -> str:
         c = self.coordinator
         return str(cast("ConfigEntry[Any]", c.config_entry).options.get("warranty") or "") if c is not None else ""
+
+    @staticmethod
+    def _warranty_who(name: str, device_id: str) -> str:
+        """How a warranty line names a battery: by name, or by its id when the name cannot start a line (a colon ends the
+        name there; a leading # makes the line a note)."""
+        return name if ":" not in name and not name.lstrip().startswith("#") else device_id
 
     def _set_warranty(self, text: str) -> None:
         c = self.coordinator
@@ -728,7 +735,7 @@ class HomePowerManager(MetersMixin, SocketsMixin, IhdMixin, DetailsMixin, Backup
             self.warranty_seeded.add(did)
             name = str(d.get("name") or did)
             if not has_line(text, {name.lower(), did.lower()}):
-                add.append(sample_line(name if ":" not in name and not name.lstrip().startswith("#") else did, self._added_on(did)))
+                add.append(sample_line(self._warranty_who(name, did), self._added_on(did)))
         if add:
             self._set_warranty("\n".join([x for x in [text.rstrip("\n")] if x] + add))
         if new:
