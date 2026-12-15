@@ -81,7 +81,9 @@ def _t(v: str) -> time | None:
     if not v:
         return None
     try:
-        h, m = str(v).split(":")[:2]
+        h, m = str(v).strip().replace(".", ":").split(":")[:2]          # 23.30 as well as 23:30
+        if (int(h), int(m)) == (24, 0):
+            return time(0, 0)                                           # the end of the day, as people write it
         return time(int(h), int(m))
     except (ValueError, TypeError) as e:
         raise SettingsError(f"'{v}' is not a time (HH:MM)") from e
@@ -136,7 +138,7 @@ def parse_windows(v: str) -> list[tuple[time, time]]:
         part = part.strip()
         if not part:
             continue
-        bits = part.replace("–", "-").split("-")
+        bits = re.split(r"\s*(?:-|–|—|\bto\b)\s*", part, flags=re.IGNORECASE)        # 13:00-16:00, 13:00 to 16:00
         if len(bits) != 2:
             raise SettingsError(f"'{part}' is not a time range (HH:MM-HH:MM)")
         a, b = _t(bits[0].strip()), _t(bits[1].strip())
