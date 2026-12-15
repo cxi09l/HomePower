@@ -1,6 +1,6 @@
 /* HomePower panel: part of homepower-panel.js (loaded by it; methods are added to the panel class). */
 export default (U) => {
-  const { MODES, SERIES, DAYS, esc, fmtW, fmtDay, fmtDM, fmtKwh, slug, CSS, _t, en } = U;
+  const { MODES, SERIES, DAYS, esc, fmtW, fmtDay, fmtDM, fmtWeek, fmtKwh, slug, CSS, _t, en } = U;
   const FC = "#4c8bf5", ACT = "#e26c08";       // solar forecast (blue, dashed with dots) and measured (orange bars): a pair that reads on light and dark
   return {
   // ---- insights tab: savings, energy, long-term history -----------------------------
@@ -156,7 +156,7 @@ export default (U) => {
         _t("insights.bill_foot"));
     }
     if (A.soiling) {       // dirty or shaded panels (#415)
-      const S = A.soiling, wk = S.weeks.map((w) => `${esc(w.week.slice(5))}: ${w.ratio}`).join(" · ");
+      const S = A.soiling, wk = S.weeks.map((w) => `${esc(fmtWeek(w.week))}: ${w.ratio}`).join(" · ");
       out += card("mdi:solar-panel", _t("insights.soiling_title"), `<p>${S.recent == null || S.usual == null ? _t("insights.soiling_waiting") : _t("insights.soiling_now", { recent: S.recent, usual: S.usual, drop: S.drop_pct })}${S.flagged ? ` <span style="color:var(--hp-warn)">${_t("insights.soiling_flagged")}</span>` : ""}</p>${wk ? `<p class="sub">${wk}</p>` : ""}`,
         _t("insights.soiling_foot"));
     }

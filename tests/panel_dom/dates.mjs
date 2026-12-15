@@ -26,6 +26,8 @@ must("a stamp with its zone (as the integration writes them) keeps its time as w
   && U.fmtDay("2026-11-30T10:00Z") === "30-11-2026 10:00");
 must("a stamp keeps its time", U.fmtDay("2026-12-01 13:05:00") === "01-12-2026 13:05:00" && U.fmtDay("2026-12-01T13:05") === "01-12-2026 13:05");
 must("day, month and time of a stamp", U.fmtDMT("2026-12-01T13:05:00+00:00") === "01-12 13:05" && U.fmtDMT("") === "" && U.fmtDMT(null) === "");
+must("a week by its Monday, day first", U.fmtWeek("2026-W50") === "07-12" && U.fmtWeek("2027-W01") === "04-01" && U.fmtWeek("2026-W01") === "29-12"
+  && U.fmtWeek("junk") === "junk" && U.fmtWeek(null) === "");
 must("anything else is left as it is", U.fmtDay("today") === "today" && U.fmtDay(null) === "" && U.fmtDM("2026-12") === "2026-12" && U.fmtDM(undefined) === "");
 
 const at = new Date(Date.UTC(2026, 11, 25, 12, 0));

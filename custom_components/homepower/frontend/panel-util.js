@@ -248,6 +248,13 @@ const fmtDay = (s) => {       // (a time after the day stays, as written: "2026-
 };
 // ...the day, month and time of a stamp: "2026-12-01T13:05:00+00:00" -> "01-12 13:05" (its time as written)
 const fmtDMT = (s) => { const m = String(s ?? "").match(/^\d{4}-(\d{2})-(\d{2})[ T](\d{2}:\d{2})/); return m ? `${m[2]}-${m[1]} ${m[3]}` : ""; };
+// ...an ISO week by its Monday, day and month: "2026-W50" -> "07-12" (anything else as it is)
+const fmtWeek = (s) => {
+  const m = String(s ?? "").match(/^(\d{4})-W(\d{1,2})$/);
+  if (!m) return String(s ?? "");
+  const jan4 = new Date(Date.UTC(+m[1], 0, 4)), mon = new Date(jan4.getTime() - ((jan4.getUTCDay() + 6) % 7) * 864e5 + (+m[2] - 1) * 7 * 864e5);
+  return `${String(mon.getUTCDate()).padStart(2, "0")}-${String(mon.getUTCMonth() + 1).padStart(2, "0")}`;
+};
 // ...the day and month only: "2026-12-01" -> "01-12"
 const fmtDM = (s) => { const v = String(s ?? ""), m = v.match(/^\d{4}-(\d{2})-(\d{2})$/); return m ? `${m[2]}-${m[1]}` : v; };
 
@@ -262,4 +269,4 @@ const setLocale = (hass) => {
 };
 const loc = () => LOC;
 
-export { MODES, SERIES, DAYS, esc, fmtW, fmtKwh, fmtDay, fmtDM, fmtDMT, slug, CSS, INK, onFill, t as _t, en, setTexts, langFor, LANGS, setLocale, loc };
+export { MODES, SERIES, DAYS, esc, fmtW, fmtKwh, fmtDay, fmtDM, fmtDMT, fmtWeek, slug, CSS, INK, onFill, t as _t, en, setTexts, langFor, LANGS, setLocale, loc };
