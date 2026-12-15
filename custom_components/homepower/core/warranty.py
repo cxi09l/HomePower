@@ -10,6 +10,7 @@ out of the battery (the throughput warranties count). From the battery's own lif
 HomePower's own count, which starts when HomePower first saw it."""
 from __future__ import annotations
 
+import calendar
 import re
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -177,15 +178,23 @@ class OutLog:
         return (rows[-1][1] - first[1]) / days
 
 
+def _add_months(d: date, months: int) -> date | None:
+    """The same day `months` later (the last day of a shorter month: 29-02 a year on is 28-02); None past the year 9999."""
+    y, m = divmod(d.month - 1 + months, 12)
+    year = d.year + y
+    if year > 9999:
+        return None
+    return date(year, m + 1, min(d.day, calendar.monthrange(year, m + 1)[1]))
+
+
 def status(t: Terms, today: date, out_kwh: float | None, capacity_wh: float, rate_kwh_day: float | None) -> list[dict[str, Any]]:
     """Each limit: what it is, how much is used (%), and the date it would be reached (None: not known / not at this rate)."""
     rows: list[dict[str, Any]] = []
     if t.years is not None and t.start is not None:
-        days = round(t.years * 365.25)
-        try:
-            end: date | None = t.start + timedelta(days=days)
-        except OverflowError:
-            end = None                       # past the year 9999 (a start date typed far ahead): no date to give
+        # by the calendar, as a warranty runs: 10 years from 27-11-2026 end on 27-11-2036 (365.25-day years ended a day early
+        # over three leap days); part of a year in whole months
+        end = _add_months(t.start, round(t.years * 12))
+        days = (end - t.start).days if end is not None else round(t.years * 365.25)
         used = (today - t.start).days / max(1, days)
         rows.append({"kind": "years", "limit": t.years, "used_pct": round(100 * max(0.0, used), 1),
                      "reached": None if end is None else end.isoformat()})

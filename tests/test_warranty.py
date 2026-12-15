@@ -104,3 +104,12 @@ def test_sample_lines():
     assert renamed("  Garage: 1 MWh", "garage", "Loft") == "  Loft: 1 MWh"
     # removed: its notes go, a line in use stays (Insights then says no battery is called that)
     assert without_samples(text + "\n# Garage: 5 MWh", {"garage", "shed"}) == "Garage: 1 MWh\n# note: anything\nother"
+
+
+def test_years_run_by_the_calendar():
+    # 10 years from 27-11-2026 end on 27-11-2036, not a day early over three leap days
+    yrs = status(Terms("X1", date(2026, 11, 27), 10.0), date(2031, 11, 27), None, 0, None)[0]
+    assert yrs["reached"] == "2036-11-27" and yrs["used_pct"] == 50.0
+    assert status(Terms("a", date(2024, 2, 29), 1.0), date(2024, 3, 1), None, 0, None)[0]["reached"] == "2025-02-28"
+    assert status(Terms("a", date(2026, 1, 31), 2.5), date(2026, 2, 1), None, 0, None)[0]["reached"] == "2028-07-31"
+    assert status(Terms("a", date(2026, 8, 31), 0.25), date(2026, 9, 1), None, 0, None)[0]["reached"] == "2026-11-30"
