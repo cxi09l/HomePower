@@ -106,7 +106,7 @@ class HomePowerCard extends HTMLElement {
           <span>${b.soc == null ? "–" : Math.round(b.soc) + "%"}${b.power_w == null ? "" : " · " + fmtW(b.power_w)}${b.stale ? _t("card.stale") : ""}</span></div>`).join("")}</div>`;
       body = `<div class="top">${this._ring(a.soc)}<div class="nums">
           ${a.stored_kwh == null ? n("–", _t("card.stored_no_battery_online")) : n(`${a.stored_kwh.toFixed(1)} kWh`, _t("card.stored_of", { p0: `${(a.capacity_kwh == null ? 0 : a.capacity_kwh).toFixed(1)} kWh` }))}
-          ${n(`${kind} ${fmtW(Math.abs(flow))}`, _t("card.now"))}
+          ${a.flow_w == null ? n("–", _t("card.now_no_battery_reading")) : n(`${kind} ${fmtW(Math.abs(flow))}`, _t("card.now"))}
           ${a.runtime_h != null ? n(hours(a.runtime_h), _t("card.will_last")) : ""}
           ${a.full_in_h != null ? n(hours(a.full_in_h), _t("card.until_full")) : ""}</div></div>${bats}`;
     }

@@ -149,6 +149,7 @@ export default {
  "card.no_battery_called": "No HomePower battery called “{p0}”: use its name as shown in HomePower.",
  "card.no_homepower_battery_sensor_found_set": "No HomePower battery sensor found. Set <code>entity:</code> to the “Home battery” sensor.",
  "card.now": "now",
+ "card.now_no_battery_reading": "now (no battery reading)",
  "card.offline": "Offline",
  "card.percent": "{p0} percent",
  "card.readings_stale_showing_the_last_good": "Readings stale: showing the last good read",
