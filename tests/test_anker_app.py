@@ -78,6 +78,10 @@ def test_the_next_24_hours():
     assert [(g["start"][:16], g["end"][:16], g["mode"]) for g in got] == [
         ("2026-12-16T07:30", "2026-12-17T00:00", "idle"), ("2026-12-17T00:00", "2026-12-17T02:00", "charge"),
         ("2026-12-17T02:00", "2026-12-17T07:30", "charge"), ("2026-12-17T07:30", "2026-12-18T00:00", "idle")]
+    # the same thing on both sides of midnight, or split by the app, is one: 23:00-02:00 here
+    late = app.solarbank_plan({"mode_type": 3, "custom_rate_plan_info": {"custom_data_list": [{"week": ALL, "ranges": [
+        rng(1, "00:00", "01:00", 900), rng(1, "01:00", "02:00", 900), rng(1, "02:00", "03:00", 800), rng(1, "23:00", "24:00", 900)]}]}})
+    assert [(g["start"][11:16], g["end"][11:16], g["power_w"]) for g in app.segments(late, now, 14, LONDON)] == [("23:00", "02:00", 900)]
     # in another mode the app's schedule is not followed: nothing on the timeline
     assert app.segments(app.solarbank_plan({**E5000, "mode_type": 7}), now, 24, LONDON) == []
     # the night the clocks go forward: 00:00-02:00 is one hour long

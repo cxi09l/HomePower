@@ -196,7 +196,11 @@ def segments(plan: Plan, now: datetime, hours: int, tz: tzinfo) -> list[dict[str
         for s in plan.days[day.weekday()]:
             a, b = _at(day, s.start_min, tz), _at(day, s.end_min, tz)
             if b > now and a < end:
-                out.append({"start": a.isoformat(), "end": b.isoformat(), "mode": s.mode, "power_w": s.power_w, "soc": s.soc})
+                new = {"start": a.isoformat(), "end": b.isoformat(), "mode": s.mode, "power_w": s.power_w, "soc": s.soc}
+                if out and out[-1]["end"] == new["start"] and all(out[-1][k] == new[k] for k in ("mode", "power_w", "soc")):
+                    out[-1]["end"] = new["end"]        # (the same thing going on, split at midnight or by the app: one bar)
+                else:
+                    out.append(new)
         day += timedelta(days=1)
     return out
 
