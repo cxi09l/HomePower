@@ -35,6 +35,7 @@ def test_parse_day_first(line, start, end):
     ("X1: 11-20-2026 to 12-03-2026", "not a real date: write it as 20-11-2026 \\(day, month, year\\), the day first"),
     ("X1: 31-02-2026 to 01-03-2026", "'31-02-2026' is not a real date"),
     ("X1: 20-11-2026 25:00 to 21-11-2026", "'25:00' is not a time of day"),
+    ("X1: 31-02-2026 13:00 to 01-03-2026", "'31-02-2026' is not a real date"),      # a time with it: still the date that is wrong
     ("X1: 20-11-26 to 21-11-26", "the year in full"),
     ("X1: 2026-02-30 to 2026-03-01", "line 1:"),
     ("X1: 2026-01-01 to 9999-12-31", "line 1: date value out of range"),       # (its end runs to the next day)
