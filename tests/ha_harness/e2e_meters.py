@@ -643,9 +643,12 @@ async def main():
     real_entries = hass.config_entries.async_entries
     x1_ad = next(x for x in coord.adapters if x.config.device_id == "x1")
     hass.config_entries.async_entries = lambda *a, **k: [_NS(domain="anker_x1", title="Anker X1", data={"host": "127.0.0.1", "port": 502}),
-                                                         _NS(domain="homepower", title="HomePower", data={"host": "127.0.0.1"})]
+                                                         _NS(domain="homepower", title="HomePower", data={"host": "127.0.0.1"}),
+                                                         _NS(domain="modbus", title="Old Modbus", data={"host": "127.0.0.1"}, disabled_by="user"),
+                                                         _NS(domain="solix", title="Ignored", data={"host": "127.0.0.1"}, source="ignore")]
     h = coord._offline_hint(x1_ad)
     assert h and h.startswith("Anker X1 also reads this battery at 127.0.0.1") and "HomePower also" not in h, h
+    assert "Old Modbus" not in h and "Ignored" not in h, h                   # disabled or ignored: not connecting (#538)
     coord._snap.devices["x1"].actual = None
     assert coord.devices_view()["x1"]["offline_hint"] == h, coord.devices_view()["x1"]     # on its card too, while it is not read
     hass.config_entries.async_entries = lambda *a, **k: 1 / 0               # (the hint is never worth a failure)

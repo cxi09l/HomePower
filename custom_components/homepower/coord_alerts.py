@@ -97,7 +97,9 @@ class AlertsMixin:
         host = ""
         try:
             host = str(((self.manager.devices.get(a.config.device_id) or {}).get("connection") or {}).get("host") or "")
-            entries = [(str(ce.title or ce.domain), dict(ce.data)) for ce in self.hass.config_entries.async_entries() if ce.domain != DOMAIN]
+            entries = [(str(ce.title or ce.domain), dict(ce.data)) for ce in self.hass.config_entries.async_entries()
+                       # (a disabled or ignored entry does not connect: it cannot be knocking the battery off, #538)
+                       if ce.domain != DOMAIN and not getattr(ce, "disabled_by", None) and getattr(ce, "source", "") != "ignore"]
             shared = shared_address(entries, host)
         except Exception:  # noqa: BLE001 - a hint only
             shared = []
