@@ -103,6 +103,28 @@ async def main():
     await refused(mgr.read_registers("a", [1]), "could not read")
     details = await mgr.device_details("a")
     assert "could not read the registers" in details["error"]
+    # a Modbus failure in plain words, never its repr (#548)
+    from custom_components.homepower.drivers.modbus import ModbusError
+
+    async def silent(*a, **kw):
+        raise ModbusError("127.0.0.1:502 unreachable: TimeoutError()", reason="no_reply")
+
+    driver.scan, driver.read_registers = silent, silent
+    try:
+        await mgr.scan_registers("a")
+        raise AssertionError("not refused")
+    except ValidationError as err:
+        assert str(err) == "could not scan: connected, but the battery did not answer in time", err
+    details = await mgr.device_details("a")
+    assert details["error"] == "could not read the registers: connected, but the battery did not answer in time", details["error"]
+    real_probe = driver.probe
+    driver.probe = silent
+    try:
+        await mgr.probe({"kind": mgr.devices["a"]["kind"], "connection": dict(mgr.devices["a"]["connection"]), "device_id": "a"})
+        raise AssertionError("not refused")
+    except ValidationError as err:
+        assert "TimeoutError" not in str(err) and str(err).endswith("did not answer in time"), err
+    driver.probe = real_probe
     driver.scan, driver.read_registers = real_scan, real_read
     details = await mgr.device_details("a")
     assert details["registers"] and details["actual"], details.keys()

@@ -443,7 +443,8 @@ class HomePowerManager(MetersMixin, SocketsMixin, IhdMixin, DetailsMixin, Backup
             info: dict[str, Any] = await cast(Any, adapter).driver.probe()
             return info
         except Exception as err:  # noqa: BLE001 - shown to the user as "could not connect"
-            raise ValidationError(f"could not read the battery: {err}") from err
+            from .drivers.modbus import describe_failure      # (a Modbus failure in plain words, #548)
+            raise ValidationError(f"could not read the battery: {describe_failure(err)}") from err
         finally:
             if live is None:   # never close the connection the control loop is using
                 await adapter.close()

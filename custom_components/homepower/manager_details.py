@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING, Any
 import logging
 
 from .core.serde import ValidationError
+# (a Modbus failure in plain words, not "<host>:502 unreachable: TimeoutError()"; any other error as its own text, #548)
+from .drivers.modbus import describe_failure
 
 if TYPE_CHECKING:
     from .adapters.base import DeviceAdapter
@@ -36,7 +38,7 @@ class DetailsMixin:
         try:
             out: dict[str, Any] = await driver.scan()
         except Exception as err:  # noqa: BLE001 - shown to the user
-            raise ValidationError(f"could not scan: {err}") from err
+            raise ValidationError(f"could not scan: {describe_failure(err)}") from err
         from .core.anker_x1_map import describe_all
         out["order"] = driver._order      # 32-bit word order, so the panel can decode two-register values
         out["text_low_first"] = bool(driver.config.extra.get("house_meter"))   # the X1 holds each text character pair low byte first; Solarbanks high byte first
@@ -57,7 +59,7 @@ class DetailsMixin:
                 out["names"] = describe_all(bool(driver.config.extra.get("house_meter")))
             return out
         except Exception as err:  # noqa: BLE001 - shown to the user
-            raise ValidationError(f"could not read: {err}") from err
+            raise ValidationError(f"could not read: {describe_failure(err)}") from err
 
     def _controlled(self, driver: Any) -> bool:
         """HomePower is currently driving this battery (so the settings it drives are locked in the panel)."""
@@ -133,7 +135,7 @@ class DetailsMixin:
                 if 32775 in addrs:
                     values.update(await driver.read_registers([32775]))
             except Exception as err:  # noqa: BLE001 - shown in the sheet
-                out["error"] = f"could not read the registers: {err}"
+                out["error"] = f"could not read the registers: {describe_failure(err)}"
             else:
                 out["registers"] = anker_rows(entries, values, driver._order, x1)
                 out["serial"] = next((r["value"] for r in out["registers"] if r["name"] == "Serial number"), None)
@@ -145,7 +147,7 @@ class DetailsMixin:
             else:
                 _, out["settings"], _ = await read_settings(driver, self._controlled(driver))
         except Exception as err:  # noqa: BLE001 - the sheet still shows everything else
-            out["settings"], out["settings_error"] = [], f"could not read the settings: {err}"
+            out["settings"], out["settings_error"] = [], f"could not read the settings: {describe_failure(err)}"
         quota = getattr(driver, "last_quota", None)
         if isinstance(quota, dict) and quota:
             out["raw"] = {k: v for k, v in quota.items() if not _PRIVATE_KEY.search(k)}
