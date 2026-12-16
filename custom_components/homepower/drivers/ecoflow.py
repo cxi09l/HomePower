@@ -393,6 +393,7 @@ class EcoFlowStreamDriver:
             own_kwh=EcoFlowStreamDriver._own_kwh(q),
             soh=EcoFlowStreamDriver._soh(q),
             sockets_on=EcoFlowStreamDriver._sockets(q),
+            outlets_w=None if not (out := [v for k in ("powGetSchuko1", "powGetSchuko2") if (v := _first(q, k)) is not None]) else sum(out),
             limits=EcoFlowStreamDriver._limits(q),
         )
 

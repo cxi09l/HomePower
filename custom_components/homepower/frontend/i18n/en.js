@@ -503,6 +503,7 @@ export default {
  "flow.charging_w": "charging {w}",
  "flow.discharging": "discharging",
  "flow.discharging_w": "discharging {w}",
+ "flow.estimated": "estimated from what the battery's backup port gives: the socket's own sensor has no reading",
  "flow.exporting": "Exporting",
  "flow.exporting_lc": "exporting",
  "flow.going_to": "Going to: {p0}",

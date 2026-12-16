@@ -12,7 +12,8 @@ from datetime import datetime
 
 from .core.meter import MeterReader
 from .core.meters import MeterReading, all_sockets
-from .core.sockets import NOISE_W, STALE_S, SocketLog, branches, socket_watts
+from .core.models import backup_port_w
+from .core.sockets import NOISE_W, STALE_S, SocketLog, branches, port_estimates, socket_watts
 from .coord_base import _LOGGER
 
 if TYPE_CHECKING:
@@ -34,6 +35,7 @@ class CoordSocketsMixin:
         manager: HomePowerManager
         meter: EnergyMeter
         usage: UsageHistory
+        shown_actuals: Any
 
     sockets: list[dict[str, Any]]                  # the sockets added by hand, then the meters' circuits (see _use_sockets)
     _hand_sockets: list[dict[str, Any]]
@@ -42,11 +44,13 @@ class CoordSocketsMixin:
     socket_readings: dict[str, dict[str, Any]]
     socket_log: SocketLog
     _socket_reader: MeterReader
+    _socket_last: dict[str, tuple[float, float]]   # each socket's last good reading (W) and when (monotonic)
 
     def _init_sockets(self, data: dict[str, Any] | None) -> None:
         self.sockets = []
         self._hand_sockets, self._circuits = [], []
         self.socket_readings = {}
+        self._socket_last = {}
         self.socket_log = SocketLog(data)
         self._socket_reader = MeterReader()
 
@@ -76,8 +80,10 @@ class CoordSocketsMixin:
         for s in self.sockets:     # another sensor (or Reverse changed): its counter and power start again, never across the change
             if before.get(s["socket_id"], (s["entity"], bool(s.get("invert")))) != (s["entity"], bool(s.get("invert"))):
                 self._socket_reader._c.pop(f"sock:{s['socket_id']}", None)
+                self._socket_last.pop(s["socket_id"], None)
                 self.meter.add(socket_energy_key(s["socket_id"]), 0.0, None)
         self.socket_readings = {k: v for k, v in self.socket_readings.items() if k in keep}
+        self._socket_last = {k: v for k, v in self._socket_last.items() if k in keep}
 
     def _read_sockets(self) -> None:
         """Each socket's power now, from its sensor's state: a power sensor as it is, an energy counter worked out into power.
@@ -114,6 +120,7 @@ class CoordSocketsMixin:
                 _LOGGER.debug("could not read socket %s", sid, exc_info=True)
                 out[sid] = {"w": None, "online": False, "stale": False, "age_s": None, "error": "could not be read"}
         self.socket_readings = out
+        self._socket_last.update({sid: (r["w"], now_m) for sid, r in out.items() if r["w"] is not None and not r["stale"]})
 
     def _read_circuit(self, s: dict[str, Any]) -> dict[str, Any]:
         """A meter's circuit channel as a socket's reading, from the meter's reading this cycle."""
@@ -142,17 +149,28 @@ class CoordSocketsMixin:
             kwh, _ = self.meter.add(socket_energy_key(sid), wall, w)
             self.socket_log.add(day, slot, sid, kwh, price)
 
+    def _port_estimates(self, actuals: dict[str, Any]) -> dict[str, float]:
+        """What the sockets on the batteries' backup ports with no reading now must be drawing (core/sockets.port_estimates),
+        from what each battery says its port gives; a last reading stands for STALE_S."""
+        import time as _time
+
+        now_m = _time.monotonic()
+        return port_estimates(self.sockets, self.socket_readings, {did: backup_port_w(a) for did, a in actuals.items() if a.online},
+                              {sid: w for sid, (w, at) in self._socket_last.items() if now_m - at <= STALE_S},
+                              {s["socket_id"]: w for s in self.sockets if s.get("parent") and (w := self.socket_log.usual_w(s["socket_id"])) is not None})
+
     def _backup_port_w(self, actuals: dict[str, Any]) -> float:
         """What the sockets on the batteries' backup ports draw now (each battery read this cycle): a battery's power includes
-        it, so it is taken off the house's figure worked out from the flows. An old reading, or one feeding a battery, adds
-        nothing; nor does one on a battery whose AC figure is its grid side only, without its backup port (#318)."""
+        it, so it is taken off the house's figure worked out from the flows. One with no reading now counts as what the port
+        must be giving it (#556). One feeding a battery adds nothing; nor does one on a battery whose AC figure is its grid side only, without its backup port (#318)."""
         total = 0.0
+        est = self._port_estimates(actuals)
         for s in list(getattr(self, "sockets", [])):
             a = actuals.get(s.get("parent") or "")
             r = self.socket_readings.get(s["socket_id"]) or {}
-            if (a is not None and a.online and not s.get("feeds_battery") and r.get("w") is not None and not r.get("stale")
-                    and not (a.ac_w is not None and a.ac_port_apart)):
-                total += float(r["w"])
+            w = est.get(s["socket_id"]) if r.get("w") is None or r.get("stale") else r["w"]
+            if a is not None and a.online and not s.get("feeds_battery") and w is not None and not (a.ac_w is not None and a.ac_port_apart):
+                total += float(w)
         return total
 
     def _house_today_kwh(self, day: str) -> float | None:
@@ -164,7 +182,7 @@ class CoordSocketsMixin:
         if not getattr(self, "sockets", None):
             return None
         try:
-            return branches(self.sockets, self.socket_readings, house_w)
+            return branches(self.sockets, self.socket_readings, house_w, self._port_estimates(self.shown_actuals()))
         except Exception:  # noqa: BLE001 - part of the live view, which must always be sent
             _LOGGER.debug("socket flow failed", exc_info=True)
             return None

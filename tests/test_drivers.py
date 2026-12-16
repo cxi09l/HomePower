@@ -805,6 +805,8 @@ def test_ecoflow_says_which_of_its_own_sockets_are_on():
     assert dec({"20_1.acSocketOnoff": False}) == ()                                 # reported, and off
     assert dec({"acSocketOnoff": True}) == ("AC socket",)
     assert dec({}) is None and dec({"relay2Onoff": "on"}) is None                   # not reported (or not a switch value)
+    outlets = lambda q: EcoFlowStreamDriver._decode(normalise({"soc": 50, **q})).outlets_w
+    assert outlets({"powGetSchuko1": 238.4, "powGetSchuko2": 0.0}) == 238.4 and outlets({"powGetSchuko2": 5}) == 5 and outlets({}) is None   # (#556)
     apart = lambda q: EcoFlowStreamDriver._decode(normalise({"soc": 50, **q})).ac_port_apart
     assert apart({"onGridPwr": 0}) is True and apart({}) is False                   # its grid side only, where it reports one (#318)
 

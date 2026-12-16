@@ -187,6 +187,7 @@ export default (U) => {
       b.toHouse = ac == null ? null : ac - (portIn ? port[b.d.device_id] || 0 : 0);
     }
     let house = this.live.house_w;
+    const est = new Set(), guessed = new Set(((sf && sf.branches) || []).filter((b) => b.est).map((b) => b.key));     // worked out, not read (#556)
     // (other inverters' solar never below 0 here, as in the backend's figure: a standby draw is not the house's use)
     if (house == null && grid != null) house = Math.max(0, grid + bats.reduce((a, b) => a + (b.toHouse || 0), 0) + Math.max(0, pv || 0));
     if (sf) {
@@ -195,13 +196,14 @@ export default (U) => {
       // each circle drawn: its branch's figure, or the sum of those it stands for (none when none of them has a reading)
       for (const k of (this._flowLayoutNow || {}).sock || []) {
         const vals = k.members.map((m) => by[m]).filter((v) => v != null);
+        if (k.members.some((m) => guessed.has(m))) est.add(k.key);
         socks[k.key] = vals.length ? vals.reduce((a, b) => a + b, 0) : null;
       }
     }
     // the Solar circle's figure: all the solar now, the batteries' own panels included (their part flows through their own lines)
     const own = bats.reduce((a, b) => a + Math.max(0, b.pv || 0), 0);
     const pvAll = pv == null && !bats.some((b) => b.pv != null) ? null : Math.max(0, pv || 0) + own;
-    return { grid, pv, pvAll, own, house, bats, socks, over: !!(sf && sf.over), measured: sf ? sf.measured_w : null };
+    return { grid, pv, pvAll, own, house, bats, socks, est, over: !!(sf && sf.over), measured: sf ? sf.measured_w : null };
   },
 
   _flowPatch() {
@@ -240,8 +242,8 @@ export default (U) => {
     }
     // sockets: power going out of the house to each (+ from the house towards the socket)
     for (const [key, w] of Object.entries(f.socks || {})) {
-      const n = set(sockId(key), w == null ? "–" : fmtW(w));
-      if (n) { n.classList.toggle("off", w == null); const wh = n.querySelector(".fp"); n.title = `${n.querySelector(".fs").textContent}${wh ? " (" + wh.textContent + ")" : ""}: ${w == null ? _t("flow.no_reading_2") : fmtW(w)}${key === "other" ? _t("flow.the_house_s_use_the_sockets") : ""}`; }
+      const about = f.est.has(key), n = set(sockId(key), w == null ? "–" : (about ? "~" : "") + fmtW(w));
+      if (n) { n.classList.toggle("off", w == null); const wh = n.querySelector(".fp"); n.title = `${n.querySelector(".fs").textContent}${wh ? " (" + wh.textContent + ")" : ""}: ${w == null ? _t("flow.no_reading_2") : fmtW(w)}${about ? " · " + _t("flow.estimated") : ""}${key === "other" ? _t("flow.the_house_s_use_the_sockets") : ""}`; }
       lines["sock:" + key] = { w, col: "var(--secondary-text-color, #6b7280)" };
     }
     const reduce = this._flowReduced();

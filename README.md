@@ -733,13 +733,17 @@ with the others, marked as that meter's, located under the meter's name, and cha
   works it out from the grid, battery and solar flows. A battery that reports its grid side on its own (a STREAM 5000-series
   battery) already leaves its backup port out of that figure, so nothing is taken off it again: it shows 0 W into
   the house while it only runs the sockets on its port. If that battery is removed, the socket is drawn from the house again.
+  When such a socket's sensor has no reading (its integration is down, say), its power is worked out from what the battery
+  says its port gives (Anker Solarbank and X1, EcoFlow STREAM), less the sockets on it that do read; two or more without a
+  reading share it by what each last drew, or usually draws. The chart shows these as *~330 W*, and they are not added to the
+  socket's energy or cost. A battery that does not report its port: the socket's last reading stands for an hour.
   If the house itself is wired to run from a battery's backup sockets, tick **Its backup (EPS) sockets power the house** on
   that battery (Inverters > Edit): sockets on them are then the house's own use, drawn from the house and counted in it.
 
 Once there is a socket, the **Flow** chart shows a row of them above the house, each by its name, taking power from it (and those on a
 battery's backup sockets below that battery), and **Unallocated**: the house's use the sockets do not measure, the house's
 figure less every socket the house powers (never below 0). Unallocated is there whenever any socket is. A socket with no reading, or drawing power with no update for an hour, is shown but
-not counted (one at 0 W may send nothing for hours: that stands); if the sockets add up to more than the house is using, the chart says so (two may measure the same thing).
+not counted, unless it is on a battery's backup port, as above (one at 0 W may send nothing for hours: that stands); if the sockets add up to more than the house is using, the chart says so (two may measure the same thing).
 
 The Sockets tab shows each one's power now, its energy, share of the house's use and cost today (at the price of each
 moment), today by half hour and the last 7 days. HomePower adds up each socket's energy itself (kept 35 days by day, and
