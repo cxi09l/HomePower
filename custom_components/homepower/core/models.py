@@ -94,9 +94,14 @@ class Actual:
     status: str | None = None       # Anker: the system's own status (on_grid / off_grid / standby / fault, register 10000)
     avail_charge_w: float | None = None      # Anker: the charging power available now (10036, it falls when the battery is cold)
     avail_discharge_w: float | None = None   # Anker: the discharging power available now (10038)
+    maybe: tuple[Mode, ...] = ()    # mode None because its option stands for these modes alike (#562); () with mode None = not known at all
     eps_w: float | None = None      # Solarbank: what its off-grid (backup) port gives now (10233-10234)
     sockets_on: tuple[str, ...] | None = None   # EcoFlow: its own outlets switched on ("AC 1"...); () none on; None = not reported (#312)
     outlets_w: float | None = None  # EcoFlow STREAM: what its own AC outlets give now, added up (powGetSchuko1 / 2: #556)
+
+    def could_be(self, mode: Mode) -> bool:
+        """Nothing it reports says it is in another mode than this one."""
+        return self.mode is mode or (self.mode is None and (not self.maybe or mode in self.maybe))
     totals: dict[str, float] | None = None   # Solarbank: the system's own lifetime kWh: charge, discharge, load, grid_in, grid_out
     # the setpoint's resolution where it is coarse (GoodWe's eco mode power: 1 % of the inverter's power): a set_power_w read
     # back within half a step of what was asked is the same setpoint (#490)

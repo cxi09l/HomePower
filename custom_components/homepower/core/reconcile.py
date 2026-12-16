@@ -33,8 +33,8 @@ def _close(name: str, want: int, have: int, step: float = 0.0) -> bool:
 def diff(desired: Desired, actual: Actual) -> list[Diff]:
     """Managed fields that differ. Unmanaged (None) desired fields are ignored."""
     out: list[Diff] = []
-    if actual.mode is not None and desired.mode != actual.mode:
-        out.append(Diff("mode", desired.mode, actual.mode))
+    if not actual.could_be(desired.mode):
+        out.append(Diff("mode", desired.mode, actual.mode or " / ".join(m.value for m in actual.maybe)))
     for name, want, have in (
         ("power_w", desired.power_w, actual.set_power_w),
         ("target_soc", desired.target_soc, actual.target_soc),

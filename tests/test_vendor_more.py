@@ -333,7 +333,11 @@ def test_anker_solix_strategy():
         ("number", "set_value", {"entity_id": "number.o", "value": 0}), ("select", "select_option", {"entity_id": "select.m", "option": "manual"})]
     assert strategies.plan(extra, caps, Desired(Mode.DISCHARGE, 1200))[0][2]["value"] == 800
     a = strategies.interpret(extra, caps, {"soc": "50", "power": "-100", "mode": "manual", "set_power": "300"})
-    assert a.mode is None and a.set_power_w == 300
+    assert a.mode is Mode.DISCHARGE and a.set_power_w == 300          # the same option for both: 0 W is the Hold (#562)
+    a = strategies.interpret(extra, caps, {"soc": "50", "power": "0", "mode": "manual", "set_power": "0"})
+    assert a.mode is Mode.HOLD and a.maybe == ()
+    a = strategies.interpret(extra, caps, {"soc": "50", "power": "0", "mode": "manual", "set_power": "unknown"})
+    assert a.mode is None and a.maybe == (Mode.DISCHARGE, Mode.HOLD)
 
 
 def test_goodwe_strategy():

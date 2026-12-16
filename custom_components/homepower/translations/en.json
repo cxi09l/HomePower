@@ -150,6 +150,7 @@
           "e_power": "Battery power sensor (W)",
           "e_mode": "Operating mode select",
           "e_set_power": "Power setpoint number (W)",
+          "e_set_power_discharge": "Discharge power setpoint number, if it has its own (optional)",
           "e_target_soc": "Target SOC number (optional)",
           "e_reserve_soc": "Reserve SOC number (optional)",
           "e_protected": "Protection flag (optional)",
@@ -173,7 +174,7 @@
           "mm_auto": "Option for auto / self-consumption",
           "mm_charge": "Option for charging",
           "mm_discharge": "Option for discharging",
-          "mm_hold": "Option for hold / idle"
+          "mm_hold": "Option for hold / idle (leave empty if it has none)"
         }
       },
       "control_battery": {

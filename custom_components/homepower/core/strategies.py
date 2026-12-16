@@ -59,13 +59,15 @@ def _power(extra: dict[str, Any], st: dict[str, Any], key: str = "power") -> flo
 def _interpret_generic(extra: dict[str, Any], caps: Capabilities, st: dict[str, str | None]) -> Actual:
     if st.get("mode") in BAD:
         return Actual(online=False)
-    # One select option may stand for two of our modes (e.g. "Self-consumption" for both Auto and Hold). Read back, it says
-    # nothing certain: report the mode as unknown, else the battery would look wrong forever and be re-commanded every cycle.
-    opts = list(extra["mode_map"].values())
-    rev = {v: Mode(k) for k, v in extra["mode_map"].items() if opts.count(v) == 1}
+    # One select option may stand for two of our modes (e.g. "Self-consumption" for both Auto and Hold). Read back, it is one
+    # of them: the mode is left unknown and `maybe` says which, so neither of them is re-commanded every cycle, but any
+    # other mode still is (#562).
+    modes = tuple(Mode(k) for k, v in extra["mode_map"].items() if v == st["mode"])
+    mode = modes[0] if len(modes) == 1 else None
+    apart = mode is Mode.DISCHARGE and bool(extra["entities"].get("set_power_discharge"))
     return Actual(
-        online=True, soc=num(st.get("soc")), power_w=_power(extra, st), mode=rev.get(st["mode"]),
-        set_power_w=_int(st.get("set_power")), target_soc=_int(st.get("target_soc")),
+        online=True, soc=num(st.get("soc")), power_w=_power(extra, st), mode=mode, maybe=modes if len(modes) > 1 else (),
+        set_power_w=_int(st.get("set_power_discharge" if apart else "set_power")), target_soc=_int(st.get("target_soc")),
         reserve_soc=_int(st.get("reserve_soc")), protected=_is_on(st.get("protected")),
     )
 
@@ -79,11 +81,26 @@ def _plan_generic(extra: dict[str, Any], caps: Capabilities, d: Desired) -> list
         out += _number(ent, "target_soc", d.target_soc)
     if d.power_w is not None:   # defence in depth: never above the battery's own limit
         limit = caps.max_charge_w if d.mode is Mode.CHARGE else caps.max_discharge_w
-        out += _number(ent, "set_power", int(max(0, min(d.power_w, limit))) if d.mode in (Mode.CHARGE, Mode.DISCHARGE) else d.power_w)
+        # (some have a set point of its own for discharging, as Solis does)
+        key = "set_power_discharge" if d.mode is Mode.DISCHARGE and ent.get("set_power_discharge") else "set_power"
+        out += _number(ent, key, int(max(0, min(d.power_w, limit))) if d.mode in (Mode.CHARGE, Mode.DISCHARGE) else d.power_w)
     return out + _select(ent, "mode", mm[d.mode.value])
 
 
+def _held_at_zero(a: Actual) -> Actual:
+    """Where Hold is the discharge option at 0 W, the set point says which of the two it is."""
+    from dataclasses import replace
+
+    if a.set_power_w is None or set(a.maybe) != {Mode.DISCHARGE, Mode.HOLD}:
+        return a
+    return replace(a, mode=Mode.DISCHARGE if a.set_power_w else Mode.HOLD, maybe=())
+
+
 # ---------------------------------------------------------------- Anker SOLIX cloud (#450)
+def _interpret_anker_solix(extra: dict[str, Any], caps: Capabilities, st: dict[str, str | None]) -> Actual:
+    return _held_at_zero(_interpret_generic(extra, caps, st))
+
+
 def _plan_anker_solix(extra: dict[str, Any], caps: Capabilities, d: Desired) -> list[Command]:
     """The Anker SOLIX integration's usage mode and output preset: Discharge is the manual mode at the power asked, and
     Hold the manual mode at 0 W (its solar then charges the battery); Auto is the usage mode chosen for it."""
@@ -98,7 +115,7 @@ def _interpret_goodwe(extra: dict[str, Any], caps: Capabilities, st: dict[str, s
     a = _interpret_generic(extra, caps, st)
     pct = num(st.get("set_power"))
     top = max(caps.max_charge_w, caps.max_discharge_w)
-    return a if pct is None or not a.online else _with_set(a, int(round(pct / 100 * top)), top / 100)
+    return a if pct is None or not a.online else _held_at_zero(_with_set(a, int(round(pct / 100 * top)), top / 100))
 
 
 def _with_set(a: Actual, w: int, step: float) -> Actual:
@@ -124,7 +141,7 @@ def _plan_goodwe(extra: dict[str, Any], caps: Capabilities, d: Desired) -> list[
     return out + _select(ent, "mode", mm[d.mode.value])
 
 
-_IMPL = {"generic": (_interpret_generic, _plan_generic), "anker_solix": (_interpret_generic, _plan_anker_solix),
+_IMPL = {"generic": (_interpret_generic, _plan_generic), "anker_solix": (_interpret_anker_solix, _plan_anker_solix),
          "goodwe": (_interpret_goodwe, _plan_goodwe)}
 
 

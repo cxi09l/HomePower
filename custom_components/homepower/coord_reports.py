@@ -524,7 +524,7 @@ class ReportsMixin:
                 "last_read_ok": datetime.fromtimestamp(st.last_read_ok, dt_util.UTC).isoformat() if st and st.last_read_ok else None,
                 "online": bool(st and st.actual and st.actual.online),
                 "link": self.link(did),
-                "actual_mode": st.actual.mode.value if st and st.actual and st.actual.mode else None,
+                "actual_mode": (st.actual.mode.value if st.actual.mode else " / ".join(m.value for m in st.actual.maybe) or None) if st and st.actual else None,
                 "desired": ({"mode": st.desired.mode.value, "power_w": st.desired.power_w} if st and st.desired else None),
                 "reason": st.reason if st else "", "decision": st.decision.value if st and st.decision else None,
                 "last_command": st.last_command if st else None, "last_error": st.last_error if st else None,

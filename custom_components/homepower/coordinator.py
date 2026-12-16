@@ -584,7 +584,7 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
                 st.unconfirmed = 0
                 st.last_error = None   # nothing is being asked of it, so an old failure no longer applies
                 continue
-            if st.desired.mode is Mode.AUTO and st.actual.online and st.actual.mode in (Mode.AUTO, None) and did not in self.testing:
+            if st.desired.mode is Mode.AUTO and st.actual.online and st.actual.could_be(Mode.AUTO) and did not in self.testing:
                 self._set_release(did, st, False)  # handed back and confirmed
             control_on = bool(a.config.extra.get("control_enabled", True))
             handing_back = st.desired.mode is Mode.AUTO and st.release_pending     # giving a battery back is always safe to send
@@ -917,14 +917,20 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
                      f"after {waited_h} s the battery reports mode={held.mode.value if held.mode else '?'} (Hold raises its backup reserve to the current charge level)")
             await within(a.apply(want))
             after, waited = None, 0
-            while after is None or (after.mode != want.mode and waited < (45 if slow else 0)):
+            # through another integration's entities: some show a new value only at their next refresh (Solis: up to 30 s, #562)
+            by_entities = bool(a.config.extra.get("entities"))
+
+            def follows(x: Actual) -> tuple[bool, bool]:
+                return (x.mode is want.mode or want.mode in x.maybe,
+                        want.power_w is None or x.set_power_w is None or abs(x.set_power_w - want.power_w) <= 10)
+            while after is None or (waited < (45 if slow or by_entities else 0)
+                                    and not (all(follows(after)) if by_entities else after.mode is want.mode)):
                 await asyncio.sleep(10 if slow else 6)
                 waited += 10 if slow else 6
                 if drv is not None and hasattr(drv, "_cache"):
                     drv._cache = None                  # make the next read ask the battery, not repeat the last answer
                 after = await within(a.read())
-            ok_mode = after.mode == want.mode
-            ok_pw = want.power_w is None or after.set_power_w is None or abs(after.set_power_w - want.power_w) <= 10
+            ok_mode, ok_pw = follows(after)
             step(f"sent {want.mode.value}" + (f" {want.power_w} W" if want.power_w and caps.power_control else ""), ok_mode and ok_pw,
                  f"battery reports mode={after.mode.value if after.mode else '?'}, setpoint={after.set_power_w}")
             if slow and want.mode is Mode.CHARGE:
@@ -961,11 +967,14 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
                     detail, good = f"asked to {want.mode.value} {want.power_w} W; the battery's power is {p:.0f} W (it had not clearly moved yet, so the direction could not be checked).", True
                 steps.append({"name": "power moves the right way", "ok": good, "info": True, "detail": detail})
             await within(a.apply(Desired(Mode.AUTO)))
-            await asyncio.sleep(3)
-            if drv is not None and hasattr(drv, "_cache"):
-                drv._cache = None
-            final = await within(a.read())
-            ok_back = final.mode in (Mode.AUTO, None)
+            final, waited = None, 0
+            while final is None or (by_entities and waited < 45 and not final.could_be(Mode.AUTO)):
+                await asyncio.sleep(3)
+                waited += 3
+                if drv is not None and hasattr(drv, "_cache"):
+                    drv._cache = None
+                final = await within(a.read())
+            ok_back = final.could_be(Mode.AUTO)
             step("handed back", ok_back, f"battery reports mode={final.mode.value if final.mode else '?'}")
             if ok_back:
                 self._set_release(device_id, self._snap.devices[device_id], False)

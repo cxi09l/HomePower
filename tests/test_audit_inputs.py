@@ -171,6 +171,12 @@ def test_entities_battery_power_in_kw_is_read_and_written_in_watts():
     assert act.power_w == 1500 and act.set_power_w == 1200
     asyncio.run(a.apply(Desired(Mode.CHARGE, 2000)))
     assert calls[0] == ("number", "set_value", {"entity_id": "number.w", "value": 2.0})
+    # a discharge set point of its own, in kW as well (#562)
+    own = HaEntityAdapter(Hass(), DeviceConfig("y", "Y", "custom", Capabilities(5000, 3000, 3000, 10), extra={
+        **extra, "entities": {**extra["entities"], "set_power": "number.other", "set_power_discharge": "number.w"}}))
+    calls.clear()
+    asyncio.run(own.apply(Desired(Mode.DISCHARGE, 2000)))
+    assert calls[0] == ("number", "set_value", {"entity_id": "number.w", "value": 2.0})
     # a power limit set above what the number entity takes: the most it takes is sent, not a value Home Assistant refuses
     Hass.states = types.SimpleNamespace(get=lambda e: {"sensor.p": St("1.5", "kW"), "sensor.soc": St("50", "%"), "select.m": St("Charge"),
                                                        "number.w": St("1.2", "kW", min=0.1, max=1.5)}.get(e))

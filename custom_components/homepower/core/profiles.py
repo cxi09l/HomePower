@@ -275,6 +275,7 @@ DRIVERS: dict[str, dict[str, Any]] = {
             _f("power", "Battery power (W, + charging)", ["sensor"], True, r"battery.*power|power"),
             _f("mode", "Operating mode (select)", ["select", "input_select"], True, r"mode|work|strateg"),
             _f("set_power", "Charge/discharge power setpoint", ["number", "input_number"], True, r"power|watt"),
+            _f("set_power_discharge", "Discharge power setpoint, if it has its own (optional)", ["number", "input_number"]),
             _f("target_soc", "Target SOC (optional)", ["number", "input_number"], False, r"target|upper|max.*soc"),
             _f("reserve_soc", "Reserve SOC (optional)", ["number", "input_number"], False, r"reserve|backup|lower|min.*soc"),
             _f("protected", "Protection flag (optional)", ["binary_sensor"], False, r"protect|calibrat"),
@@ -283,9 +284,10 @@ DRIVERS: dict[str, dict[str, Any]] = {
             _m("auto", "Auto / self-consumption", "mode", r"auto|self|smart|default"),
             _m("charge", "Charge", "mode", r"^(?!.*dis).*charg"),
             _m("discharge", "Discharge", "mode", r"discharg"),
-            _m("hold", "Hold / idle", "mode", r"hold|idle|standby|stop|pause"),
+            _m("hold", "Hold / idle", "mode", r"hold|idle|standby|stop|pause", optional=True),
         ],
-        "setup_help": "For batteries HomePower has no driver for: point it at the entities that read and control the battery.",
+        "setup_help": ("For batteries HomePower has no driver for: point it at the entities that read and control the battery. "
+                       "Leave Hold unused where the battery has no such mode."),
     },
 }
 
