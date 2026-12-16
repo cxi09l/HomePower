@@ -82,6 +82,9 @@ const tile_now = (el, name) => ([...el.shadowRoot.querySelectorAll(".tile")].map
   el.data.live = el.live; el._lastHtml = null; el._render();
   const t = ([...el.shadowRoot.querySelectorAll(".tile")].map((x) => x.textContent).find((x) => /stored energy/i.test(x)) || "").replace(/\s+/g, " ").trim();
   check(t.includes("2.0 kWh") && t.includes("40% of 5.0 kWh") && t.includes("1 not reading"), `one of two offline: the level of the one that reads, "1 not reading" (${t})`);
+  check(tile_now(el, "battery flow").includes("1 not reading"), `one of two offline: battery flow says one is not reading (#541) (${tile_now(el, "battery flow")})`);
+  el.live = { ...el.live, devices: { ...el.live.devices, [id0]: { ...el.live.devices.second } } }; el.data.live = el.live; el._lastHtml = null; el._render();
+  check(!tile_now(el, "battery flow").includes("not reading"), "both reading: no 'not reading' on battery flow");
 }
 console.log(failures ? "FAIL" : "ok  ", "link states drawn everywhere");
 process.exit(failures ? 1 : 0);
