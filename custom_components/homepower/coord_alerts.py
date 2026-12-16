@@ -463,7 +463,9 @@ class AlertsMixin:
 
         y = (now - timedelta(days=1)).strftime("%Y-%m-%d")
         led, cur = self.ledger.days.get(y), self.settings.currency
-        parts = [f"Home battery {fig['soc']:g}% ({fig['stored_kwh']:g} kWh stored)." if fig.get("soc") is not None
+        off = max(0, int(fig.get("total") or 0) - int(fig.get("online") or 0))       # the level is of those that read (#545)
+        parts = [f"Home battery {fig['soc']:g}% ({fig['stored_kwh']:g} kWh stored"
+                 + (f"; {off} {'battery' if off == 1 else 'batteries'} not reading)." if off else ").") if fig.get("soc") is not None
                  else "Home battery: no reading just now."]
         if led:
             parts.append(f"Yesterday: charged {led['charged']:.1f} kWh, discharged {led['discharged']:.1f} kWh, "

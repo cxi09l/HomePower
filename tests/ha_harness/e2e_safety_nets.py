@@ -52,6 +52,11 @@ async def main():
     real_extras, coord._summary_extras = coord._summary_extras, boom
     text = coord._daily_summary(dtm.datetime(2026, 11, 30, 8, tzinfo=dtm.timezone.utc), {"soc": 50, "stored_kwh": 5, "runtime_h": None})
     assert text.startswith("Home battery 50%"), text
+    assert text.startswith("Home battery 50% (5 kWh stored)."), text
+    text = coord._daily_summary(dtm.datetime(2026, 11, 30, 8, tzinfo=dtm.timezone.utc), {"soc": 50, "stored_kwh": 5, "online": 1, "total": 2})
+    assert text.startswith("Home battery 50% (5 kWh stored; 1 battery not reading)."), text        # (#545)
+    text = coord._daily_summary(dtm.datetime(2026, 11, 30, 8, tzinfo=dtm.timezone.utc), {"soc": 50, "stored_kwh": 5, "online": 1, "total": 3})
+    assert "; 2 batteries not reading)." in text, text
     coord._summary_extras = real_extras
     print("summary  : sent without its extra lines when they fail")
 
