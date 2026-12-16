@@ -84,7 +84,7 @@ class DetailsMixin:
         except ValueError as err:
             raise ValidationError(str(err)) from err
         except Exception as err:  # noqa: BLE001 - the battery or its cloud said no
-            raise ValidationError(f"the battery did not accept it: {err}") from err
+            raise ValidationError(f"the battery did not accept it: {describe_failure(err)}") from err
         _LOGGER.info("%s: setting %s changed to %r from the panel", device_id, key, value)
         if family == "ecoflow":
             driver._cache, driver._pushed = None, 0.0           # the next read comes from the cloud and shows the change

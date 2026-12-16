@@ -156,6 +156,8 @@ async def main():
     await refused(mgr.set_device_setting("a", "k", 1), "out of range")
     result["raise"] = OSError("said no")
     await refused(mgr.set_device_setting("a", "k", 1), "did not accept it")
+    result["raise"] = ModbusError("127.0.0.1:502 unreachable: ConnectionResetError()", reason="closed")
+    await refused(mgr.set_device_setting("a", "k", 1), "did not accept it: the battery closed the connection")      # plain words (#548)
     result.update({"raise": None, "family": "anker"})
     assert await mgr.set_device_setting("a", "k", 1) == {"settings": [{"key": "k"}], "pending": False}
     result.update({"family": "ecoflow", "no_settings": True})
