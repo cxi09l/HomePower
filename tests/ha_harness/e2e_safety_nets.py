@@ -52,6 +52,11 @@ async def main():
     real_extras, coord._summary_extras = coord._summary_extras, boom
     text = coord._daily_summary(dtm.datetime(2026, 11, 30, 8, tzinfo=dtm.timezone.utc), {"soc": 50, "stored_kwh": 5, "runtime_h": None})
     assert text.startswith("Home battery 50%"), text
+    assert text.startswith("Home battery 50% (5 kWh stored)."), text
+    text = coord._daily_summary(dtm.datetime(2026, 11, 30, 8, tzinfo=dtm.timezone.utc), {"soc": 50, "stored_kwh": 5, "online": 1, "total": 2})
+    assert text.startswith("Home battery 50% (5 kWh stored; 1 battery not reading)."), text        # (#545)
+    text = coord._daily_summary(dtm.datetime(2026, 11, 30, 8, tzinfo=dtm.timezone.utc), {"soc": 50, "stored_kwh": 5, "online": 1, "total": 3})
+    assert "; 2 batteries not reading)." in text, text
     coord._summary_extras = real_extras
     print("summary  : sent without its extra lines when they fail")
 
@@ -223,6 +228,17 @@ async def main():
         assert st0.last_error and "did not answer the command within 0.05 s" in st0.last_error, st0.last_error
         res = await coord.test_control(did)
         assert res["ok"] is False and "did not answer" in str(res), res
+        from custom_components.homepower.drivers.modbus import ModbusError
+
+        async def refused(_want):
+            raise ModbusError("10.1.2.3:502 unreachable: TimeoutError()", reason="no_reply")
+        a0.apply = refused
+        await coord._apply_and_verify(a0, st0, Desired(Mode.CHARGE, 1000), [])
+        # a Modbus failure in plain words, without the address or the exception (#549)
+        assert st0.last_error == "connected, but the battery did not answer in time", st0.last_error
+        assert st0.last_command["result"] == "failed: connected, but the battery did not answer in time", st0.last_command
+        res = await coord.test_control(did)
+        assert res["ok"] is False and "did not answer in time" in str(res) and "TimeoutError" not in str(res), res
     finally:
         a0.apply, C.APPLY_TIMEOUT_S = real_apply_fn, real_limit
     print("timeouts : a command or Test control the battery does not answer in time gives up with a reason")

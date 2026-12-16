@@ -14,6 +14,7 @@ from .core.meters import KINDS as METER_KINDS, SOLAR_FLOOR_W, MeterReading, ext_
 from .core.models import Actual
 from .core.sanity import REVERSED_MIN_W, cannot_export
 from .coord_base import _LOGGER, OFFLINE_ALERT_AFTER_S, OTHER_SOLAR
+from .drivers.local_http import err_words
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -75,7 +76,7 @@ class CoordMetersMixin:
                 return r
             except Exception as err:  # noqa: BLE001 - one meter can never stop the cycle
                 self._log_failure(f"meter {m['meter_id']}", "could not read the %s %s", "solar inverter" if solar_only(m) else "meter", m["name"])
-                return MeterReading(online=False, error=str(err) or type(err).__name__)
+                return MeterReading(online=False, error=err_words(err))
 
         reads = await asyncio.gather(*(one(m, src) for m, src in meters))
         now = _time.monotonic()
@@ -194,6 +195,15 @@ class CoordMetersMixin:
                        + (" (the grid reading comes from the next source in Settings > Grid meter meanwhile)." if "grid" in what else ".")
                        if down else f"{who} {name} is reading again.")
                 key = f"{'solaroffline' if solar_only(m) else 'meteroffline'}:{mid}"
+                via = (m.get("connection") or {}).get("battery")
+                snap = getattr(self, "_snap", None)
+                st = snap.devices.get(via) if snap is not None and via else None
+                if st is not None and st.link != "online":
+                    # read through a battery that is not answering itself (an X1's own meter): that battery's alert says it
+                    # all; a second one for the meter is the same outage twice (#536)
+                    for k in self.alerts.forget(key):
+                        await self._notify(k, "", False)
+                    continue
                 ev = self.alerts.observe(key, down, now_s, after)
                 if ev:
                     self._log("meters", ("ALERT: " if ev == "raised" else "resolved: ") + msg)

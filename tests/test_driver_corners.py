@@ -36,7 +36,7 @@ def test_a_reply_to_another_request_is_not_taken_as_this_one():
         c = ModbusTcpClient("127.0.0.1", port, timeout=0.3, patience=0.3)
         with pytest.raises(ModbusError) as e:
             await c.read_input(10000, 1)
-        assert e.value.reason == "garbage"
+        assert e.value.reason == "out_of_step" and "reply was to another request" in describe_failure(e.value)   # a Modbus device all the same (#542)
         await c.close(); srv.close()
     asyncio.run(go())
 

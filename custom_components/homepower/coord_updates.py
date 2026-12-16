@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 from .coord_base import _LOGGER
 from .core.serde import ValidationError
 from .core.versions import newest, parse
+from .drivers.local_http import err_words
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -65,7 +66,7 @@ class UpdatesMixin:
             self._releases, self._upd_error, self._upd_etag = got, "", tag
         except Exception as err:  # noqa: BLE001 - only an offer: said in the panel, tried again later
             _LOGGER.debug("update check failed", exc_info=True)
-            self._upd_error = str(err) or type(err).__name__
+            self._upd_error = err_words(err)
         finally:
             self._upd_busy = False
 
@@ -124,7 +125,7 @@ class UpdatesMixin:
         try:
             await asyncio.wait_for(self.hass.services.async_call("update", "install", data, blocking=True), INSTALL_TIMEOUT_S)
         except Exception as err:  # noqa: BLE001 - said in the panel
-            raise ValidationError(f"the install failed: {str(err) or type(err).__name__}") from err
+            raise ValidationError(f"the install failed: {err_words(err)}") from err
         finally:
             self._upd_installing = ""
         self._upd_restart = version

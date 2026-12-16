@@ -2,7 +2,8 @@
 import pytest
 
 from core.serde import ValidationError
-from core.sockets import STALE_S, SocketLog, branch_key, branches, clash, socket_from_dict, socket_watts
+from core.models import Actual, backup_port_w
+from core.sockets import STALE_S, SocketLog, branch_key, branches, clash, port_estimates, socket_from_dict, socket_watts
 
 
 def sock(sid="kettle", **kw):
@@ -105,6 +106,8 @@ def test_the_day_log_keeps_energy_and_cost_per_half_hour():
     log.add("2026-12-01", 3, "kettle", -1.0, 0.1)                          # nothing drawn: ignored
     v = log.view("kettle", "2026-12-01", 10.0)
     assert v["today_kwh"] == 1.0 and v["share"] == 0.1 and v["today_cost"] == round(0.15 + 0.025, 2)
+    half = SocketLog({"2026-12-01": {"tv": {"kwh": [2.0] + [0.0] * 47, "cost": 0.3, "priced": 1.0}}})
+    assert half.view("tv", "2026-12-01", None)["cost_part"] == 0.5
     assert v["cost_part"] == 0.75 and v["slots"][0] == 0.75 and v["slots"][47] == 0.25
     assert len(v["days"]) == 7 and v["days"][-1] == {"day": "2026-12-01", "kwh": 1.0}
     assert v["days"][0] == {"day": "2026-11-25", "kwh": 0.0}
@@ -151,3 +154,41 @@ def test_a_cost_below_0_with_negative_prices_survives_a_restart():
 
 def test_old_after_an_hour():
     assert STALE_S == 3600
+
+
+def test_sockets_on_a_backup_port_with_no_reading_have_what_the_port_gives():
+    """#556: a socket's sensor unavailable made the Flow chart show its power going into the house."""
+    a, b, c = ({"socket_id": i, "name": i, "parent": "bat"} for i in "abc")
+    off, stale = {"w": None}, {"w": 500.0, "stale": True}
+    est = lambda socks, readings, port, last={}, usual={}: port_estimates(socks, readings, {"bat": port}, last, usual)  # noqa: E731
+    assert est([a], {"a": off}, 330.0) == {"a": 330.0} and est([a], {}, 330.0) == {"a": 330.0} and est([a], {"a": stale}, 330.0) == {"a": 330.0}
+    assert est([a, b], {"a": {"w": 100.0}, "b": off}, 330.0) == {"b": 230.0}                  # what the other one does not draw
+    assert est([a, b], {"a": {"w": 400.0}, "b": off}, 330.0) == {"b": 0.0}                    # (never below 0)
+    assert est([a, b], {"a": {"w": 100.0}, "b": {"w": 5.0}}, 330.0) == {}                     # both read: as they read
+    # two or more: by what each last drew, else usually draws, else equally; it always adds up to the port's
+    assert est([a, b], {}, 300.0, {"a": 100.0}, {"a": 1.0, "b": 50.0}) == {"a": 200.0, "b": 100.0}
+    assert est([a, b], {}, 300.0) == {"a": 150.0, "b": 150.0} == est([a, b], {}, 300.0, {"a": 0.0, "b": 0.0})
+    assert est([a, b, c], {}, 300.0, {"a": 100.0, "b": 50.0}) == {"a": pytest.approx(400 / 3), "b": pytest.approx(200 / 3), "c": pytest.approx(100)}
+    # the battery does not say what its port gives: the last reading, where there is a recent one
+    assert est([a, b], {}, None, {"a": 80.0}, {"b": 50.0}) == {"a": 80.0}
+    # not on a battery read now, or feeding one: left alone
+    assert port_estimates([{**a, "parent": ""}, {**b, "parent": "gone"}, {**c, "feeds_battery": True}], {}, {"bat": 300.0}, {"a": 5.0}, {}) == {}
+    f = branches([a, b], {"b": {"w": 100.0}}, 1000.0, {"a": 230.04})
+    assert [(x["w"], x.get("est")) for x in f["branches"]] == [(230.0, True), (100.0, None)] and f["measured_w"] == 0 and f["other_w"] == 1000
+
+
+def test_what_a_battery_says_its_backup_port_gives():
+    def say(**kw):
+        return backup_port_w(Actual(online=True, **kw))
+    assert say(eps_w=360.0, power_w=-330.0, ac_w=330.0) == 360 and say(eps_w=-5.0) == 0 and say(outlets_w=238.4) == 238.4
+    # a STREAM 5000: what its battery and solar put out beyond its grid side; not while it takes power in
+    assert say(ac_port_apart=True, ac_w=0.0, power_w=-40.0, pv_w=0.0) == 40 and say(ac_port_apart=True, ac_w=300.0, power_w=-100.0, pv_w=250.0) == 50
+    assert say(ac_port_apart=True, ac_w=-900.0, power_w=800.0) is None and say(ac_w=100.0, power_w=-100.0) is None and say(ac_port_apart=True, ac_w=0.0) is None
+
+
+def test_a_sockets_usual_power():
+    log = SocketLog()
+    assert log.usual_w("a") is None
+    log.add("2026-12-14", 0, "a", 1.2, None)
+    log.add("2026-12-15", 5, "a", 3.6, None)
+    assert log.usual_w("a") == pytest.approx(100) and log.usual_w("b") is None

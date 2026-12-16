@@ -66,7 +66,10 @@ def reply(kind: str, coord: HomePowerCoordinator, state: str | None = None) -> s
         c = coord._combined(coord.shown_actuals())
         if c.get("soc") is None:
             return "HomePower cannot read the batteries right now."
-        return f"The batteries are at {round(c['soc'])} percent, {c['stored_kwh']:.1f} kilowatt hours."
+        # the level is of the batteries that read: the others are said, not left to look empty or full (#545)
+        off = max(0, int(c.get("total") or 0) - int(c.get("online") or 0))
+        return (f"The batteries are at {round(c['soc'])} percent, {c['stored_kwh']:.1f} kilowatt hours"
+                + (f"; {off} {'battery is' if off == 1 else 'batteries are'} not reading." if off else "."))
     if kind == RUNTIME:
         r = coord.readiness()
         if not r or r.get("hours") is None:
@@ -160,5 +163,6 @@ async def async_apply(hass: HomeAssistant, coord: HomePowerCoordinator, on: bool
             await hass.services.async_call("conversation", "reload", {}, blocking=True)
     except Exception as err:  # noqa: BLE001 - voice is an extra: it must never stop HomePower
         _LOGGER.warning("HomePower voice commands could not be %s", "set up" if on else "removed", exc_info=True)
-        note = f"voice commands could not be {'set up' if on else 'removed'} ({type(err).__name__})"
+        from .drivers.local_http import err_words
+        note = f"voice commands could not be {'set up' if on else 'removed'}: {err_words(err)}"     # (what went wrong, #550)
     return note

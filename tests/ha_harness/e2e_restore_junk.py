@@ -40,6 +40,14 @@ async def main():
     before = dict(mgr.devices)
     res = await mgr.import_all(junk, None)
     assert res["added"]["devices"] == 1 and len(res["skipped"]) >= 5, res
+    for bad in ({**GOOD, "connection": "x"}, {**GOOD, "kind": {"a": 1}}, {**GOOD, "kind": []}, {**GOOD, "device_id": ["es"]}):
+        for ask in (mgr.save_device, mgr.probe):
+            try:
+                await ask(bad)
+                raise AssertionError(bad)
+            except ValidationError as err:
+                assert "a text id and type" in str(err), err
+    assert dict(mgr.devices).keys() == before.keys()
     print("2 junk rows :", len(res["skipped"]), "reported, 1 good row kept")
 
     # an unexpected failure part way puts everything back

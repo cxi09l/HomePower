@@ -15,6 +15,7 @@ from .core.profiles import catalogue
 from .core.serde import ValidationError
 from .core.settings import DEFAULTS, SettingsError, clean
 from .runtime import running_manager
+from .drivers.local_http import err_words
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -89,7 +90,9 @@ def async_register(hass: HomeAssistant) -> None:
                 ws_save_scene, ws_delete_scene, ws_apply_scene, ws_export, ws_export_setup, ws_import, ws_hardware_report, ws_hw_report_answer, ws_suppress_alert, ws_dismiss_setup, ws_update_install, ws_pushover_test, ws_pushover_sounds,
                 ws_save_meter, ws_delete_meter, ws_probe_meter, ws_shelly_meters, ws_found_meters,
                 ws_save_socket, ws_delete_socket, ws_socket_candidates,
-                ws_ihd, ws_glow_save, ws_glow_remove, ws_glow_action, ws_glow_takeover, ws_hw_save, ws_hw_pair, ws_hw_remove, ws_octo_save, ws_octo_remove, ws_n3_save, ws_n3_remove, ws_tibber_save, ws_tibber_remove, ws_geo_save, ws_geo_remove):
+                ws_ihd, ws_glow_save, ws_glow_remove, ws_glow_action, ws_glow_takeover, ws_hw_save, ws_hw_pair, ws_hw_remove, ws_octo_save, ws_octo_remove, ws_n3_save, ws_n3_remove, ws_tibber_save, ws_tibber_remove, ws_geo_save, ws_geo_remove,
+                ws_anker_save, ws_anker_refresh, ws_anker_remove, ws_ecoflow_app_save, ws_ecoflow_app_refresh, ws_ecoflow_app_remove,
+                ws_ecoflow_app_task):
         websocket_api.async_register_command(hass, cmd)
 
 
@@ -738,7 +741,7 @@ async def ws_pushover_test(hass: HomeAssistant, msg: dict[str, Any]) -> Any:
     try:
         return await _coord(hass).pushover_test()
     except Exception as err:  # noqa: BLE001 - a timeout or refused connection is said in the panel, like Pushover's own refusals
-        raise ValidationError(str(err) or type(err).__name__) from err
+        raise ValidationError(err_words(err)) from err
 
 
 @websocket_api.websocket_command({vol.Required("type"): "homepower/pushover/sounds"})
@@ -810,6 +813,72 @@ async def ws_flag(hass: HomeAssistant, msg: dict[str, Any]) -> Any:
 @_guard
 async def ws_preview(hass: HomeAssistant, msg: dict[str, Any]) -> Any:
     return _coord(hass).preview_view(msg["hours"])
+
+
+@websocket_api.websocket_command({vol.Required("type"): "homepower/anker/save", vol.Required("username"): vol.All(str, vol.Length(max=120)),
+                                  vol.Optional("password", default=""): vol.All(str, vol.Length(max=200)),
+                                  vol.Optional("server", default="eu"): vol.In(["eu", "com"])})
+@websocket_api.require_admin
+@websocket_api.async_response
+@_guard
+async def ws_anker_save(hass: HomeAssistant, msg: dict[str, Any]) -> Any:
+    """The Anker app's login, whose schedules the Schedules tab shows (an empty password keeps the one kept) (#554)."""
+    return await _mgr(hass).save_anker({k: msg[k] for k in ("username", "password", "server")})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "homepower/anker/refresh"})
+@websocket_api.require_admin
+@websocket_api.async_response
+@_guard
+async def ws_anker_refresh(hass: HomeAssistant, msg: dict[str, Any]) -> Any:
+    return await _mgr(hass).refresh_anker()
+
+
+@websocket_api.websocket_command({vol.Required("type"): "homepower/anker/remove"})
+@websocket_api.require_admin
+@websocket_api.async_response
+@_guard
+async def ws_anker_remove(hass: HomeAssistant, msg: dict[str, Any]) -> Any:
+    return await _mgr(hass).remove_anker()
+
+
+@websocket_api.websocket_command({vol.Required("type"): "homepower/ecoflow_app/save", vol.Required("username"): vol.All(str, vol.Length(max=120)),
+                                  vol.Optional("password", default=""): vol.All(str, vol.Length(max=200))})
+@websocket_api.require_admin
+@websocket_api.async_response
+@_guard
+async def ws_ecoflow_app_save(hass: HomeAssistant, msg: dict[str, Any]) -> Any:
+    """The EcoFlow app's login, whose schedules the Schedules tab shows and changes (an empty password keeps the one kept) (#558)."""
+    return await _mgr(hass).save_ecoflow_app({k: msg[k] for k in ("username", "password")})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "homepower/ecoflow_app/refresh"})
+@websocket_api.require_admin
+@websocket_api.async_response
+@_guard
+async def ws_ecoflow_app_refresh(hass: HomeAssistant, msg: dict[str, Any]) -> Any:
+    return await _mgr(hass).refresh_ecoflow_app()
+
+
+@websocket_api.websocket_command({vol.Required("type"): "homepower/ecoflow_app/remove"})
+@websocket_api.require_admin
+@websocket_api.async_response
+@_guard
+async def ws_ecoflow_app_remove(hass: HomeAssistant, msg: dict[str, Any]) -> Any:
+    return await _mgr(hass).remove_ecoflow_app()
+
+
+@websocket_api.websocket_command({vol.Required("type"): "homepower/ecoflow_app/task", vol.Required("key"): vol.All(str, vol.Length(max=80)),
+                                  vol.Required("index"): vol.All(int, vol.Range(min=0, max=255)), vol.Required("enabled"): bool,
+                                  vol.Required("start"): vol.All(str, vol.Length(max=5)), vol.Required("end"): vol.All(str, vol.Length(max=5)),
+                                  vol.Optional("soc"): vol.Any(None, vol.All(int, vol.Range(min=0, max=100))),
+                                  vol.Optional("limit_w"): vol.Any(None, vol.All(int, vol.Range(min=0, max=20000)))})
+@websocket_api.require_admin
+@websocket_api.async_response
+@_guard
+async def ws_ecoflow_app_task(hass: HomeAssistant, msg: dict[str, Any]) -> Any:
+    """Change one task of the EcoFlow app's schedule on a battery (checked first: tasks must not overlap) (#558)."""
+    return await _mgr(hass).set_ecoflow_task({k: msg.get(k) for k in ("key", "index", "enabled", "start", "end", "soc", "limit_w")})
 
 
 @websocket_api.websocket_command({vol.Required("type"): "homepower/diagnostics"})

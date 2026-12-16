@@ -289,6 +289,8 @@ HomePower polls: the batteries do not push their readings to Home Assistant (the
 | EcoFlow (developer API) | Every **30 seconds** through EcoFlow's cloud (the cycles in between use the last reading). With the opt-in [live feed](#settings-reference) on, readings arrive over EcoFlow's MQTT feed within seconds instead; if it cannot connect, the 30-second polling carries on and the feed is tried again every 10 minutes. After a rate limit or a refused request EcoFlow is left alone for 5 minutes. |
 | EcoFlow (local Modbus) | Every 10 seconds, like Anker |
 | Grid reading, price, solar forecast, weather and other entities you chose | Read from Home Assistant's own state each cycle, so they are as fresh as the integration behind them. A grid reading older than 5 minutes is not steered by. |
+| Schedules set in the Anker app ([optional](#schedules-set-in-the-anker-app)) | At start, every 30 minutes, and on *Refresh*; after a failure, 5 minutes later (2 minutes for the first one after a start) |
+| Schedules set in the EcoFlow app ([optional](#schedules-set-in-the-ecoflow-app)) | The same: at start, every 30 minutes, and on *Refresh*. A read takes a few seconds up to about a minute (the STREAM Ultra X sends its schedule only in its full report) |
 | Cheap-rate hours learned from a price sensor's history | Re-checked every 6 hours |
 | Energy, money and plan history | Saved every 5 minutes, and at shutdown |
 
@@ -334,6 +336,68 @@ A schedule tells one, several or all batteries to Charge, Discharge, Hold or run
   - *Grid + solar:* the set power, plus any spare solar on top.
 
 Schedules can be added and edited in the panel (Schedules tab) or with the Configure forms.
+
+### Schedules set in the Anker app
+
+Optional, for the **Solarbank 4 E5000 Pro** and the **X1**: the Schedules tab can show the schedule you set in the Anker app,
+and the Plan tab then shows it as that battery's plan. Press **Add your Anker login** on the Schedules tab and enter the
+email address and password you use in the Anker app (and the account's region).
+
+- On the Schedules tab every slot is a card with its times, power and days, and **Today** shows the day's slots for each
+  battery (the Overview's *Today's plan* too).
+- Each battery has **one** plan on the timelines. While HomePower only watches the battery (or is paused), that is
+  the app's schedule, in place of HomePower's. While HomePower controls it, HomePower's instructions come first and the
+  app's schedule fills the time between them, which is when the battery is back under its own control.
+- Each bar has the power set for it (*Charge 1000 W*; *max* where it is a limit, as in the EcoFlow app); a short one has the
+  power alone. Hover over it for the rest.
+- It is read at every start of Home Assistant, every half hour (so a change made in the app turns up by itself) and when
+  you press **Refresh Anker**.
+- What was last read is kept, and shown at once after a restart. If the first read then fails (the network may still be
+  starting), it is tried again after 2 minutes, then every 5; until one works the last schedules stay, with when they were read.
+- It is **read only**. Nothing in the app or the battery is changed, and what HomePower sends to batteries does not depend
+  on it: control works as before, with or without the login.
+- If the app has the battery in another mode (self-consumption, smart...), the Schedules tab says the schedule is not in
+  use and the timelines show HomePower's plan.
+- On the X1 a charge slot's power is what it takes from the grid: any solar is charged on top of it.
+- The login is kept in Home Assistant's storage and sent only to Anker, the password encrypted; it is not in HomePower's
+  backup files or the debug file. Anker blocks a login for a day after repeated failures, so one that is refused is not
+  tried again until you enter it again. A login that asks for a verification code cannot be used.
+
+This is the one part of HomePower's Anker support that uses Anker's cloud; readings and control stay on your own network.
+Anker does not publish this interface, so an update on their side can stop it working. Other Solarbanks may show their
+schedule too, but only the two models above have been checked.
+
+### Schedules set in the EcoFlow app
+
+Optional, for the **STREAM 5000** (ES5000) and the **STREAM Ultra X**: the Schedules tab can show the schedule (the
+*tasks*) you set in the EcoFlow app, and change a task for you; the Plan tab then shows it as that battery's plan. Press
+**Add your EcoFlow app login** on the Schedules tab and enter the email address and password you use in the EcoFlow app. The access and secret keys HomePower reads
+EcoFlow batteries with (EcoFlow's developer API) do not give the schedules, so the app's own login is needed; logging in
+from HomePower does not log the app out.
+
+- On the timelines it works as the Anker schedules above: one plan per battery, the app's tasks in place of HomePower's
+  while HomePower only watches the battery. A battery is matched by the serial number it was added with.
+- *Schedules set in the EcoFlow app*, on the Schedules tab, has a card for every task (on or off; a
+  one-off task with its date) with **Edit**: switch a task on or
+  off, or change its start, its end, the level it charges to and its grid charging limit. Days, the kind of task (charge
+  or discharge) and adding or deleting tasks stay in the app.
+- **Tasks must not overlap.** The batteries accept overlapping tasks without complaint, so HomePower checks first and
+  refuses a change that would make two tasks that are switched on overlap. A task cannot run on past midnight: end it at
+  00:00 and start the next one then.
+- The battery is asked for its tasks again before a change is made, so one made in the app since is not undone; if the task
+  itself was changed there meanwhile, nothing is sent and the new version is shown.
+- A change is sent to the battery the way the EcoFlow app sends it, and HomePower waits for the battery to show it (the
+  STREAM 5000 answers at once; the Ultra X shows it in its next full report, within about a minute) before saying it is
+  done. The app shows the change too.
+- If the app has the battery in another mode than its scheduled one, the Schedules tab says the tasks are not in use and
+  the timelines show HomePower's plan.
+- What HomePower itself sends to batteries does not depend on any of this. If HomePower controls a battery, its own
+  instructions come first, as they would over a schedule you set in the app.
+- The login is kept in Home Assistant's storage and sent only to EcoFlow; it is not in HomePower's backup files or the
+  debug file. A login that is refused is not tried again until you enter it again.
+
+EcoFlow does not publish this interface (it is the app's own), so an update on their side can stop it working. Other
+EcoFlow batteries are listed if they report a schedule the same way, but only the two models above have been checked.
 
 ## Goals
 
@@ -707,13 +771,17 @@ with the others, marked as that meter's, located under the meter's name, and cha
   works it out from the grid, battery and solar flows. A battery that reports its grid side on its own (a STREAM 5000-series
   battery) already leaves its backup port out of that figure, so nothing is taken off it again: it shows 0 W into
   the house while it only runs the sockets on its port. If that battery is removed, the socket is drawn from the house again.
+  When such a socket's sensor has no reading (its integration is down, say), its power is worked out from what the battery
+  says its port gives (Anker Solarbank and X1, EcoFlow STREAM), less the sockets on it that do read; two or more without a
+  reading share it by what each last drew, or usually draws. The chart shows these as *~330 W*, and they are not added to the
+  socket's energy or cost. A battery that does not report its port: the socket's last reading stands for an hour.
   If the house itself is wired to run from a battery's backup sockets, tick **Its backup (EPS) sockets power the house** on
   that battery (Inverters > Edit): sockets on them are then the house's own use, drawn from the house and counted in it.
 
 Once there is a socket, the **Flow** chart shows a row of them above the house, each by its name, taking power from it (and those on a
 battery's backup sockets below that battery), and **Unallocated**: the house's use the sockets do not measure, the house's
 figure less every socket the house powers (never below 0). Unallocated is there whenever any socket is. A socket with no reading, or drawing power with no update for an hour, is shown but
-not counted (one at 0 W may send nothing for hours: that stands); if the sockets add up to more than the house is using, the chart says so (two may measure the same thing).
+not counted, unless it is on a battery's backup port, as above (one at 0 W may send nothing for hours: that stands); if the sockets add up to more than the house is using, the chart says so (two may measure the same thing).
 
 The Sockets tab shows each one's power now, its energy, share of the house's use and cost today (at the price of each
 moment), today by half hour and the last 7 days. HomePower adds up each socket's energy itself (kept 35 days by day, and
@@ -1300,7 +1368,7 @@ does not take in time is tried again: the next minute, or at the next start). Wi
 |---|---|
 | Overview | Live state of every battery with its *Why*, the home battery card, grid power, today's solar forecast, scenes, quick overrides, tariff notice, setup check, and a live power chart of each battery and the grid (dashed: + importing, − exporting) with a time scale you can change (15 minutes to 24 hours), and a chart of each battery's charge level (%) over the last hour to 3 days. Click the Home battery figures or any tile from Battery flow to Price now for a popup chart of it over the last 6 hours to 7 days |
 | Flow | A live diagram of the house, the grid, solar and each battery, joined by lines whose dots move the way the power is flowing (faster for more), with the live figure on each line and a summary of where the house's power is coming from. A battery's own solar panels are part of that battery: shown in its circle, and in its line into the house, which carries what the battery actually puts out on its AC side (so weak solar its inverter cannot start on is not shown reaching the house). The Solar circle is solar from other inverters. The House figure is what flows in: the grid, plus what each battery puts out, plus other inverters' solar, less what a battery's backup sockets supply. With [sockets](#sockets), a row of them above the house (each by its name, its location under it), those on a battery's backup sockets below that battery, and **Unallocated**, the house's use they do not measure. Click the grid, solar or a battery for its history |
-| Plan | Goals, the price chart with planned charging, planned export, energy kept for dearer hours and grid events, the next 24 hours per battery (as a timeline and *In words*: each instruction with its time and why, and the room left for solar), schedule clashes |
+| Plan | Goals, the price chart with planned charging, planned export, energy kept for dearer hours and grid events, the next 24 hours per battery (as a timeline and *In words*: each instruction with its time and why, and the room left for solar), schedule clashes, and the [schedules set in the Anker app](#schedules-set-in-the-anker-app) |
 | Schedules | Add, edit, enable and delete schedules |
 | Inverters | **With a battery**: add, edit and delete batteries; allow control; role, priority, solar panels, whether its meter measures the whole house. **Solar only**: plug-in solar (*Add plug-in solar*, *Look for plug-in solar*), each one's live output and the limit HomePower holds. See [Plug-in solar](#plug-in-solar) |
 | Meters | Smart meters on the grid connection, the house or circuits (a meter of solar alone is on the Inverters tab): add, test, edit and remove them, the ones found by themselves (*Look for meters* also scans the network), and each one's live readings. See [Smart meters](#smart-meters) |
@@ -1445,7 +1513,9 @@ sensors there.
 **Binary sensors (optional, #414):** Cheap rate now, Low-carbon power now, Solar surplus now, with the *Next cheap
 rate* sensor, while Settings > Advice and extras > *Good time to use power* is on.
 
-**Switches:** Pause control, Backup mode, Away mode.
+**Switches:** Pause control, Backup mode, Away mode. Each switch is your own setting; a storm warning or a planned power
+cut can hold backup mode on, and the away entity in Settings can hold away mode on, while the switch is off. Their
+attributes say what is really in force: `active` (on now), and for Backup mode `held_on_by` (`storm`, `outage`, or none).
 
 **The IHD tab's Glow account:** a device per smart meter with Usage (today), Cost (today), Export (today), Rate, Standing
 charge, Power (now), Meter reading, Tariff, Last reading and its meter point; a **Connectivity** binary sensor per Glow

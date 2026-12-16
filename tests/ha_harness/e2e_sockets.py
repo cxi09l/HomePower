@@ -285,10 +285,25 @@ async def main():
     real = coord.shown_actuals()
     assert real["sb"].ac_w is not None and real["sb"].ac_port_apart is False, real["sb"]
 
-    def house(acts, stale):
+    def house(acts, stale):       # (stale: and nothing known of it, so it is not estimated either)
         coord.socket_readings["fridge"] = {**coord.socket_readings["fridge"], "stale": stale}
+        coord._socket_last = {} if stale else {"fridge": (120.0, time.monotonic())}
         return coord._house_load(acts, 5000.0, coord._solar_total(acts) or 0.0)       # (worked out from a grid reading)
     assert round(house(real, True) - house(real, False)) == 120, "a Solarbank: its port's sockets are taken off"
+    # its sensor unavailable (its integration down): its power is still the socket's, not the house's (#556)
+    reading = house(real, False)
+    coord.socket_readings["fridge"] = {"w": None, "online": False, "stale": False, "age_s": 5, "error": "unavailable"}
+    mute = {**real, "sb": dataclasses.replace(real["sb"], eps_w=None)}
+    assert coord._house_load(mute, 5000.0, coord._solar_total(mute) or 0.0) == reading, "no port figure: its last reading stands"
+    coord._socket_last = {"fridge": (120.0, time.monotonic() - 3700)}
+    assert round(coord._house_load(mute, 5000.0, coord._solar_total(mute) or 0.0) - reading) == 120, "for an hour"
+    port = {**real, "sb": dataclasses.replace(real["sb"], eps_w=120.0)}
+    assert coord._house_load(port, 5000.0, coord._solar_total(port) or 0.0) == reading, "the battery says what its port gives"
+    shown, coord.shown_actuals = coord.shown_actuals, lambda: port
+    b = next(b for b in coord.socket_flow(None)["branches"] if b["key"] == "b:sb:s:fridge")
+    assert b["w"] == 120 and b["est"] is True, b
+    coord.shown_actuals = shown
+    coord.socket_readings["fridge"] = {"w": 120.0, "online": True, "stale": False, "age_s": 5, "error": None}
     apart = {**real, "sb": dataclasses.replace(real["sb"], ac_port_apart=True)}
     assert house(apart, False) == house(apart, True), "grid side only: the port's sockets are not taken off again"
     worked = {**real, "sb": dataclasses.replace(real["sb"], ac_w=None)}

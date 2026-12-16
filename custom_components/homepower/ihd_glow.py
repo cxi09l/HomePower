@@ -23,7 +23,7 @@ from homeassistant.util import dt as dt_util
 from .core import ihd
 from .core.glow import STALE_S
 from .core.ihd import MeterData, MqttMeterData
-from .drivers.glow_api import (CurrentReading, GlowApiClient, GlowApiError, GlowAuthError, GlowDevice, GlowError, MeterPoint, Resource,
+from .drivers.glow_api import (plain, CurrentReading, GlowApiClient, GlowApiError, GlowAuthError, GlowDevice, GlowError, MeterPoint, Resource,
                                VirtualEntity)
 
 if TYPE_CHECKING:
@@ -506,7 +506,7 @@ class GlowAccount:
         if meter is None:
             if topic not in self.mqtt_unroutable:
                 self.mqtt_unroutable.add(topic)
-                _LOGGER.warning("Glow: messages on %s match no meter on the account: left out", topic)
+                _LOGGER.warning("Glow: messages on %s match no meter on the account: left out", plain(topic))
             return
         now = dt_util.utcnow()
         new = ihd.parse_meter_payload(body, now)

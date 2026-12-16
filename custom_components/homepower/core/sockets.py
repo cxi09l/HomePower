@@ -87,12 +87,47 @@ def socket_watts(w: float | None, invert: bool) -> tuple[float | None, str | Non
     return max(0.0, w), None
 
 
-def branches(sockets: list[dict[str, Any]], readings: dict[str, dict[str, Any]], house_w: float | None) -> dict[str, Any]:
+def port_estimates(sockets: list[dict[str, Any]], readings: dict[str, dict[str, Any]], ports: dict[str, float | None],
+                   last: dict[str, float], usual: dict[str, float]) -> dict[str, float]:
+    """What the sockets on a battery's backup port with no reading now (or an old one) must be drawing (W, by socket id), so a
+    socket whose sensor is unavailable does not make its power look as if it went into the house (#556). `ports`: the batteries
+    read now, each with what its port gives (None: it does not say). What the port gives beyond the sockets that do read is
+    theirs, shared by what each last drew (`last`: recent readings), else usually draws (`usual`), else equally. With no
+    figure for the port: each one's recent reading, or nothing."""
+    by: dict[str, list[dict[str, Any]]] = {}
+    for s in sockets:
+        if s.get("parent") in ports and not s.get("feeds_battery"):
+            by.setdefault(s["parent"], []).append(s)
+    out: dict[str, float] = {}
+    for bat, socks in by.items():
+        known, missing = 0.0, []
+        for s in socks:
+            r = readings.get(s["socket_id"]) or {}
+            if r.get("w") is not None and not r.get("stale"):
+                known += r["w"]
+            else:
+                missing.append(s["socket_id"])
+        total = ports[bat]
+        if total is None:
+            out.update({sid: last[sid] for sid in missing if sid in last})
+            continue
+        rest = max(0.0, total - known)
+        said = {sid: w for sid in missing if (w := last.get(sid, usual.get(sid))) is not None}
+        mean = sum(said.values()) / len(said) if said else 0.0         # (one nothing is known of: as much as the others)
+        weights = {sid: said.get(sid, mean) for sid in missing}
+        whole = sum(weights.values())
+        out.update({sid: rest * w / whole if whole > 0 else rest / len(missing) for sid, w in weights.items()})
+    return out
+
+
+def branches(sockets: list[dict[str, Any]], readings: dict[str, dict[str, Any]], house_w: float | None,
+             estimates: dict[str, float] | None = None) -> dict[str, Any]:
     """The Flow chart's branches out of the house (or out of a battery, for sockets on its backup sockets): each socket, by
     its name and with its location, with what it draws now, then "Unallocated" (`other_w`: the house's use the sockets do not
     measure, never below 0). A socket with no reading, or an old one, adds
     nothing to its branch (a branch with none of its sockets read has no figure). A socket feeding a battery is kept out:
-    that power is the battery's charging, not the house's use."""
+    that power is the battery's charging, not the house's use. One on a battery's backup port with no reading has its
+    estimate (port_estimates), and its branch says so (`est`)."""
     out: dict[str, dict[str, Any]] = {}
     for s in sockets:
         if s.get("feeds_battery"):
@@ -104,6 +139,8 @@ def branches(sockets: list[dict[str, Any]], readings: dict[str, dict[str, Any]],
         r = readings.get(s["socket_id"]) or {}
         if r.get("w") is not None and not r.get("stale"):
             b["w"] = (b["w"] or 0.0) + r["w"]
+        elif (e := (estimates or {}).get(s["socket_id"])) is not None:
+            b["w"], b["est"] = (b["w"] or 0.0) + round(e, 1), True
     # what the house's sockets draw: not those on a battery's backup sockets (that power never reaches the house's own
     # figure, which is the house side of the batteries)
     measured = sum(b["w"] or 0.0 for b in out.values() if not b["parent"])
@@ -126,6 +163,11 @@ class SocketLog:
                     self.days.setdefault(day, {})[str(sid)] = {"kwh": [max(0.0, finite(x)) for x in v["kwh"]],
                                                                "cost": finite(v.get("cost")),    # below 0 with negative prices
                                                                "priced": max(0.0, finite(v.get("priced")))}
+
+    def usual_w(self, sid: str) -> float | None:
+        """Its average power over the days kept (W), or None with no energy seen."""
+        kwh = [sum(d[sid]["kwh"]) for d in self.days.values() if sid in d]
+        return sum(kwh) / len(kwh) / 24 * 1000 if kwh else None
 
     def add(self, day: str, slot: int, sid: str, kwh: float, price: float | None) -> None:
         if kwh <= 0 or kwh != kwh or not 0 <= slot < 48:

@@ -37,6 +37,17 @@ class HomePowerSwitch(HomePowerEntity, SwitchEntity):
     def is_on(self) -> bool:
         return bool(getattr(self.coordinator.manager, self._attr))
 
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Whether the mode is really in force now, which may be so with the switch off (#547): backup mode held on by a storm
+        warning or a planned power cut ("storm" / "outage"), away mode by the away entity set in Settings."""
+        c = self.coordinator
+        if self._attr == "backup":
+            return {"active": bool(c.backup_active), "held_on_by": c.backup_by()}
+        if self._attr == "away":
+            return {"active": bool(c.away)}
+        return None
+
     async def async_turn_on(self, **kwargs: Any) -> None:
         await getattr(self.coordinator.manager, self._setter)(True)
 

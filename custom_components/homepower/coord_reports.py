@@ -18,7 +18,7 @@ from .core.device_details import pack_fields
 from .core.models import Actual, battery_pv_used
 from .core.preview import find_conflicts, preview as build_preview
 from .core.report import ecoflow_report, hw_report_due
-from .core.sanity import explain_idle, offline_hint
+from .core.sanity import explain_idle
 from .coord_base import _LOGGER, GRID_SLOW_AFTER_S, DeviceStatus, _PRIVATE_KEY
 
 if TYPE_CHECKING:
@@ -48,6 +48,9 @@ if TYPE_CHECKING:
 
 
 _T = TypeVar("_T")
+
+
+_TAB_NAMES = {"settings": "Settings", "meters": "Meters", "inverters": "Inverters", "ihd": "IHD"}     # (the panel's tab names)
 
 
 class ReportsMixin:
@@ -110,6 +113,7 @@ class ReportsMixin:
         grid_event: Any
         grid_events: GridEvents
         grid_source: Any
+        grid_silent: list[str]
         hass: HomeAssistant
         health: Health
         last_grid: float | None
@@ -141,6 +145,7 @@ class ReportsMixin:
         capacity: CapacityLog
         usage: UsageHistory
         weather: Any
+        _offline_hint: Any
 
     def readiness(self) -> dict[str, Any] | None:
         """How long the batteries could run the house if the grid went down now: the usable energy (above each battery's
@@ -254,9 +259,14 @@ class ReportsMixin:
                 f"{', '.join(big)} looks like an EV charger or heat pump that no load rule covers, so a battery could be emptied into it. "
                 "In Settings > Protect loads, add a rule for it (for example: busy above 1000 W, block discharge), or tick 'Keep the "
                 "batteries out of EV chargers and heat pumps found automatically'.", "tab", "settings")
+        silent = list(self.grid_silent)
+        tab = getattr(self, "grid_silent_tab", "") or "settings"
         add("grid", self.last_grid is not None, "Grid meter reading available", "" if self.last_grid is not None else
-            "Needed for peak shaving, the export limit, solar-only charging and savings. Pick a grid sensor in Settings, add a smart "
-            "meter on the grid connection (Meters tab), or say which battery measures the whole house (Inverters > a battery > Edit > Limits).", "tab", "settings")
+            (f"Set up, but nothing from {', '.join(silent)} just now: the grid reading comes back when it answers again (see the "
+             f"{_TAB_NAMES.get(tab, 'Settings')} tab)." if silent else
+             "Needed for peak shaving, the export limit, solar-only charging and savings. Pick a grid sensor in Settings, add a smart "
+             "meter on the grid connection (Meters tab), or say which battery measures the whole house (Inverters > a battery > Edit > Limits)."),
+            "tab", tab if silent else "settings")
         if self.last_grid is not None:
             age = self.grid_age_s
             fresh = age is None or age <= GRID_SLOW_AFTER_S
@@ -514,7 +524,7 @@ class ReportsMixin:
                 "last_read_ok": datetime.fromtimestamp(st.last_read_ok, dt_util.UTC).isoformat() if st and st.last_read_ok else None,
                 "online": bool(st and st.actual and st.actual.online),
                 "link": self.link(did),
-                "actual_mode": st.actual.mode.value if st and st.actual and st.actual.mode else None,
+                "actual_mode": (st.actual.mode.value if st.actual.mode else " / ".join(m.value for m in st.actual.maybe) or None) if st and st.actual else None,
                 "desired": ({"mode": st.desired.mode.value, "power_w": st.desired.power_w} if st and st.desired else None),
                 "reason": st.reason if st else "", "decision": st.decision.value if st and st.decision else None,
                 "last_command": st.last_command if st else None, "last_error": st.last_error if st else None,
@@ -587,9 +597,9 @@ class ReportsMixin:
                                if not a.config.caps.power_control else None),
                     "measured_charge_w": self.rate_learner.rates.get(did) if not a.config.caps.power_control else None,
                     "last_read_ok": datetime.fromtimestamp(st.last_read_ok, dt_util.UTC).isoformat() if st.last_read_ok else None,
-                    "offline_hint": offline_hint(a.config.kind) if not (act and act.online) else None,
+                    "offline_hint": self._offline_hint(a) if not (act and act.online) else None,
                     "offline_reason": (getattr(getattr(a, "driver", None), "last_error", None) if not (act and act.online) else None),
-                    "why": explain_idle(control_enabled=bool(a.config.extra.get("control_enabled", True)), paused=self.paused, hint=offline_hint(a.config.kind),
+                    "why": explain_idle(control_enabled=bool(a.config.extra.get("control_enabled", True)), paused=self.paused, hint=self._offline_hint(a) if not (act and act.online) else None,
                                         dry_run=self.settings.dry_run, online=bool(act and act.online), off_grid=bool(act and act.off_grid),
                                         protected=bool(act and act.protected), last_error=st.last_error, guard_held=st.guard_held,
                                         unconfirmed=st.unconfirmed, awaiting_confirm=st.awaiting_confirm),
@@ -635,7 +645,7 @@ class ReportsMixin:
             "solar_ext_w": None if self.solar_ext_w is None else round(self.solar_ext_w), "solar_ext_source": self.solar_ext_source,
             "events": [list(e) for e in list(self._snap.events)[-60:]],
             "house_w": house_w,
-            "grid_w": self.last_grid, "grid_source": self.grid_source, "grid_age_s": None if self.grid_age_s is None else round(self.grid_age_s),
+            "grid_w": self.last_grid, "grid_source": self.grid_source, "grid_silent": list(self.grid_silent), "grid_age_s": None if self.grid_age_s is None else round(self.grid_age_s),
             "now": now.isoformat(),
             "paused": self.paused, "backup": self.backup_active, "backup_by": self.backup_by(), "away": self.away,
             "alerts": sorted(self.alerts.active() - set(getattr(self.manager, "suppressed", {}))), "notes": self.last_result.notes,
@@ -645,7 +655,7 @@ class ReportsMixin:
             "dear": rates.dear_view(now.astimezone(dt_util.DEFAULT_TIME_ZONE)) if rates is not None else None,     # the peak hours (#421)
             "meter_entity": self.grid_source, "rates_entity": self._rates_entity(),
             "hw_report_ask": self._hw_report_ask(now), "grid_mirror": sorted(getattr(self, "grid_mirror", ())),
-            "combined": self._combined(actuals), "solar_forecast": self.solar_view(now), "ecoflow_live": self.manager.live_status(), "setup": self.setup_check(), "solar_room": self.solar_room, "export_better": self._export_better(rates, now), "paid_now": bool(getattr(self, "_paid_now", False)), "dispatch_found": self._dispatch_found(), "dispatching": self._dispatching(), "carbon": self._carbon_view(now),
+            "combined": self._combined(actuals), "solar_forecast": self.solar_view(now), "ecoflow_live": self.manager.live_status(), "anker_app": self.manager.anker_view(), "ecoflow_app": self.manager.ecoflow_app_view(), "setup": self.setup_check(), "solar_room": self.solar_room, "export_better": self._export_better(rates, now), "paid_now": bool(getattr(self, "_paid_now", False)), "dispatch_found": self._dispatch_found(), "dispatching": self._dispatching(), "carbon": self._carbon_view(now),
             "export": self._export_view(rates, now), "grid_event": self.grid_event,
             "divert": {"entity": self.settings.divert_entity, "on": self.diverter.on} if self.settings.divert_entity else None,
             "daily": {"self_consumption": self.daily.self_consumption(day_key), "cheap_share": self.daily.cheap_share(day_key)},

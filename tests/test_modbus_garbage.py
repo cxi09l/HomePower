@@ -171,5 +171,5 @@ def test_failure_reasons_refused_closed_and_garbage():
 def test_only_an_unreachable_host_counts_as_known_offline():
     from hp.drivers.modbus import ModbusError, known_down
     assert known_down(ModbusError("x", reason="unreachable"))
-    for r in ("refused", "no_connect", "no_reply", "closed", "garbage", None):
+    for r in ("refused", "no_connect", "no_reply", "closed", "garbage", "out_of_step", None):
         assert not known_down(ModbusError("x", reason=r))     # these can be another client holding the connection

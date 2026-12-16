@@ -22,6 +22,14 @@ class LocalApiError(Exception):
     """Anything that went wrong talking to the battery: shown to the user as it is."""
 
 
+def err_words(err: BaseException) -> str:
+    """A failed request's error for the user: its own text, else plain words, never only an exception's name ("TimeoutError",
+    #550)."""
+    if str(err):
+        return str(err)
+    return "no answer in time" if isinstance(err, (asyncio.TimeoutError, TimeoutError)) else f"the request failed ({type(err).__name__})"
+
+
 def num(v: Any) -> float | None:
     """A number the API gave as a number or a string; None for anything else (or NaN / absurd)."""
     if isinstance(v, bool):
@@ -103,7 +111,7 @@ class LocalHttpDriver:
                     except ValueError:
                         data = None
             except (aiohttp.ClientError, asyncio.TimeoutError) as err:
-                raise LocalApiError(f"{path}: {str(err) or type(err).__name__}") from err
+                raise LocalApiError(f"{path}: {err_words(err)}") from err
             finally:
                 self._last_at = time.monotonic()
         if status in (401, 403):

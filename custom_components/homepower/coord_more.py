@@ -210,9 +210,10 @@ class MoreMixin:
         cost = plan_cost(pv.get("plan") or [], lambda p: to_main_units(p, unit))
         tomorrow = (now.date() + timedelta(days=1)).isoformat()
         fc = self._forecast_by_day(now).get(tomorrow)
-        soc = self._combined(self.shown_actuals()).get("soc")
-        return preview_text(self.plan_calendar(), now, now + timedelta(hours=24), soc=soc, solar_kwh=fc, cost=cost,
-                            currency=self.settings.currency)
+        comb = self._combined(self.shown_actuals())
+        return preview_text(self.plan_calendar(), now, now + timedelta(hours=24), soc=comb.get("soc"), solar_kwh=fc, cost=cost,
+                            currency=self.settings.currency,
+                            not_reading=max(0, int(comb.get("total") or 0) - int(comb.get("online") or 0)))
 
     # ------------------------------------------------------------------ heating and hot water as storage (#413)
 

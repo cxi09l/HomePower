@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -190,6 +191,11 @@ def _parse_tariff(entry: dict[str, Any]) -> TariffRates | None:
     return None if rate is None and standing is None else TariffRates(rate=rate, standing_charge=standing)
 
 
+def plain(path: str) -> str:
+    """A request's path without the account's own ids: error messages end up in logs, and logs in bug reports."""
+    return re.sub(r"[0-9A-Fa-f][0-9A-Fa-f-]{11,}", "<id>", path)
+
+
 class GlowApiClient:
     """The few calls HomePower needs, with the token renewed before it runs out."""
 
@@ -259,7 +265,7 @@ class GlowApiClient:
             try:
                 return resp.status, await resp.json(content_type=None)        # (not always labelled as JSON)
             except ValueError as err:
-                raise GlowApiError(f"{method} {path} did not answer with JSON", status=resp.status) from err
+                raise GlowApiError(f"{method} {plain(path)} did not answer with JSON", status=resp.status) from err
 
     async def _request(self, path: str, params: dict[str, Any] | None = None, method: str = "GET") -> Any:
         """One call, logged in again once if the token was turned down before its time."""
@@ -271,10 +277,10 @@ class GlowApiClient:
                     await self._authenticate()
                 status, payload = await self._send(method, path, params)
             if status != 200:
-                raise GlowApiError(f"{method} {path} answered {status}", status=status)
+                raise GlowApiError(f"{method} {plain(path)} answered {status}", status=status)
             return payload
         except asyncio.TimeoutError as err:
-            raise GlowTimeoutError(f"no answer to {method} {path}") from err
+            raise GlowTimeoutError(f"no answer to {method} {plain(path)}") from err
         except aiohttp.ClientError as err:
             raise GlowConnectionError(f"could not reach Hildebrand: {err}") from err
 

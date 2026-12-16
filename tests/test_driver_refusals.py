@@ -171,6 +171,8 @@ def test_ecoflow_cloud_helpers_and_the_http_call(monkeypatch):
 
         def request(self, method, url, **kw):
             sent.append((method, url.rsplit("/", 1)[-1], sorted(kw["headers"])))
+            if isinstance(self.reply, Exception):
+                raise self.reply
             if self.reply is None:
                 raise OSError("down")
             return self.reply
@@ -189,6 +191,17 @@ def test_ecoflow_cloud_helpers_and_the_http_call(monkeypatch):
             s.reply = reply
             with pytest.raises(EcoFlowError, match=words):
                 await api.quota("SN1")
+        # why it was not reached, in plain words, never an exception's repr (#543)
+        ClientPayloadError = type("ClientPayloadError", (Exception,), {"__module__": "aiohttp.client_exceptions"})
+        ServerDisconnectedError = type("ServerDisconnectedError", (ClientPayloadError,), {"__str__": lambda self: "Server disconnected"})
+        for err, words in ((TimeoutError(), "no answer in 15 s"), (ValueError("x"), "could not be read"),
+                           (OSError(), "no connection to EcoFlow's servers \\(check the internet connection\\)$"),
+                           (ClientPayloadError("cut short"), "no connection.*: cut short"), (ServerDisconnectedError(), "no connection.*: Server disconnected"), (RuntimeError(), "the request failed \\(RuntimeError\\)$"),
+                           (KeyError("k"), "'k'$")):
+            s.reply = err
+            with pytest.raises(EcoFlowError, match=words) as ei:
+                await api.quota("SN1")
+            assert "()" not in str(ei.value), ei.value
 
     run(go())
 

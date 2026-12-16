@@ -57,5 +57,34 @@ for (const [state, dev] of Object.entries(STATES)) {
 el._diag = { devices: { [id]: { name: "A", online: false, link: "stale", driver: "anker_modbus", control_enabled: true } } };
 el.tab = "diagnostics"; el._lastHtml = null; el._render();
 check(text().includes("Read failed (not offline yet)"), 'diagnostics: a failed read before the offline-after time is "Read failed (not offline yet)"');
+const tile_now = (el, name) => ([...el.shadowRoot.querySelectorAll(".tile")].map((t) => t.textContent.replace(/\s+/g, " ").trim()).find((t) => t.toLowerCase().includes(name)) || "");
+// every battery not answering: the tiles say there is no reading, never an empty battery at 0 W / 0% (#536)
+{
+  el.data = clone(payload.get);
+  const devs = Object.fromEntries(Object.entries(payload.get.live.devices).map(([k, d]) => [k, { ...d, online: false, link: "offline", soc: null, power_w: null }]));
+  el.live = { ...clone(payload.get.live), devices: devs, grid_w: null, grid_silent: ["Garage X1 meter"] };
+  el.data.live = el.live;
+  el.tab = "overview"; el._lastHtml = null; el._render();
+  const tiles = [...el.shadowRoot.querySelectorAll(".tile")].map((t) => t.textContent.replace(/\s+/g, " ").trim());
+  const tile = (name) => tiles.find((t) => t.toLowerCase().includes(name)) || "";
+  check(tile("stored energy").includes("No reading from the batteries") && !/0\.0 kWh|0%/.test(tile("stored energy")), `all offline: stored energy says no reading (${tile("stored energy")})`);
+  check(tile("battery flow").includes("No reading from the batteries") && !tile("battery flow").includes("Idle"), `all offline: battery flow says no reading (${tile("battery flow")})`);
+  check(tile("grid").includes("Nothing from Garage X1 meter just now") && !tile("grid").includes("Settings > Grid meter"), `grid set up but silent: named (${tile("grid")})`);
+  el.live = { ...el.live, grid_silent: ["Meter <b>1</b> & co"] }; el.data.live = el.live; el._lastHtml = null; el._render();
+  check(tile_now(el, "grid").includes("Nothing from Meter <b>1</b> & co just now"), "grid: a silent source's name is shown as typed, not as HTML (#537)");
+  el.live = { ...el.live, grid_silent: [] }; el.data.live = el.live; el._lastHtml = null; el._render();
+  check(el.shadowRoot.getElementById("app").textContent.includes("No grid reading (Settings > Grid meter)"), "no grid source set up: where to pick one");
+  // one of several not answering: the level is of the ones that read, and says how many do not
+  const d0 = payload.get.devices[0], id0 = d0.device_id;
+  el.data = clone(payload.get);
+  el.data.devices = [...el.data.devices, { ...clone(d0), device_id: "second", name: "Second", capacity_wh: 5000 }];
+  el.live = { ...clone(payload.get.live), devices: { [id0]: devs[id0], second: { ...payload.get.live.devices[id0], online: true, link: "online", soc: 40, power_w: 0 } } };
+  el.data.live = el.live; el._lastHtml = null; el._render();
+  const t = ([...el.shadowRoot.querySelectorAll(".tile")].map((x) => x.textContent).find((x) => /stored energy/i.test(x)) || "").replace(/\s+/g, " ").trim();
+  check(t.includes("2.0 kWh") && t.includes("40% of 5.0 kWh") && t.includes("1 not reading"), `one of two offline: the level of the one that reads, "1 not reading" (${t})`);
+  check(tile_now(el, "battery flow").includes("1 not reading"), `one of two offline: battery flow says one is not reading (#541) (${tile_now(el, "battery flow")})`);
+  el.live = { ...el.live, devices: { ...el.live.devices, [id0]: { ...el.live.devices.second } } }; el.data.live = el.live; el._lastHtml = null; el._render();
+  check(!tile_now(el, "battery flow").includes("not reading"), "both reading: no 'not reading' on battery flow");
+}
 console.log(failures ? "FAIL" : "ok  ", "link states drawn everywhere");
 process.exit(failures ? 1 : 0);

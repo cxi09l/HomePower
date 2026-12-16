@@ -110,6 +110,16 @@ async def main():
     day = now.strftime("%Y-%m-%d")
     assert abs(coord.losses.days[day]["a"]["in"] - 2.0) < 0.01 and coord.peak_import.days[day]["kwh"] == 1.0, (coord.losses.days, coord.peak_import.days)
     assert coord.peak_import.days[day]["causes"]["a"] == {"fixed_output": 1}
+    # a battery not reading: the day's top and bottom level are not taken from the others' (#553)
+    real_comb = coord._combined
+    before = list(coord.nights.days[day]["soc"] or [])
+    coord._combined = lambda acts: {"soc": 99.0, "online": 1, "total": 2}
+    coord._watch_advice(now, 1300.0, {"a": on}, flat)
+    assert (coord.nights.days[day]["soc"] or []) == before, (before, coord.nights.days[day])
+    coord._combined = lambda acts: {"soc": 99.0, "online": 2, "total": 2}
+    coord._watch_advice(now, 1360.0, {"a": on}, flat)
+    assert coord.nights.days[day]["soc"][0] == 99.0, coord.nights.days[day]
+    coord._combined = real_comb
     print("records  : losses, standard-rate import, nights")
 
     # ---- appliance runs: a per-cycle energy sensor, a power sensor, junk and a missing one

@@ -124,6 +124,10 @@ el._flowPatch();
 const batLbl = el.shadowRoot.querySelector(`.flbl[data-k="bat:${bid}"]`);
 check(batLbl && batLbl.textContent === "820 W", `battery into the house: 1000 W less 180 W on its backup port (${batLbl && batLbl.textContent})`);
 check(/Batteries\s*820 W/.test(el.shadowRoot.getElementById("fsum").textContent), "and in the power-in summary");
+// the fridge's sensor unavailable: its power, worked out by the backend, is still its own, marked as estimated (#556)
+el.live = { ...el.live, socket_flow: { ...el.live.socket_flow, branches: el.live.socket_flow.branches.map((b) => b.key.endsWith("fridge") ? { ...b, est: true } : b) } };
+el._flowPatch();
+check(kidNodes[0].querySelector(".fv").textContent === "~110 W" && /110 W · estimated from/.test(kidNodes[0].title) && !/estimated/.test(kidNodes[1].title) && batLbl.textContent === "820 W", "an estimated socket: ~110 W, said so, and not going into the house");
 const topNames = [...el.shadowRoot.querySelectorAll('[id^="fn-sock-"]')].filter((n) => !n.id.startsWith("fn-sock-b_")).map((n) => n.querySelector(".fs").textContent);
 check(JSON.stringify(topNames) === JSON.stringify(["Lamp", "Unallocated"]), `a removed battery's socket hangs off the house: ${JSON.stringify(topNames)}`);
 check(el.shadowRoot.querySelector("#fn-sock-other .fv").textContent === "3.01 kW", "Unallocated: the house less every socket");

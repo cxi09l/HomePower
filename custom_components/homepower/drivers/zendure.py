@@ -31,7 +31,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..core.models import Actual, Desired, Mode, Pack
-from .local_http import LocalApiError, LocalHttpDriver, num, pct
+from .local_http import LocalApiError, LocalHttpDriver, err_words, num, pct
 
 AC_CHARGE, AC_DISCHARGE = 1, 2
 PACK_STATE = {0: "standby", 1: "charging", 2: "discharging"}
@@ -197,7 +197,7 @@ class ZendureSolarClient:
         except ZendureSolarError:
             raise
         except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as err:
-            raise ZendureSolarError(f"{path}: {str(err) or type(err).__name__}. Is its local API switched on (add HEMS in "
+            raise ZendureSolarError(f"{path}: {err_words(err)}. Is its local API switched on (add HEMS in "
                                     "the Zendure app, then leave HEMS again)?") from err
 
     async def report(self) -> dict[str, Any]:

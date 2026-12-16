@@ -21,6 +21,7 @@ from .core.rates import RateTable
 from .core.sanity import CHARGING_W, grid_sign_mismatch, judge_grid_sources, mirror_images, offline_hint, readings_disagree, reverse_fix
 from .core.reconcile import Decision
 from .coord_base import (_LOGGER, OFFLINE_ALERT_AFTER_S, PROTECT_ALERT_AFTER_S, UNCONFIRMED_ALERT_AFTER, ACTION_PAUSE, ACTION_HAND_BACK, ACTION_SNOOZE, ACTION_BACKUP, ACTION_HOLD, REPAIR_KINDS, repair_id)
+from .drivers.local_http import err_words
 
 PHONE_TIMEOUT_S = 10.0      # a phone notify service that hangs must not hold up the alerts
 
@@ -90,6 +91,20 @@ class AlertsMixin:
         trend: HealthTrend
         capacity: CapacityLog
         usage: UsageHistory
+
+    def _offline_hint(self, a: DeviceAdapter) -> str | None:
+        """Why this battery may not answer (core/sanity.offline_hint), with any other integration set up at its address."""
+        from .core.sanity import shared_address
+        host = ""
+        try:
+            host = str(((self.manager.devices.get(a.config.device_id) or {}).get("connection") or {}).get("host") or "")
+            entries = [(str(ce.title or ce.domain), dict(ce.data)) for ce in self.hass.config_entries.async_entries()
+                       # (a disabled or ignored entry does not connect: it cannot be knocking the battery off, #538)
+                       if ce.domain != DOMAIN and not getattr(ce, "disabled_by", None) and getattr(ce, "source", "") != "ignore"]
+            shared = shared_address(entries, host)
+        except Exception:  # noqa: BLE001 - a hint only
+            shared = []
+        return offline_hint(a.config.kind, shared, host)
 
     def _weekly_digest(self, now: datetime) -> str:
         """One message a week: savings, grid use, outages and how the batteries are doing."""
@@ -324,7 +339,7 @@ class AlertsMixin:
     async def _phone_failed(self, svc: str, err: BaseException) -> None:
         """Alerts could not reach the phone (a mistyped service, a phone app removed): say so once on screen, where alerts still
         arrive, or the owner would wait for a power-cut alert that never comes."""
-        why = str(err) or type(err).__name__
+        why = err_words(err)
         key, nid = self._FAILED[svc == "Pushover"]
         if self._event_state.get(key) == svc:
             return
@@ -432,16 +447,19 @@ class AlertsMixin:
             await edge(f"summary_{now:%Y%m%d}", due, False, self._daily_summary(now, fig) if due else "")
         if soc is None:
             return
+        # the level is of the batteries that read: one not reading is said, else a fuller one dropping out reads as "low" (#552)
+        off = max(0, int(fig.get("total") or 0) - int(fig.get("online") or 0))
+        lvl = f"{soc:g}%" + (f"; {off} {'battery' if off == 1 else 'batteries'} not reading" if off else "")
         # "Full" is 95%: many batteries stop at their own charge ceiling below 100. Switching a heads-up off clears it.
-        await edge("full", s.notify_full and soc >= 95, not s.notify_full or soc < 88, f"The home battery is full ({soc:g}%).",
-                   f"The home battery is no longer full ({soc:g}%)." if s.notify_full else "")    # (switched off: just taken down)
+        await edge("full", s.notify_full and soc >= 95, not s.notify_full or soc < 88, f"The home battery is full ({lvl}).",
+                   f"The home battery is no longer full ({lvl})." if s.notify_full else "")    # (switched off: just taken down)
         await edge("low", bool(s.notify_low_pct) and soc <= s.notify_low_pct, not s.notify_low_pct or soc > s.notify_low_pct + 5,
-                   f"The home battery is low ({soc:g}%).",
-                   f"The home battery is no longer low ({soc:g}%)." if s.notify_low_pct else "")
+                   f"The home battery is low ({lvl}).",
+                   f"The home battery is no longer low ({lvl})." if s.notify_low_pct else "")
         nxt = rates.minutes_to_cheap(now.time()) if rates is not None else None
         if s.notify_cheap_soon and nxt is not None:
             await edge(f"cheap_{now:%Y%m%d}_{nxt[1]:%H%M}", 0 < nxt[0] <= 30 and soc < s.cheap_soon_below_pct, False,
-                       f"Cheap rate starts at {nxt[1]:%H:%M} and the battery is at {soc:g}%.")
+                       f"Cheap rate starts at {nxt[1]:%H:%M} and the battery is at {lvl}.")
 
     def _daily_summary(self, now: datetime, fig: dict[str, Any]) -> str:
         """One message a day: where the battery is and how yesterday went."""
@@ -449,7 +467,9 @@ class AlertsMixin:
 
         y = (now - timedelta(days=1)).strftime("%Y-%m-%d")
         led, cur = self.ledger.days.get(y), self.settings.currency
-        parts = [f"Home battery {fig['soc']:g}% ({fig['stored_kwh']:g} kWh stored)." if fig.get("soc") is not None
+        off = max(0, int(fig.get("total") or 0) - int(fig.get("online") or 0))       # the level is of those that read (#545)
+        parts = [f"Home battery {fig['soc']:g}% ({fig['stored_kwh']:g} kWh stored"
+                 + (f"; {off} {'battery' if off == 1 else 'batteries'} not reading)." if off else ").") if fig.get("soc") is not None
                  else "Home battery: no reading just now."]
         if led:
             parts.append(f"Yesterday: charged {led['charged']:.1f} kWh, discharged {led['discharged']:.1f} kWh, "
@@ -514,7 +534,7 @@ class AlertsMixin:
                 if st is None:
                     continue
                 checks = {
-                    f"offline:{did}": (bool(st.actual and not st.actual.online) and st.link == "offline", f"{name} is offline: HomePower cannot read it." + (f" {h}" if (h := offline_hint(a.config.kind)) else ""), OFFLINE_ALERT_AFTER_S),
+                    f"offline:{did}": (bool(st.actual and not st.actual.online) and st.link == "offline", f"{name} is offline: HomePower cannot read it." + (f" {h}" if (h := self._offline_hint(a)) else ""), OFFLINE_ALERT_AFTER_S),
                     f"error:{did}": (st.last_error is not None, f"A command to {name} failed: {st.last_error}" if st.last_error
                                      else f"A command to {name} failed earlier and is working again.", 0),
                     f"unconfirmed:{did}": (st.unconfirmed >= UNCONFIRMED_ALERT_AFTER, f"{name} is not following HomePower's commands (not confirmed after {UNCONFIRMED_ALERT_AFTER} tries).", 0),

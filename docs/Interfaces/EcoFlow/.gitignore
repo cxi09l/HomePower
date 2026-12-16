@@ -1,0 +1,4 @@
+# Probe output: device replies and MQTT captures (serials masked, but account data). Never commit.
+data/
+# The unpacked EcoFlow app (third-party binaries)
+app/

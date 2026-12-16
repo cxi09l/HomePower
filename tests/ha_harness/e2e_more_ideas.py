@@ -253,7 +253,7 @@ async def main():
     real_post = Session.post
     Session.post = lambda self, url, data=None, timeout=None: (_ for _ in ()).throw(TimeoutError())
     r = await call("homepower/pushover/test")
-    assert r[0] == "err" and r[2] == "TimeoutError", r                 # said in the panel, not an internal error
+    assert r[0] == "err" and r[2] == "no answer in time", r                 # said in the panel, not an internal error
     Session.post = real_post
     replies.append((200, {"status": 1}))
     assert (await call("homepower/pushover/test"))[1] == {"via": "api"}
@@ -403,6 +403,10 @@ async def main():
     coord._combined = lambda a: {"soc": 64.4, "stored_kwh": 12.34}
     coord.readiness = lambda: None
     assert V.reply(V.LEVEL, coord) == "The batteries are at 64 percent, 12.3 kilowatt hours." and "does not know" in V.reply(V.RUNTIME, coord)
+    coord._combined = lambda a: {"soc": 64.4, "stored_kwh": 12.34, "online": 1, "total": 2}      # one of two not reading (#545)
+    assert V.reply(V.LEVEL, coord) == "The batteries are at 64 percent, 12.3 kilowatt hours; 1 battery is not reading."
+    coord._combined = lambda a: {"soc": 64.4, "stored_kwh": 12.34, "online": 1, "total": 3}
+    assert V.reply(V.LEVEL, coord).endswith("; 2 batteries are not reading.")
     coord._combined, coord.readiness = real_comb, real_ready
     # switched off while a storm warning or a planned power cut keeps backup mode on: the reply says it stays on (#297)
     real_by = coord.backup_by
@@ -432,7 +436,7 @@ async def main():
     await V.async_apply(hass, coord, False)                         # nothing there: nothing to do
     real_write, real_remove = V._write, V._remove
     V._write = lambda p: 1 / 0
-    assert "could not be set up" in await V.async_apply(hass, coord, True)
+    assert await V.async_apply(hass, coord, True) == "voice commands could not be set up: division by zero"     # what went wrong (#550)
     V._write = real_write
     V.forget_intents(hass)
     # HomePower deleted: its own sentences go and the agent reloads; someone else's file stays; a failure is only logged

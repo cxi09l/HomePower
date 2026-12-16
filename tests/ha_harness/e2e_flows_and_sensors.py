@@ -178,6 +178,20 @@ async def main():
     await W.HomePowerSwitch(coord, entry, *W.SWITCHES[1]).async_turn_on()
     print("switches :", sw, "-> backup now", mgr.backup)
     assert mgr.backup is True
+    # the mode really in force, which a storm warning or the away entity can hold on with the switch off (#547)
+    bk, aw, pz = (W.HomePowerSwitch(coord, entry, *x) for x in W.SWITCHES[1:] + W.SWITCHES[:1])
+    assert bk.extra_state_attributes == {"active": True, "held_on_by": None} and pz.extra_state_attributes is None
+    mgr.backup = False
+    real_by = coord.backup_by
+    coord.backup_by = lambda: "storm"
+    assert not bk.is_on and bk.extra_state_attributes == {"active": True, "held_on_by": "storm"}, bk.extra_state_attributes
+    coord.backup_by = real_by
+    hass.states.async_set("input_boolean.hp_away_test", "on")
+    coord.apply_settings({"away_entity": "input_boolean.hp_away_test"})
+    assert not aw.is_on and aw.extra_state_attributes == {"active": True}, aw.extra_state_attributes
+    coord.apply_settings({})
+    assert aw.extra_state_attributes == {"active": False}
+    mgr.backup = True
     v = coord.view()
     print("view     :", {k: v[k] for k in ("backup", "away", "paused", "price_now", "savings", "alerts")})
     await coord.async_close()

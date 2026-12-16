@@ -94,7 +94,7 @@ class HomePowerCard extends HTMLElement {
       const p = one.power_w || 0, kind = !one.online ? _t("card.offline") : Math.abs(p) < 20 ? _t("card.idle") : p > 0 ? _t("card.charging") : _t("card.discharging");
       const n = (v, l) => `<div><b>${v}</b><span>${l}</span></div>`;
       body = `<div class="top${one.online ? "" : " off"}">${this._ring(one.soc)}<div class="nums">
-          ${n(`${kind}${one.online && Math.abs(p) >= 20 ? " " + fmtW(Math.abs(p)) : ""}`, _t("card.now"))}
+          ${one.online && one.power_w == null ? n("–", _t("card.now_no_power_reading")) : n(`${kind}${one.online && Math.abs(p) >= 20 ? " " + fmtW(Math.abs(p)) : ""}`, _t("card.now"))}
           ${one.capacity_kwh ? n(`${one.capacity_kwh.toFixed(1)} kWh`, _t("card.capacity")) : ""}
           ${one.mode ? n(esc(({ auto: _t("util.mode_auto"), charge: _t("util.mode_charge"), discharge: _t("util.mode_discharge"), hold: _t("util.mode_hold") })[one.mode] || one.mode), one.monitor_only ? _t("card.its_own_control_monitor_only") : _t("card.mode")) : ""}</div></div>
           ${one.reason ? `<p class="why">${esc(one.reason)}</p>` : ""}`;
@@ -106,7 +106,7 @@ class HomePowerCard extends HTMLElement {
           <span>${b.soc == null ? "–" : Math.round(b.soc) + "%"}${b.power_w == null ? "" : " · " + fmtW(b.power_w)}${b.stale ? _t("card.stale") : ""}</span></div>`).join("")}</div>`;
       body = `<div class="top">${this._ring(a.soc)}<div class="nums">
           ${a.stored_kwh == null ? n("–", _t("card.stored_no_battery_online")) : n(`${a.stored_kwh.toFixed(1)} kWh`, _t("card.stored_of", { p0: `${(a.capacity_kwh == null ? 0 : a.capacity_kwh).toFixed(1)} kWh` }))}
-          ${n(`${kind} ${fmtW(Math.abs(flow))}`, _t("card.now"))}
+          ${a.flow_w == null ? n("–", _t("card.now_no_battery_reading")) : n(`${kind} ${fmtW(Math.abs(flow))}`, _t("card.now"))}
           ${a.runtime_h != null ? n(hours(a.runtime_h), _t("card.will_last")) : ""}
           ${a.full_in_h != null ? n(hours(a.full_in_h), _t("card.until_full")) : ""}</div></div>${bats}`;
     }

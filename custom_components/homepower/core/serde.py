@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import replace
 from datetime import date, time
 from collections.abc import Container
 from typing import Any
@@ -226,6 +227,9 @@ def device_from_dict(d: dict[str, Any]) -> DeviceConfig:
         for m in spec["mode_map"]:
             if not m["optional"] and m["k"] not in mode_map:
                 raise ValidationError(f"select option for '{m['label']}' is required")
+            if m["k"] not in mode_map:
+                modes -= {Mode(m["k"])}         # a mode it does not have is never planned (#562)
+        caps = replace(caps, supported_modes=modes)
         extra.update(strategy=str(spec.get("strategy") or "generic"), entities=ents, mode_map=mode_map,
                      invert_power=_flag(d.get("invert_power"), "invert power", False), control_enabled=_flag(d.get("control_enabled"), "control enabled", True))
     else:

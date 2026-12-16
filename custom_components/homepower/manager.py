@@ -55,6 +55,8 @@ VENDOR_DRIVERS: dict[str, tuple[str, str, str]] = {
     "zendure_ha": ("zendure_ha", "ZendureHaDriver", "hass+orig"),
 }
 from .drivers.modbus_generic import GenericModbusDriver
+from .manager_anker import AnkerMixin
+from .manager_ecoflow_app import EcoFlowAppMixin
 from .manager_details import DetailsMixin
 from .manager_backup import BackupMixin
 from .manager_meters import MetersMixin
@@ -79,7 +81,7 @@ BATTERY_SENSOR_SUFFIXES = ("soc", "power", "solar", "target", "efficiency", "cyc
     f"pv{i}_{kind}" for i in range(1, 9) for kind in ("voltage", "current", "power"))                  # (the PV ones: Anker X1 only)
 
 
-class HomePowerManager(MetersMixin, SocketsMixin, IhdMixin, DetailsMixin, BackupMixin):
+class HomePowerManager(MetersMixin, SocketsMixin, AnkerMixin, EcoFlowAppMixin, IhdMixin, DetailsMixin, BackupMixin):
     """Source of truth for user-defined batteries, schedules and goals (JSON dicts, validated)."""
 
     def __init__(self, hass: HomeAssistant) -> None:
@@ -101,6 +103,8 @@ class HomePowerManager(MetersMixin, SocketsMixin, IhdMixin, DetailsMixin, Backup
         self.n3rgy: Any = None
         self.tibber: Any = None
         self.geo: Any = None
+        self.anker: Any = None                              # the Anker app's schedules (manager_anker.py, #554)
+        self.ecoflow_app: Any = None                        # the EcoFlow app's schedules (manager_ecoflow_app.py, #558)
         self.ihd_gen = 0                                    # bumped when the Glow sensors are removed
         self.paused = False
         self.backup = False       # manual "backup mode" (keep a reserve)
@@ -443,7 +447,8 @@ class HomePowerManager(MetersMixin, SocketsMixin, IhdMixin, DetailsMixin, Backup
             info: dict[str, Any] = await cast(Any, adapter).driver.probe()
             return info
         except Exception as err:  # noqa: BLE001 - shown to the user as "could not connect"
-            raise ValidationError(f"could not read the battery: {err}") from err
+            from .drivers.modbus import describe_failure      # (a Modbus failure in plain words, #548)
+            raise ValidationError(f"could not read the battery: {describe_failure(err)}") from err
         finally:
             if live is None:   # never close the connection the control loop is using
                 await adapter.close()
@@ -549,8 +554,15 @@ class HomePowerManager(MetersMixin, SocketsMixin, IhdMixin, DetailsMixin, Backup
         return [{"sn": i.get("sn"), "name": i.get("deviceName") or i.get("productName") or i.get("sn"),
                  "online": bool(i.get("online")), "product": i.get("productName")} for i in items if i.get("sn")]
 
+    @staticmethod
+    def _check_shape(raw: dict[str, Any]) -> None:
+        """A battery as sent (a script's, a backup's) whose fields are of the wrong sort: said in words, not a bare error."""
+        if not all(isinstance(raw.get(k, ""), (str, type(None))) for k in ("device_id", "kind")) or not isinstance(raw.get("connection") or {}, dict):
+            raise ValidationError("a battery needs a text id and type, and its connection as a set of fields")
+
     def _with_saved_secret(self, raw: dict[str, Any]) -> dict[str, Any]:
         """When editing, a blank secret key means 'keep the one already stored'."""
+        self._check_shape(raw)
         conn = dict(raw.get("connection") or {})
         old = self.devices.get(raw.get("device_id") or "", {}).get("connection", {})
         for secret in ("secret_key", "password"):
@@ -667,6 +679,7 @@ class HomePowerManager(MetersMixin, SocketsMixin, IhdMixin, DetailsMixin, Backup
         if new and str(raw.get("device_id") or "").strip() in self.devices:
             # adding, not editing: never replace a battery that has the same id (one added meanwhile in another tab, say)
             raise ValidationError("A battery with that name already exists. Give this one a different name.")
+        self._check_shape(raw)
         self._check_new_device(raw)
         raw = self._with_saved_serial(raw)
         d = device_to_dict(device_from_dict(await self._autofill(self._with_saved_secret(raw))))

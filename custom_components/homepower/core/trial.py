@@ -139,7 +139,7 @@ def observe(t: Trial, now: datetime, act: Actual | None, caps: Capabilities, pla
         if since >= timedelta(minutes=settle):
             if act is None or not act.online:
                 t.offline += 1
-            elif not _cannot(t, act, caps, sent_w):
+            elif act.power_w is not None and not _cannot(t, act, caps, sent_w):     # (no power figure: not judged, #546)
                 t.n += 1
                 t.ok += _follows(t, act, caps, sent_w)
         if since < timedelta(minutes=STEP_MIN):

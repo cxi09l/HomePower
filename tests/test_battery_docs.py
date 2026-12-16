@@ -1,5 +1,6 @@
 """docs/batteries (#340): a page for every battery in the catalogue (core/profiles.py), each listed in the index."""
 import os
+from pathlib import Path
 import re
 
 from core.profiles import PROFILES
@@ -8,7 +9,7 @@ DOCS = os.path.join(os.path.dirname(__file__), "..", "docs", "batteries")
 
 
 def _pages():
-    return {f: open(os.path.join(DOCS, f), encoding="utf-8").read() for f in os.listdir(DOCS) if f.endswith(".md") and f != "README.md"}
+    return {f: Path(DOCS, f).read_text(encoding="utf-8") for f in os.listdir(DOCS) if f.endswith(".md") and f != "README.md"}
 
 
 def test_every_supported_battery_has_its_page():
@@ -19,7 +20,7 @@ def test_every_supported_battery_has_its_page():
 
 
 def test_every_page_is_in_the_index_and_its_links_work():
-    index = open(os.path.join(DOCS, "README.md"), encoding="utf-8").read()
+    index = Path(DOCS, "README.md").read_text(encoding="utf-8")
     for f, text in {**_pages(), "README.md": index}.items():
         if f != "README.md":
             assert f"]({f})" in index, f"{f} is not listed in docs/batteries/README.md"

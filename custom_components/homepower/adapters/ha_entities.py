@@ -40,10 +40,10 @@ class HaEntityAdapter(DeviceAdapter):
 
     async def apply(self, desired: Desired) -> None:
         for domain, service, data in strategies.plan(self.config.extra, self.config.caps, desired):
-            if service == "set_value" and data.get("entity_id") == self.ent.get("set_power") and self._kw("set_power"):
+            power = service == "set_value" and data.get("entity_id") in (self.ent.get("set_power"), self.ent.get("set_power_discharge"))
+            if power and self._kw("set_power" if data["entity_id"] == self.ent.get("set_power") else "set_power_discharge"):
                 data = {**data, "value": round(data["value"] / 1000, 3)}          # the setpoint entity takes kW
             if service == "set_value":
-                power = data.get("entity_id") == self.ent.get("set_power")
                 value = self._in_range(data["entity_id"], data["value"], may_raise=not power or desired.mode in (Mode.CHARGE, Mode.DISCHARGE))
                 if value is None:
                     continue                                                    # below its min, and the mode says it: not sent
@@ -69,4 +69,4 @@ class HaEntityAdapter(DeviceAdapter):
         return value
 
 
-POWER_KEYS = ("power", "set_power")
+POWER_KEYS = ("power", "set_power", "set_power_discharge")

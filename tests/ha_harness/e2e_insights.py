@@ -106,6 +106,17 @@ async def main():
     await coord._async_update_data(); await asyncio.sleep(0.2)
     coord._notify = real_notify
     assert ("event_low", "", False) in said, said
+    # one battery not reading: the heads-up says so, as the level is of the others only (#552)
+    real_comb = coord._combined
+    coord._combined = lambda acts: {"soc": 12.0, "stored_kwh": 0.6, "online": 1, "total": 2}
+    coord.apply_settings({"notify_low_pct": 20, "notify_full": False})
+    said.clear()
+    coord._notify = spy
+    await coord._check_events(dt_util.now(), 0.0, {}, None)
+    coord._notify, coord._combined = real_notify, real_comb
+    assert ("event_low", "The home battery is low (12%; 1 battery not reading).", True) in said, said
+    coord.apply_settings({"notify_low_pct": 0})
+    await coord._async_update_data(); await asyncio.sleep(0.2)
 
     # --- learned usage feeds an auto goal (until learned it falls back to the target)
     now = dt_util.now()
@@ -154,12 +165,66 @@ async def main():
     coord.apply_settings({"grid_import_entity": "sensor.my_grid", "grid_order": "glow,cloud"})
     await coord._async_update_data()
     assert coord.last_grid is None and coord.grid_source == ""
+    assert coord.grid_silent == [], coord.grid_silent                   # (the sensor is left out of the order: not counted as set up)
+    # a grid sensor set up but with nothing just now: named, not "pick one" (#536)
+    coord.apply_settings({"grid_import_entity": "sensor.not_there", "grid_order": "sensor,glow"})
+    await coord._async_update_data()
+    assert coord.last_grid is None and coord.grid_silent == ["sensor.not_there"], coord.grid_silent
+    item = {i["key"]: i for i in coord.view()["setup"]}["grid"]
+    assert not item["ok"] and "nothing from sensor.not_there just now" in item["detail"] and item["target"] == "settings", item
+    assert "(see the Settings tab)" in item["detail"], item                 # where that source is set up (#539)
+    assert coord.view()["grid_silent"] == ["sensor.not_there"]
+    coord.apply_settings({"grid_import_entity": "sensor.my_grid", "grid_order": "battery,glow"})   # A is the house meter, offline
+    coord._snap.devices["a"].actual = None
+    real_read = coord.adapters[0].read
+    from custom_components.homepower.core.models import Actual as _A
+    async def down():
+        return _A(online=False)
+    coord.adapters[0].read = down
+    await coord._async_update_data()
+    assert coord.last_grid is None and coord.grid_silent == ["A"], coord.grid_silent     # the sensor is not in the order: not named
+    assert {i["key"]: i for i in coord.view()["setup"]}["grid"]["target"] == "inverters"
+    # every kind of source is named while silent: IHD-tab readers, a Glow display, an EcoFlow cloud figure (#539)
+    from types import SimpleNamespace as _NS
+    none = lambda *a, **k: None
+    saved = {k: getattr(mgr, k) for k in ("homewizard", "octopus", "tibber", "geo", "glow")}
+    mgr.homewizard = _NS(meters=[_NS(name="P1 kitchen")], power_w=none)
+    mgr.octopus = _NS(meters=[_NS(name="Octopus Home Mini")], power_w=none)
+    mgr.tibber, mgr.geo = _NS(power_w=none), None
+    mgr.glow = _NS(power_w=none)
+    coord.apply_settings({"grid_import_entity": "sensor.my_grid", "grid_order": "ihd,glow,battery"})
+    await coord._async_update_data()
+    assert coord.last_grid is None and coord.grid_silent == ["P1 kitchen", "Octopus Home Mini", "Tibber Pulse", "Glow display", "A"], coord.grid_silent
+    item = {i["key"]: i for i in coord.view()["setup"]}["grid"]
+    assert item["target"] == "ihd" and "(see the IHD tab)" in item["detail"], item      # the first silent one's tab (#539)
+    mgr.homewizard = mgr.octopus = mgr.tibber = mgr.glow = None
+    mgr.geo = _NS(power_w=none)
+    real_glow = coord._glow
+    coord.apply_settings({"grid_order": "ihd,glow"})                       # no sensor picked: the Glow integration's power used
+    coord._glow = lambda: {"power": "sensor.glow_power"}
+    assert coord._grid_silent({}, {}) == ["geo display", "Glow display"], coord._grid_silent({}, {})
+    coord._glow = lambda: {}
+    assert coord._grid_silent({}, {}) == ["geo display"]                    # no Glow of any kind: not named
+    coord._glow = real_glow
+    real_hb = coord._house_batteries
+    coord._house_batteries = lambda acts, local: [] if local else [("a", None)]
+    coord.apply_settings({"grid_order": "cloud,battery,-ihd,-meter"})
+    assert coord._grid_silent({}, {"a": _NS(name="Stream")}) == ["Stream"]
+    assert coord.grid_silent_tab == "inverters"
+    coord._house_batteries = lambda acts, local: []
+    assert coord._grid_silent({}, {}) == [] and coord.grid_silent_tab == ""     # nothing set up: no tab
+    coord._house_batteries = real_hb
+    for k, v in saved.items():
+        setattr(mgr, k, v)
+    coord.adapters[0].read = real_read
+    coord.apply_settings({"grid_import_entity": "sensor.my_grid", "grid_order": "glow,cloud"})
     # a battery that only measures itself never supplies the house reading (the default for this plug-in model)
     await mgr.save_device({**mgr.devices["a"], "grid_meter": "auto"})
     coord.apply_settings({})
     await coord._async_update_data()
     print("grid auto:", repr(coord.grid_source), coord.last_grid)
     assert coord.last_grid is None and not {i["key"]: i for i in coord.view()["setup"]}["grid"]["ok"]
+    assert coord.grid_silent == [] and "Pick a grid sensor" in {i["key"]: i for i in coord.view()["setup"]}["grid"]["detail"]   # none set up
     await mgr.save_device({**mgr.devices["a"], "grid_meter": "yes"})
     coord.apply_settings({})
 

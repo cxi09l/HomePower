@@ -33,15 +33,17 @@ def plan_cost(allocs: list[dict[str, Any]], to_main: Any) -> float | None:
 
 
 def preview_text(events: list[PlanEvent], now: datetime, until: datetime, *, soc: float | None, solar_kwh: float | None,
-                 cost: float | None, currency: str) -> str:
-    """The message. Events from now to `until`; the cheap periods and grid events first, then each battery's."""
+                 cost: float | None, currency: str, not_reading: int = 0) -> str:
+    """The message. Events from now to `until`; the cheap periods and grid events first, then each battery's. `not_reading`:
+    how many batteries gave no reading (the level is of the others, #552)."""
     ahead = [e for e in events if e.end > now and e.start < until]
     cheap = [e for e in ahead if e.summary == CHEAP]
     grid = [e for e in ahead if e.summary == EVENT]
     own = [e for e in ahead if e.summary not in (CHEAP, EVENT)]
     parts = ["Tonight and tomorrow:"]
     if soc is not None:
-        parts.append(f"the batteries are at {soc:.0f}% now.")
+        parts.append(f"the batteries are at {soc:.0f}% now"
+                     + (f" ({not_reading} {'battery' if not_reading == 1 else 'batteries'} not reading)." if not_reading > 0 else "."))
     if cheap:
         parts.append("Cheap rate " + ", ".join(f"{_hm(e.start, now)}-{_hm(e.end, now)}" for e in cheap[:3]) + ".")
     for e in grid[:2]:

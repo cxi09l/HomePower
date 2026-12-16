@@ -663,7 +663,7 @@ def test_one_battery_whose_alerts_fail_does_not_silence_the_others(monkeypatch):
     c._notify = notify
     import hp.coord_alerts as ca
 
-    def hint(kind):
+    def hint(kind, *_more):
         if kind == "anker_x1":
             raise ValueError("a bug for this kind of battery")
         return None

@@ -164,3 +164,20 @@ def test_readings_the_step_cannot_be_judged_on():
     started = datetime.fromisoformat(t.stage_started)
     tr.observe(t, started + timedelta(minutes=20), Actual(online=True, soc=None, power_w=480.0), CAPS)
     assert t.n == 1                                                               # no charge level: judged on its power
+
+
+def test_a_reading_without_a_power_figure_is_not_judged():
+    # online, but this reading has no power figure: left out, never taken as 0 W (which fails a charge step, #546)
+    t = tr.start("a", 7, T0, CAPS, 50)
+    t.stage = "charge"
+    for m in range(1, 31):
+        tr.observe(t, T0 + timedelta(minutes=m), Actual(online=True, soc=50, power_w=480.0), CAPS)
+    for m in range(31, 61):
+        tr.observe(t, T0 + timedelta(minutes=m), Actual(online=True, soc=50, power_w=None), CAPS)
+    assert t.stage == "watch" and t.steps[-1]["ok"], t.steps
+    t = tr.start("a", 7, T0, CAPS, 50)
+    t.stage = "charge"
+    ev = None
+    for m in range(1, 61):
+        ev = tr.observe(t, T0 + timedelta(minutes=m), Actual(online=True, soc=50, power_w=None), CAPS) or ev
+    assert ev is None and t.stage == "charge" and t.n == 0                         # nothing to judge: the step starts again

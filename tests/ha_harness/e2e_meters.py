@@ -624,6 +624,36 @@ async def main():
     lost = coord.view()["meters"]["x1meter"]                                   # (its last reading is shown a minute, marked so)
     assert "meter is offline" in lost["error"] and (not lost["online"] or lost["error"].startswith("last reading kept")), lost
     x1.inp[10631] = 0
+    # the X1 itself not answering: its own alert says so; one for the meter read through it would be the same outage twice (#536)
+    sent = []
+    real_notify = coord._notify
+    async def note(key, msg, raised):
+        sent.append((key, raised, msg))
+    coord._notify = note
+    coord.alerts.observe("meteroffline:x1meter", True, 0.0, 0.0)
+    coord._snap.devices["x1"].link = "offline"
+    await coord._check_meter_alerts(10_000.0)
+    assert "meteroffline:x1meter" not in coord.alerts.keys() and sent == [("meteroffline:x1meter", False, "")], sent
+    await coord._check_meter_alerts(20_000.0)                                 # ...and none raised while it stays so
+    assert "meteroffline:x1meter" not in coord.alerts.keys() and len(sent) == 1, sent
+    coord._snap.devices["x1"].link = "online"
+    coord._notify = real_notify
+    # another integration set up at the X1's address: named in why it may not answer (it takes one Modbus client, #536)
+    from types import SimpleNamespace as _NS
+    real_entries = hass.config_entries.async_entries
+    x1_ad = next(x for x in coord.adapters if x.config.device_id == "x1")
+    hass.config_entries.async_entries = lambda *a, **k: [_NS(domain="anker_x1", title="Anker X1", data={"host": "127.0.0.1", "port": 502}),
+                                                         _NS(domain="homepower", title="HomePower", data={"host": "127.0.0.1"}),
+                                                         _NS(domain="modbus", title="Old Modbus", data={"host": "127.0.0.1"}, disabled_by="user"),
+                                                         _NS(domain="solix", title="Ignored", data={"host": "127.0.0.1"}, source="ignore")]
+    h = coord._offline_hint(x1_ad)
+    assert h and h.startswith("Anker X1 also reads this battery at 127.0.0.1") and "HomePower also" not in h, h
+    assert "Old Modbus" not in h and "Ignored" not in h, h                   # disabled or ignored: not connecting (#538)
+    coord._snap.devices["x1"].actual = None
+    assert coord.devices_view()["x1"]["offline_hint"] == h, coord.devices_view()["x1"]     # on its card too, while it is not read
+    hass.config_entries.async_entries = lambda *a, **k: 1 / 0               # (the hint is never worth a failure)
+    assert coord._offline_hint(x1_ad) is None
+    hass.config_entries.async_entries = real_entries
     others = set(mgr.meters) - {"x1meter"}
     from homeassistant.helpers import entity_registry as er
     ereg = er.async_get(hass)
