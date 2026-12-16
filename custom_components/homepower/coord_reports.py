@@ -50,6 +50,9 @@ if TYPE_CHECKING:
 _T = TypeVar("_T")
 
 
+_TAB_NAMES = {"settings": "Settings", "meters": "Meters", "inverters": "Inverters", "ihd": "IHD"}     # (the panel's tab names)
+
+
 class ReportsMixin:
     if TYPE_CHECKING:    # used here but defined on the class this is mixed into: declared for the type checker only
         own_counters: Any
@@ -257,12 +260,13 @@ class ReportsMixin:
                 "In Settings > Protect loads, add a rule for it (for example: busy above 1000 W, block discharge), or tick 'Keep the "
                 "batteries out of EV chargers and heat pumps found automatically'.", "tab", "settings")
         silent = list(self.grid_silent)
+        tab = getattr(self, "grid_silent_tab", "") or "settings"
         add("grid", self.last_grid is not None, "Grid meter reading available", "" if self.last_grid is not None else
             (f"Set up, but nothing from {', '.join(silent)} just now: the grid reading comes back when it answers again (see the "
-             "Meters and Inverters tabs)." if silent else
+             f"{_TAB_NAMES.get(tab, 'Settings')} tab)." if silent else
              "Needed for peak shaving, the export limit, solar-only charging and savings. Pick a grid sensor in Settings, add a smart "
              "meter on the grid connection (Meters tab), or say which battery measures the whole house (Inverters > a battery > Edit > Limits)."),
-            "tab", "meters" if silent else "settings")
+            "tab", tab if silent else "settings")
         if self.last_grid is not None:
             age = self.grid_age_s
             fresh = age is None or age <= GRID_SLOW_AFTER_S

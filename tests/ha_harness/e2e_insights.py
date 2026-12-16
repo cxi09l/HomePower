@@ -160,7 +160,8 @@ async def main():
     await coord._async_update_data()
     assert coord.last_grid is None and coord.grid_silent == ["sensor.not_there"], coord.grid_silent
     item = {i["key"]: i for i in coord.view()["setup"]}["grid"]
-    assert not item["ok"] and "nothing from sensor.not_there just now" in item["detail"] and item["target"] == "meters", item
+    assert not item["ok"] and "nothing from sensor.not_there just now" in item["detail"] and item["target"] == "settings", item
+    assert "(see the Settings tab)" in item["detail"], item                 # where that source is set up (#539)
     assert coord.view()["grid_silent"] == ["sensor.not_there"]
     coord.apply_settings({"grid_import_entity": "sensor.my_grid", "grid_order": "battery,glow"})   # A is the house meter, offline
     coord._snap.devices["a"].actual = None
@@ -171,6 +172,7 @@ async def main():
     coord.adapters[0].read = down
     await coord._async_update_data()
     assert coord.last_grid is None and coord.grid_silent == ["A"], coord.grid_silent     # the sensor is not in the order: not named
+    assert {i["key"]: i for i in coord.view()["setup"]}["grid"]["target"] == "inverters"
     # every kind of source is named while silent: IHD-tab readers, a Glow display, an EcoFlow cloud figure (#539)
     from types import SimpleNamespace as _NS
     none = lambda *a, **k: None
@@ -182,6 +184,8 @@ async def main():
     coord.apply_settings({"grid_import_entity": "sensor.my_grid", "grid_order": "ihd,glow,battery"})
     await coord._async_update_data()
     assert coord.last_grid is None and coord.grid_silent == ["P1 kitchen", "Octopus Home Mini", "Tibber Pulse", "Glow display", "A"], coord.grid_silent
+    item = {i["key"]: i for i in coord.view()["setup"]}["grid"]
+    assert item["target"] == "ihd" and "(see the IHD tab)" in item["detail"], item      # the first silent one's tab (#539)
     mgr.homewizard = mgr.octopus = mgr.tibber = mgr.glow = None
     mgr.geo = _NS(power_w=none)
     real_glow = coord._glow
@@ -195,6 +199,9 @@ async def main():
     coord._house_batteries = lambda acts, local: [] if local else [("a", None)]
     coord.apply_settings({"grid_order": "cloud,battery,-ihd,-meter"})
     assert coord._grid_silent({}, {"a": _NS(name="Stream")}) == ["Stream"]
+    assert coord.grid_silent_tab == "inverters"
+    coord._house_batteries = lambda acts, local: []
+    assert coord._grid_silent({}, {}) == [] and coord.grid_silent_tab == ""     # nothing set up: no tab
     coord._house_batteries = real_hb
     for k, v in saved.items():
         setattr(mgr, k, v)
