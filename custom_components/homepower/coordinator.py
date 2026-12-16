@@ -898,8 +898,12 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
                 want = Desired(Mode.CHARGE, min(self._test_watts(a), caps.max_charge_w or 100))
             elif Mode.DISCHARGE in caps.supported_modes and soc > max(caps.min_soc, 15) + 5:
                 want = Desired(Mode.DISCHARGE, min(self._test_watts(a), caps.max_discharge_w or 100))
-            else:
+            elif Mode.HOLD in caps.supported_modes:
                 want = Desired(Mode.HOLD)
+            else:                               # (set up from entities with no Hold, #565)
+                step("something to try", False, f"at {soc:.0f}% it is not charged or discharged in a test, and it has no Hold: "
+                     "test again when its charge is between 20% and 95%")
+                return {"ok": False, "steps": steps}
             self._set_release(device_id, self._snap.devices[device_id], True)
             drv = getattr(a, "driver", None)
             slow = not caps.power_control          # cloud batteries (EcoFlow) take a while to show a change

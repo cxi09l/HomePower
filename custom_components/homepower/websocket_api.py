@@ -871,8 +871,7 @@ async def ws_ecoflow_app_remove(hass: HomeAssistant, msg: dict[str, Any]) -> Any
 @websocket_api.websocket_command({vol.Required("type"): "homepower/ecoflow_app/task", vol.Required("key"): vol.All(str, vol.Length(max=80)),
                                   vol.Required("index"): vol.All(int, vol.Range(min=0, max=255)), vol.Required("enabled"): bool,
                                   vol.Required("start"): vol.All(str, vol.Length(max=5)), vol.Required("end"): vol.All(str, vol.Length(max=5)),
-                                  vol.Optional("soc"): vol.Any(None, vol.All(int, vol.Range(min=0, max=100))),
-                                  vol.Optional("limit_w"): vol.Any(None, vol.All(int, vol.Range(min=0, max=20000)))})
+                                  vol.Optional("soc"): vol.Any(None, int), vol.Optional("limit_w"): vol.Any(None, int)})    # (ranges: checked in words (#563))
 @websocket_api.require_admin
 @websocket_api.async_response
 @_guard

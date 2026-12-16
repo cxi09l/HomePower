@@ -148,6 +148,9 @@ async def main():
     reader.changed = lambda: told.append(1)
     r = await call("homepower/ecoflow_app/task", key="es", index=3, enabled=True, start="07:00", end="08:00", soc=100, limit_w=1000)
     assert r[0] == "err" and "overlap task" in r[2] and not any(isinstance(a, tuple) for a in ASKED), r
+    for soc, limit, why in ((150, 0, "1 to 100 %"), (0, 0, "1 to 100 %"), (90, -5, "0 to 20000 W"), (90, 30000, "0 to 20000 W")):     # (in words (#563))
+        r = await call("homepower/ecoflow_app/task", key="es", index=1, enabled=True, start="00:30", end="07:30", soc=soc, limit_w=limit)
+        assert r[0] == "err" and why in r[2] and "dictionary" not in r[2], r
     for key, index in (("nope", 1), ("#9", 1), ("#0", 1)):          # (#0 is the ES5000, which is matched: called by its id)
         assert "not in the EcoFlow account" in (await call("homepower/ecoflow_app/task", key=key, index=index, enabled=True, start="01:00", end="07:30"))[2]
     r = await call("homepower/ecoflow_app/task", key="es", index=1, enabled=True, start="00:30", end="07:30", soc=90, limit_w=950)
