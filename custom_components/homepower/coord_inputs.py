@@ -209,11 +209,36 @@ class InputsMixin:
         self.grid_source, self.grid_age_s, self.grid_source_key = "", None, ""
         # set up but silent just now (a sensor unavailable, a meter or battery not answering): said so, not "pick one" (#536)
         # (only the sources in the user's order: one left out is not set up for the grid)
-        order = set(s.grid_order)
-        self.grid_silent = ([s.grid_entity or s.grid_export_entity] if "sensor" in order and (s.grid_entity or s.grid_export_entity) else []) \
-            + [m["name"] for m, _src in self.meters if "meter" in order and any(c.get("role") == "grid" for c in m.get("channels") or [])] \
-            + [cfgs[did].name for did, _a in self._house_batteries(actuals, True) if "battery" in order]
+        self.grid_silent = self._grid_silent(actuals, cfgs)
         return None
+
+    def _grid_silent(self, actuals: dict[str, Actual], cfgs: dict[str, Any]) -> list[str]:
+        """The grid sources in the user's order that are set up but gave nothing this cycle, by name, in that order (#536,
+        #539: every kind, a Glow display, an IHD-tab meter reader and an EcoFlow cloud figure too)."""
+        s, m = self.settings, self.manager
+        out: list[str] = []
+        for name in s.grid_order:
+            if name == "sensor" and (s.grid_entity or s.grid_export_entity):
+                out.append(s.grid_entity or s.grid_export_entity)
+            elif name == "meter":
+                out += [x["name"] for x, _src in self.meters if any(c.get("role") == "grid" for c in x.get("channels") or [])]
+            elif name in ("battery", "cloud"):
+                out += [cfgs[did].name for did, _a in self._house_batteries(actuals, name == "battery")]
+            elif name == "glow":
+                gl = getattr(self, "glow_local", None)
+                g = self._glow()
+                # (its local feed has sent before, the IHD tab has a Glow account, or the Glow integration's power sensor is
+                # used in place of a picked sensor)
+                if (gl is not None and gl.at is not None) or getattr(m, "glow", None) is not None or (
+                        (g.get("power") or g.get("usage")) and not (s.grid_entity or s.grid_export_entity)):
+                    out.append("Glow display")
+            elif name == "ihd":
+                from .ihd_geo import NAME as GEO
+                from .ihd_tibber import NAME as TIBBER
+                for attr in ("homewizard", "octopus"):
+                    out += [str(x.name) for x in (getattr(getattr(m, attr, None), "meters", None) or [])]
+                out += [n for attr, n in (("tibber", TIBBER), ("geo", GEO)) if getattr(m, attr, None) is not None]
+        return list(dict.fromkeys(out))
 
     def _house_batteries(self, actuals: dict[str, Actual], local: bool) -> list[tuple[str, Actual]]:
         """The batteries whose grid reading may stand for the whole house, those you said measure it first (then the ones

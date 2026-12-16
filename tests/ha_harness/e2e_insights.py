@@ -171,6 +171,33 @@ async def main():
     coord.adapters[0].read = down
     await coord._async_update_data()
     assert coord.last_grid is None and coord.grid_silent == ["A"], coord.grid_silent     # the sensor is not in the order: not named
+    # every kind of source is named while silent: IHD-tab readers, a Glow display, an EcoFlow cloud figure (#539)
+    from types import SimpleNamespace as _NS
+    none = lambda *a, **k: None
+    saved = {k: getattr(mgr, k) for k in ("homewizard", "octopus", "tibber", "geo", "glow")}
+    mgr.homewizard = _NS(meters=[_NS(name="P1 kitchen")], power_w=none)
+    mgr.octopus = _NS(meters=[_NS(name="Octopus Home Mini")], power_w=none)
+    mgr.tibber, mgr.geo = _NS(power_w=none), None
+    mgr.glow = _NS(power_w=none)
+    coord.apply_settings({"grid_import_entity": "sensor.my_grid", "grid_order": "ihd,glow,battery"})
+    await coord._async_update_data()
+    assert coord.last_grid is None and coord.grid_silent == ["P1 kitchen", "Octopus Home Mini", "Tibber Pulse", "Glow display", "A"], coord.grid_silent
+    mgr.homewizard = mgr.octopus = mgr.tibber = mgr.glow = None
+    mgr.geo = _NS(power_w=none)
+    real_glow = coord._glow
+    coord.apply_settings({"grid_order": "ihd,glow"})                       # no sensor picked: the Glow integration's power used
+    coord._glow = lambda: {"power": "sensor.glow_power"}
+    assert coord._grid_silent({}, {}) == ["geo display", "Glow display"], coord._grid_silent({}, {})
+    coord._glow = lambda: {}
+    assert coord._grid_silent({}, {}) == ["geo display"]                    # no Glow of any kind: not named
+    coord._glow = real_glow
+    real_hb = coord._house_batteries
+    coord._house_batteries = lambda acts, local: [] if local else [("a", None)]
+    coord.apply_settings({"grid_order": "cloud,battery,-ihd,-meter"})
+    assert coord._grid_silent({}, {"a": _NS(name="Stream")}) == ["Stream"]
+    coord._house_batteries = real_hb
+    for k, v in saved.items():
+        setattr(mgr, k, v)
     coord.adapters[0].read = real_read
     coord.apply_settings({"grid_import_entity": "sensor.my_grid", "grid_order": "glow,cloud"})
     # a battery that only measures itself never supplies the house reading (the default for this plug-in model)
