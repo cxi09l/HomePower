@@ -5,6 +5,7 @@ import asyncio
 import base64
 import types
 from contextlib import asynccontextmanager
+from datetime import date
 
 import aiohttp
 import pytest
@@ -13,6 +14,7 @@ from hp.core import ecoflow_app as happ
 from hp.drivers import ecoflow_app_cloud as C
 
 E = app.encode
+DAY = date(2026, 12, 16)
 SN_ES, SN_UX = "ES00000000000001", "UX00000000000001"
 
 
@@ -121,7 +123,7 @@ def test_weekly_once_and_past_midnight():
     assert [(s.start_min, s.end_min) for s in days[1]] == [(0, 120), (600, 660)]
     # a task that runs over midnight clashes with one early the next day
     new = b.tasks[1].changed(enabled=True, start=60, end=90, soc=100, limit_w=0)
-    assert app.clash(b.tasks, new) is b.tasks[0]
+    assert app.clash(b.tasks, new, DAY) is b.tasks[0]
     assert app.Task("bkw", []).times == (0, 1440)
     # one set in the app to run past midnight can be switched off here, its times left alone
     off, _, _ = app.change(b, 1, {"enabled": False, "start": "23:00", "end": "02:00", "soc": 100, "limit_w": 1000})
@@ -132,14 +134,14 @@ def test_one_off_tasks_clash_on_their_day_only():
     from datetime import date, timedelta
     pack = lambda d: d.day | d.month << 5 | d.year << 9  # noqa: E731
     once = lambda n, d, a=600, b=660: E([(2, 0, n), (3, 0, 1), (5, 0, 4), (6, 0, pack(d)), (7, 2, packed((a, b)))])  # noqa: E731
-    soon = date.today() + timedelta(days=3)
+    today, soon = DAY, DAY + timedelta(days=3)
     b = app.Battery(SN_ES, "x")
-    app.read_report(b, es_report([once(1, soon), bkw_row(2, 0, 60), once(3, date.today() - timedelta(days=4)), once(4, soon + timedelta(days=7))]))
+    app.read_report(b, es_report([once(1, soon), bkw_row(2, 0, 60), once(3, today - timedelta(days=4)), once(4, soon + timedelta(days=7))]))
     one, daily, past, later = b.tasks
     assert one.once == soon and daily.once is None and app.Task("bkw", [(5, 0, 4), (6, 0, 0)]).once is None
     over = daily.changed(enabled=True, start=630, end=700, soc=100, limit_w=0)
-    assert app.clash([one], over) is one and app.clash([past], over) is None                  # (a day gone by does not count)
-    assert app.clash([later], one) is None                                                   # (the same weekday, another date)
+    assert app.clash([one], over, today) is one and app.clash([past], over, today) is None                  # (a day gone by does not count)
+    assert app.clash([later], one, today) is None                                                   # (the same weekday, another date)
 
 
 def test_a_damaged_task_is_still_shown():
@@ -169,7 +171,7 @@ def test_a_change_checked_and_built():
     assert [t.index for t in sent] == [4, 1, 2, 6, 3] and sent[1].limit_w == 950 and app.encode(sent[0].row) == ES_ROWS[0]
     # switched off, and a limit of 0 (none): an end of 00:00 is midnight; a switched-off task never clashes
     off, _, _ = app.change(es, 3, {"enabled": False, "start": "22:00", "end": "00:00", "soc": 100, "limit_w": 0})
-    assert not off.enabled and off.times == (1320, 1440) and off.limit_w is None and app.clash(es.tasks, off) is None
+    assert not off.enabled and off.times == (1320, 1440) and off.limit_w is None and app.clash(es.tasks, off, DAY) is None
     # a discharge keeps its level and limit (it has none)
     dis, _, _ = app.change(es, 2, {"enabled": True, "start": "07:30", "end": "16:00"})
     assert dis.soc is None and not dis.charge

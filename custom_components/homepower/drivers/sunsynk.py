@@ -40,10 +40,10 @@ control first, and check the program slots in the inverter's menu.
 from __future__ import annotations
 from typing import Any
 
-import datetime as dt
 import math
 
 from ..core.models import Actual, Desired, Mode
+from .stamp import stamp
 from .vendor_modbus import VendorModbusDriver, pct, s16, text, u32
 
 MAPS: dict[str, dict[str, Any]] = {
@@ -106,8 +106,8 @@ class SunsynkDriver(VendorModbusDriver):
         r = await self.optional(self.holding, 22, 3)
         if r and 0 <= (r[1] & 0xFF) < 24 and 0 <= (r[2] >> 8) < 60:
             return (r[1] & 0xFF) * 100 + (r[2] >> 8)
-        now = dt.datetime.now()
-        return now.hour * 100 + now.minute
+        now = stamp()                   # (Home Assistant's zone: the system's may be left on UTC)
+        return int(now[11:13]) * 100 + int(now[14:16])
 
     async def _flow(self) -> dict[str, Any]:
         m = self._m()

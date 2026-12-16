@@ -348,11 +348,11 @@ def read_report(bat: Battery, msg: Message) -> bool:
 
 # ------------------------------------------------------------------ changing a task
 
-def _spans(t: Task, a: int, b: int) -> list[tuple[int, int, int]]:
+def _spans(t: Task, a: int, b: int, today: date) -> list[tuple[int, int, int]]:
     """(weekday, start, end) the task covers; one crossing midnight goes on into the next day. A one-off task: the weekday of
     its date, unless that has passed."""
     out = []
-    for d in t.days or ([t.once.weekday()] if t.once is not None and t.once >= date.today() else []):
+    for d in t.days or ([t.once.weekday()] if t.once is not None and t.once >= today else []):
         if b > a:
             out.append((d, a, b))
         else:
@@ -362,15 +362,15 @@ def _spans(t: Task, a: int, b: int) -> list[tuple[int, int, int]]:
     return out
 
 
-def clash(tasks: list[Task], new: Task) -> Task | None:
+def clash(tasks: list[Task], new: Task, today: date) -> Task | None:
     """Another task switched on that the new one would overlap (the batteries accept it, so HomePower must not)."""
     if not new.enabled:
         return None
-    mine = _spans(new, *new.times)
+    mine = _spans(new, *new.times, today)
     for t in tasks:
         if t.index == new.index or not t.enabled or (t.once and new.once and t.once != new.once):
             continue
-        for d, a, b in _spans(t, *t.times):
+        for d, a, b in _spans(t, *t.times, today):
             if any(d == e and a < y and x < b for e, x, y in mine):
                 return t
     return None
@@ -386,7 +386,7 @@ def _minutes(value: Any) -> int:
     return h * 60 + m
 
 
-def change(bat: Battery, index: int, raw: dict[str, Any]) -> tuple[Task, bytes, int]:
+def change(bat: Battery, index: int, raw: dict[str, Any], today: date | None = None) -> tuple[Task, bytes, int]:
     """The task as changed and the message that changes it (and its command): ValueError, in words, when it cannot be."""
     if not bat.tasks or bat.family not in ROW:
         raise ValueError("this battery's schedule has not been read yet: press Refresh")
@@ -404,7 +404,7 @@ def change(bat: Battery, index: int, raw: dict[str, Any]) -> tuple[Task, bytes, 
         if not 0 <= limit <= 20000:
             raise ValueError("the grid charging limit must be 0 to 20000 W")
     new = old.changed(enabled=bool(raw.get("enabled")), start=start, end=end, soc=soc, limit_w=limit)
-    other = clash(bat.tasks, new)
+    other = clash(bat.tasks, new, today or date.today())
     if other is not None:
         a, b = other.times
         raise ValueError(f"it would overlap task {other.index} ({hhmm(a)}–{hhmm(b)}): tasks must not overlap")

@@ -13,11 +13,13 @@ import time
 import uuid
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from datetime import date
 from typing import Any, Protocol
 
 import aiohttp
 
 from ..core import ecoflow_app as app
+from .stamp import stamp
 
 TIMEOUT_S = 20
 
@@ -222,7 +224,8 @@ class EcoFlowAppCloud:
         """Change one task, and wait for the battery to show it (ValueError: it cannot be; EcoFlowAppError: not shown).
         The battery is asked for its tasks first: what was read before may be half an hour old, and an ES5000 is sent its
         whole list, so a change made in the app since then would be undone."""
-        new, _, _ = app.change(bat, index, raw)           # (one that cannot be is refused without connecting)
+        today = date.fromisoformat(stamp()[:10])
+        new, _, _ = app.change(bat, index, raw, today)           # (one that cannot be is refused without connecting)
         was = bat.tasks or []
         problem: ValueError | None = None
         refused: list[str] = []
@@ -248,7 +251,7 @@ class EcoFlowAppCloud:
                 seen, now = (next((t for t in ts if t.index == index), None) for ts in (was, bat.tasks or []))
                 if seen and now and not app.same(seen, now):
                     raise ValueError("this task was changed in the EcoFlow app meanwhile, so nothing was sent: close this and look at it again")
-                new, pdata, cmd_id = app.change(bat, index, raw)
+                new, pdata, cmd_id = app.change(bat, index, raw, today)
             except ValueError as err:
                 problem = err
             else:

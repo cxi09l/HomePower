@@ -710,3 +710,15 @@ def test_sigenergy():
     assert p["capacity_wh"] is None and p["max_charge_w"] is None and p["max_discharge_w"] is None
     fake.fail[("i", 30068)] = fake.fail[("i", 30083)] = 2
     assert run(d.probe())["capacity_wh"] is None
+
+
+def test_sunsynk_without_its_clock_goes_by_home_assistants(monkeypatch):
+    """The system's zone can be UTC inside a container: the slot must still be the local one."""
+    from hp.drivers import sunsynk
+    d, _, _ = make(SunsynkDriver)
+
+    async def none(*a):
+        return None
+    monkeypatch.setattr(d, "optional", none)
+    monkeypatch.setattr(sunsynk, "stamp", lambda: "2026-07-01 00:35:10")
+    assert run(d._clock()) == 35
