@@ -106,6 +106,17 @@ async def main():
     await coord._async_update_data(); await asyncio.sleep(0.2)
     coord._notify = real_notify
     assert ("event_low", "", False) in said, said
+    # one battery not reading: the heads-up says so, as the level is of the others only (#552)
+    real_comb = coord._combined
+    coord._combined = lambda acts: {"soc": 12.0, "stored_kwh": 0.6, "online": 1, "total": 2}
+    coord.apply_settings({"notify_low_pct": 20, "notify_full": False})
+    said.clear()
+    coord._notify = spy
+    await coord._check_events(dt_util.now(), 0.0, {}, None)
+    coord._notify, coord._combined = real_notify, real_comb
+    assert ("event_low", "The home battery is low (12%; 1 battery not reading).", True) in said, said
+    coord.apply_settings({"notify_low_pct": 0})
+    await coord._async_update_data(); await asyncio.sleep(0.2)
 
     # --- learned usage feeds an auto goal (until learned it falls back to the target)
     now = dt_util.now()
