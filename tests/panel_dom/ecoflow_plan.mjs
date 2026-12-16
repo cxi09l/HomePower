@@ -102,7 +102,11 @@ check(!$("#eco-soc") && !$("#eco-limit"), "a discharge has no level or limit to 
 await click('[data-act="eco-task-save"]');
 const t2 = sent.filter((m) => m.type === "homepower/ecoflow_app/task").pop();
 check(t2.index === 2 && t2.soc === null && t2.limit_w === null, "a discharge: no level or limit sent");
-el._ecoTaskModal("nope", 1); el._ecoTaskModal(d0.device_id, 99);
+el._ecoTaskModal("#1", 2);
+check(/19 Dec|Dec 19/.test($(".modal .lead").textContent) && !/Some dates/.test($(".modal .lead").textContent), "a one-off task's form names its date (#564)");
+el._closeModal(); el._ecoTaskModal("#1", 1);
+check(/Some dates/.test($(".modal .lead").textContent), "a task on neither weekdays nor a date: 'some dates'");
+el._closeModal(); el._ecoTaskModal("nope", 1); el._ecoTaskModal(d0.device_id, 99);
 check(!$("#eco-on"), "a task no longer there: no form");
 
 // ---- Refresh

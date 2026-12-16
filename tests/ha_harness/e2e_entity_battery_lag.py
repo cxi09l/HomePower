@@ -87,6 +87,18 @@ async def main():
         coord._snap.devices["solis"].last_apply = None
         await coord._async_update_data()
         assert (MODE, DISCHARGE) in inv.sent, inv.sent
+
+        # no Hold, and a charge it is neither charged nor discharged at in a test: said, nothing sent (#565)
+        await mgr.save_device({"device_id": "solis", "name": "Solis", "kind": "custom", "capacity_wh": 10000, "max_charge_w": 5000,
+                               "max_discharge_w": 5000, "min_soc": 95, "control_enabled": True,
+                               "entities": {"soc": "sensor.soc", "power": "sensor.power", "mode": MODE, "set_power": CHG, "set_power_discharge": DIS},
+                               "mode_map": {"auto": NONE, "charge": CHARGE, "discharge": DISCHARGE}})
+        h.hass.states.async_set("sensor.soc", "97")
+        await coord.async_refresh()
+        inv.sent.clear()
+        res = await coord.test_control("solis")
+        assert not res["ok"] and res["steps"][-1]["name"] == "something to try" and "no Hold" in res["steps"][-1]["detail"] and not inv.sent, res
+        assert "solis" not in coord.testing
     finally:
         C.asyncio = real
         await h.stop()
