@@ -20,6 +20,7 @@ from typing import Any
 import asyncio
 
 from .apsystems import _num
+from .local_http import err_words
 
 PORT = 8050
 TIMEOUT_S = 10.0
@@ -50,7 +51,7 @@ class Ez1Client:
         except Ez1Error:
             raise
         except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as err:
-            raise Ez1Error(f"{path}: {str(err) or type(err).__name__}. Is Local Mode switched on in the AP EasyPower app?") from err
+            raise Ez1Error(f"{path}: {err_words(err)}. Is Local Mode switched on in the AP EasyPower app?") from err
         if not isinstance(body, dict):
             raise Ez1Error(f"{path} answered something that is not the EZ1's API")
         if body.get("message") not in (None, "SUCCESS"):

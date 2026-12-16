@@ -23,6 +23,7 @@ import asyncio
 import json
 
 from .apsystems import _num
+from .local_http import err_words
 
 PORT = 80
 TIMEOUT_S = 10.0
@@ -59,7 +60,7 @@ class OpenDtuClient:
                 status = resp.status
                 body = await resp.json(content_type=None) if status == 200 else None
         except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as err:
-            raise OpenDtuError(f"{path}: {str(err) or type(err).__name__}") from err
+            raise OpenDtuError(f"{path}: {err_words(err)}") from err
         if status == 401:
             raise OpenDtuError(f"OpenDTU refused HomePower's login ({path}): check the admin password")
         if status != 200:

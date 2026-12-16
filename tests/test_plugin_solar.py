@@ -215,7 +215,8 @@ def test_the_ez1_client():
     assert run(c.output()) == (None, {"input_w": [None, None]})
     for f, msg in ((Resp(500, {}), "HTTP 500"), (Resp(200, {"message": "FAILED"}), "FAILED"), (Resp(200, ["x"]), "not the EZ1"),
                    (Resp(200, {"data": [1], "message": "SUCCESS"}), "without its data"), (Resp(200, ValueError("bad")), "Local Mode"),
-                   (aiohttp.ClientError("refused"), "refused")):
+                   (aiohttp.ClientError("refused"), "refused"), (asyncio.TimeoutError(), "getOutputData: no answer in time\\. Is Local Mode"),
+                   (aiohttp.ClientError(), "the request failed \\(ClientError\\)")):     # never only the exception's name (#550)
         fake.fail["/getOutputData"] = f
         with pytest.raises(Ez1Error, match=msg):
             run(c.output())
@@ -301,7 +302,7 @@ def test_the_opendtu_client():
     fake.fail["/api/limit/config"] = Resp(200, {"type": "warning", "message": "Invalid inverter"})
     with pytest.raises(OpenDtuError, match="Invalid inverter"):
         run(ok.set_limit("x", 10))
-    for f, msg in ((Resp(500, None), "HTTP 500"), (Resp(200, ["x"]), "not OpenDTU's API"), (aiohttp.ClientError("gone"), "gone")):
+    for f, msg in ((Resp(500, None), "HTTP 500"), (Resp(200, ["x"]), "not OpenDTU's API"), (aiohttp.ClientError("gone"), "gone"), (asyncio.TimeoutError(), "status: no answer in time$")):
         fake.fail["/api/livedata/status"] = f
         with pytest.raises(OpenDtuError, match=msg):
             run(c.live())
