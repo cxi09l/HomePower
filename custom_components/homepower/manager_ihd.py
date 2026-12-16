@@ -34,8 +34,9 @@ TIBBER_UID = "tibber_"        # a Tibber Pulse's sensors: "tibber_<bridge>_<what
 GEO_UID = "geo_"              # a geo display's sensors: "geo_<supply>_<what>"
 PAIR_WAIT_S = 60              # how long the panel waits for the P1 meter's button to be pressed
 PAIR_EVERY_S = 2.0
-# the readers with a login or address kept (manager attributes): the IHD tab's, and the Anker app's schedules (manager_anker.py)
-READERS = ("geo", "tibber", "n3rgy", "octopus", "homewizard", "glow", "anker")
+# the readers with a login or address kept (manager attributes): the IHD tab's, and the Anker and EcoFlow apps' schedules
+# (manager_anker.py, manager_ecoflow_app.py)
+READERS = ("geo", "tibber", "n3rgy", "octopus", "homewizard", "glow", "anker", "ecoflow_app")
 
 
 class IhdMixin:
@@ -54,6 +55,8 @@ class IhdMixin:
         async def _save(self) -> None: ...
 
         def _anker_conf(self) -> dict[str, Any] | None: ...
+
+        def _ecoflow_app_conf(self) -> dict[str, Any] | None: ...
 
     def start_ihd(self, only: str | None = None) -> None:
         """Start the readers set up on the IHD tab (the Glow account, the HomeWizard P1 meters, a Tibber Pulse, geo, an
@@ -74,6 +77,7 @@ class IhdMixin:
         from .ihd_octopus import OctopusAccount
         from .ihd_tibber import TibberPulse
         from .manager_anker import AnkerSchedules
+        from .manager_ecoflow_app import EcoFlowAppSchedules
 
         coord = self.coordinator
         reader: Any = None
@@ -89,11 +93,11 @@ class IhdMixin:
         else:
             conf_of = {"geo": (self._geo_conf, GeoAccount), "tibber": (self._tibber_conf, TibberPulse),
                        "n3rgy": (self._n3_conf, N3rgyAccount), "octopus": (self._octo_conf, OctopusAccount),
-                       "anker": (self._anker_conf, AnkerSchedules)}
+                       "anker": (self._anker_conf, AnkerSchedules), "ecoflow_app": (self._ecoflow_app_conf, EcoFlowAppSchedules)}
             get_conf, cls = conf_of[name]
             conf = get_conf()
             reader = cls(self.hass, conf) if conf is not None else None
-            if name == "anker" and reader is not None:
+            if name in ("anker", "ecoflow_app") and reader is not None:
                 reader.keep = self._save
         setattr(self, name, reader)
         if reader is not None:

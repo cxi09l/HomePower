@@ -290,6 +290,7 @@ HomePower polls: the batteries do not push their readings to Home Assistant (the
 | EcoFlow (local Modbus) | Every 10 seconds, like Anker |
 | Grid reading, price, solar forecast, weather and other entities you chose | Read from Home Assistant's own state each cycle, so they are as fresh as the integration behind them. A grid reading older than 5 minutes is not steered by. |
 | Schedules set in the Anker app ([optional](#schedules-set-in-the-anker-app)) | At start, every 30 minutes, and on *Refresh*; after a failure, 5 minutes later (2 minutes for the first one after a start) |
+| Schedules set in the EcoFlow app ([optional](#schedules-set-in-the-ecoflow-app)) | The same: at start, every 30 minutes, and on *Refresh*. A read takes a few seconds up to about a minute (the STREAM Ultra X sends its schedule only in its full report) |
 | Cheap-rate hours learned from a price sensor's history | Re-checked every 6 hours |
 | Energy, money and plan history | Saved every 5 minutes, and at shutdown |
 
@@ -362,6 +363,35 @@ use in the Anker app (and the account's region).
 This is the one part of HomePower's Anker support that uses Anker's cloud; readings and control stay on your own network.
 Anker does not publish this interface, so an update on their side can stop it working. Other Solarbanks may show their
 schedule too, but only the two models above have been checked.
+
+### Schedules set in the EcoFlow app
+
+Optional, for the **STREAM 5000** (ES5000) and the **STREAM Ultra X**: the Plan tab can show the schedule (the *tasks*)
+you set in the EcoFlow app as that battery's plan, and change a task for you. Press **Add your EcoFlow app login** on the
+Plan tab and enter the email address and password you use in the EcoFlow app. The access and secret keys HomePower reads
+EcoFlow batteries with (EcoFlow's developer API) do not give the schedules, so the app's own login is needed; logging in
+from HomePower does not log the app out.
+
+- On the timeline it works as the Anker schedules above: one plan per battery, the app's tasks in place of HomePower's
+  while HomePower only watches the battery. A battery is matched by the serial number it was added with.
+- *Schedules set in the EcoFlow app*, under the timeline, lists every task (on or off) with **Edit**: switch a task on or
+  off, or change its start, its end, the level it charges to and its grid charging limit. Days, the kind of task (charge
+  or discharge) and adding or deleting tasks stay in the app.
+- **Tasks must not overlap.** The batteries accept overlapping tasks without complaint, so HomePower checks first and
+  refuses a change that would make two tasks that are switched on overlap. A task cannot run on past midnight: end it at
+  00:00 and start the next one then.
+- A change is sent to the battery the way the EcoFlow app sends it, and HomePower waits for the battery to show it (the
+  STREAM 5000 answers at once; the Ultra X shows it in its next full report, within about a minute) before saying it is
+  done. The app shows the change too.
+- If the app has the battery in another mode than its scheduled one, the list says the tasks are not in use and the
+  timeline shows HomePower's plan.
+- What HomePower itself sends to batteries does not depend on any of this. If HomePower controls a battery, its own
+  instructions come first, as they would over a schedule you set in the app.
+- The login is kept in Home Assistant's storage and sent only to EcoFlow; it is not in HomePower's backup files or the
+  debug file. A login that is refused is not tried again until you enter it again.
+
+EcoFlow does not publish this interface (it is the app's own), so an update on their side can stop it working. Other
+EcoFlow batteries are listed if they report a schedule the same way, but only the two models above have been checked.
 
 ## Goals
 

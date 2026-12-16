@@ -56,6 +56,7 @@ VENDOR_DRIVERS: dict[str, tuple[str, str, str]] = {
 }
 from .drivers.modbus_generic import GenericModbusDriver
 from .manager_anker import AnkerMixin
+from .manager_ecoflow_app import EcoFlowAppMixin
 from .manager_details import DetailsMixin
 from .manager_backup import BackupMixin
 from .manager_meters import MetersMixin
@@ -80,7 +81,7 @@ BATTERY_SENSOR_SUFFIXES = ("soc", "power", "solar", "target", "efficiency", "cyc
     f"pv{i}_{kind}" for i in range(1, 9) for kind in ("voltage", "current", "power"))                  # (the PV ones: Anker X1 only)
 
 
-class HomePowerManager(MetersMixin, SocketsMixin, AnkerMixin, IhdMixin, DetailsMixin, BackupMixin):
+class HomePowerManager(MetersMixin, SocketsMixin, AnkerMixin, EcoFlowAppMixin, IhdMixin, DetailsMixin, BackupMixin):
     """Source of truth for user-defined batteries, schedules and goals (JSON dicts, validated)."""
 
     def __init__(self, hass: HomeAssistant) -> None:
@@ -103,6 +104,7 @@ class HomePowerManager(MetersMixin, SocketsMixin, AnkerMixin, IhdMixin, DetailsM
         self.tibber: Any = None
         self.geo: Any = None
         self.anker: Any = None                              # the Anker app's schedules (manager_anker.py, #554)
+        self.ecoflow_app: Any = None                        # the EcoFlow app's schedules (manager_ecoflow_app.py, #558)
         self.ihd_gen = 0                                    # bumped when the Glow sensors are removed
         self.paused = False
         self.backup = False       # manual "backup mode" (keep a reserve)

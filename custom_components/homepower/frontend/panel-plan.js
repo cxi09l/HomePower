@@ -185,12 +185,13 @@ export default (U) => {
   // schedule (which the battery goes back to) fills the time between them.
   _planSegs(d, pv) {
     const own = pv.segments[d.device_id] || [];
-    const b = ((this.live.anker_app || {}).batteries || {})[d.device_id];
+    const eco = ((this.live.ecoflow_app || {}).batteries || {})[d.device_id];
+    const b = ((this.live.anker_app || {}).batteries || {})[d.device_id] || (eco && { ...eco, eco: true });
     if (!b || !b.custom) return { segs: own, app: false };
     const mine = this._ankerRuns(d) ? [] : own, out = [...mine];
     for (const sg of b.segments) {
       let at = Date.parse(sg.start);
-      const end = Date.parse(sg.end), add = (a, z) => { if (z > a) out.push({ ...sg, start: new Date(a).toISOString(), end: new Date(z).toISOString(), anker: true, x1: b.x1 }); };
+      const end = Date.parse(sg.end), add = (a, z) => { if (z > a) out.push({ ...sg, start: new Date(a).toISOString(), end: new Date(z).toISOString(), ...(b.eco ? { eco: true } : { anker: true, x1: b.x1 }) }); };
       for (const o of mine.slice().sort((x, y) => Date.parse(x.start) - Date.parse(y.start))) {
         add(at, Math.min(end, Date.parse(o.start)));
         at = Math.max(at, Date.parse(o.end));
@@ -264,6 +265,104 @@ export default (U) => {
     this._closeModal();
   },
 
+  // ---- the EcoFlow app's own schedules (#558): read through the EcoFlow app's login, and changed from here when asked
+  _ecoSlot(s) {
+    if (s.mode === "charge") return [_t("plan.anker_charge"), s.soc ? _t("plan.anker_up_to", { p0: s.soc }) : "", s.power_w ? _t("plan.eco_grid_limit", { p0: fmtW(s.power_w) }) : ""].filter(Boolean).join(", ");
+    return s.power_w ? `${_t("plan.anker_discharge")} ${_t("plan.at", { p0: fmtW(s.power_w) })}` : _t("plan.eco_discharge_home");
+  },
+
+  _ecoTools() {
+    const a = this.live.ecoflow_app;
+    if (!a || !a.login) return "";
+    return ` <button class="btn sm" data-act="eco-refresh" title="${_t("plan.eco_lead")}" ${this._ecoBusy || a.auth_failed ? "disabled" : ""}><ha-icon icon="mdi:refresh" style="--mdc-icon-size:16px"></ha-icon>${this._ecoBusy ? _t("plan.anker_refreshing") : _t("plan.eco_refresh")}</button>
+        <button class="btn sm" data-act="eco-login"><ha-icon icon="mdi:account-cog" style="--mdc-icon-size:16px"></ha-icon>${_t("plan.eco_login")}</button>`;
+  },
+
+  // every battery's tasks, as the EcoFlow app lists them, each with Edit
+  _ecoNotes() {
+    const a = this.live.ecoflow_app;
+    if (!a) return "";                                   // no EcoFlow battery
+    const p = (txt) => `<p class="sub" style="font-size:12px;color:var(--secondary-text-color)">${txt}</p>`;
+    if (!a.login) return `${p(_t("plan.eco_intro"))}<button class="btn" data-act="eco-login"><ha-icon icon="mdi:login"></ha-icon>${_t("plan.eco_log_in")}</button>`;
+    const days = (ds) => ds.length === 7 ? _t("plan.anker_every_day") : ds.length ? ds.map((d) => DAYS[d]).join(", ") : _t("plan.eco_other_days");
+    const one = (name, b, known) => {
+      const rows = b.tasks.map((t) => `<tr${t.enabled ? "" : ' style="opacity:.55"'}><td>${t.enabled ? _t("plan.eco_on") : _t("plan.eco_off")}</td><td>${esc(days(t.days))}</td><td>${t.start}–${t.end}</td>
+        <td><i class="sw" style="background:${this._ankerMode(t.kind).color}"></i> ${esc(this._ecoSlot({ mode: t.kind, soc: t.soc, power_w: t.kind === "charge" ? t.limit_w : t.home_w }))}</td>
+        <td><button class="btn sm" data-act="eco-edit" data-key="${esc(b.key)}" data-index="${t.index}" ${b.online === false ? "disabled" : ""}>${_t("plan.edit")}</button></td></tr>`).join("");
+      const state = b.scheduled === false ? _t("plan.eco_not_in_use") : known ? "" : _t("plan.anker_not_in_homepower");
+      return `<div style="margin-top:12px"><b>${esc(name)}</b> <span class="sub" style="font-size:12px;color:var(--secondary-text-color)">${state}${b.online === false ? ` ${_t("plan.eco_offline")}` : ""}</span>
+        ${rows ? `<div class="tblw"><table class="tbl"><tr><th></th><th>${_t("plan.anker_days")}</th><th>${_t("plan.anker_time")}</th><th>${_t("plan.anker_what")}</th><th></th></tr>${rows}</table></div>` : p(_t("plan.eco_no_tasks"))}</div>`;
+    };
+    const list = this.data.devices.filter((d) => a.batteries[d.device_id]).map((d) => one(d.name, a.batteries[d.device_id], true)).join("")
+      + a.others.map((b) => one(b.device_name, b, false)).join("");
+    const when = a.read_at ? new Date(a.read_at).toLocaleString(U.loc(), this._tzOpt({ weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })) : "";
+    const read = when ? _t("plan.anker_read_at", { p0: when }) : a.error ? "" : _t("plan.loading");
+    return `${a.error ? `<div class="err">${_t("plan.eco_title")}: ${esc(a.error)}${a.read_at ? `. ${_t("plan.anker_still_showing", { p0: when })}` : ""}</div>` : ""}
+      <details style="margin-top:10px"><summary>${_t("plan.eco_title")}</summary>${p(`${_t("plan.eco_lead")} ${read}`)}${list || (a.read_at ? p(_t("plan.eco_none_found")) : "")}</details>`;
+  },
+
+  _ecoModal() {
+    const a = this.live.ecoflow_app || {};
+    this._openModal(`<div class="overlay"><div class="modal" role="dialog" aria-label="${_t("plan.eco_login_title")}">
+      <h2>${_t("plan.eco_login_title")}</h2><p class="lead">${_t("plan.eco_login_lead")}</p>
+      <div class="f"><label for="eco-user">${_t("plan.anker_email")}</label><input type="email" id="eco-user" maxlength="120" autocomplete="off" value="${esc(a.username || "")}"></div>
+      <div class="f"><label for="eco-pass">${_t("plan.anker_password")}</label><input type="password" id="eco-pass" maxlength="200" autocomplete="new-password" data-lpignore="true" data-1p-ignore placeholder="${a.login ? _t("plan.anker_unchanged") : ""}"></div>
+      <div class="err" id="m-err"></div>
+      <div class="foot"><span>${a.login ? `<button class="btn danger" data-act="eco-remove">${_t("plan.anker_remove")}</button>` : ""}</span><div class="r"><button class="btn" data-act="close">${_t("plan.cancel")}</button>
+        <button class="btn pri" data-act="eco-save">${_t("plan.anker_save")}</button></div></div></div></div>`);
+  },
+
+  _ecoFind(key) {
+    const a = this.live.ecoflow_app || {};
+    return (a.batteries || {})[key] || (a.others || []).find((b) => b.key === key);
+  },
+
+  _ecoTaskModal(key, index) {
+    const b = this._ecoFind(key), t = b && b.tasks.find((x) => x.index === index);
+    if (!t) return;
+    const hm = (v) => v === "24:00" ? "00:00" : v, charge = t.kind === "charge";
+    this._ecoEditing = { key, index };
+    this._openModal(`<div class="overlay"><div class="modal" role="dialog" aria-label="${_t("plan.eco_task_title")}">
+      <h2>${_t("plan.eco_task_title")}</h2><p class="lead">${charge ? _t("plan.anker_charge") : _t("plan.anker_discharge")}, ${esc(t.days.length === 7 ? _t("plan.anker_every_day") : t.days.map((d) => DAYS[d]).join(", "))}. ${_t("plan.eco_task_lead")}</p>
+      <label style="display:flex;gap:8px;align-items:center;margin:8px 0"><input type="checkbox" id="eco-on" ${t.enabled ? "checked" : ""}>${_t("plan.eco_task_on")}</label>
+      <div class="two"><div class="f"><label for="eco-start">${_t("plan.from")}</label><input type="time" id="eco-start" step="60" value="${hm(t.start)}"></div>
+        <div class="f"><label for="eco-end">${_t("plan.to")}</label><input type="time" id="eco-end" step="60" value="${hm(t.end)}"></div></div>
+      ${charge ? `<div class="two"><div class="f"><label for="eco-soc">${_t("plan.eco_charge_to")}</label><input type="number" id="eco-soc" min="1" max="100" value="${t.soc ?? 100}"></div>
+        <div class="f"><label for="eco-limit">${_t("plan.eco_limit")}</label><input type="number" id="eco-limit" min="0" max="20000" step="50" value="${t.limit_w ?? 0}"></div></div>` : ""}
+      <div class="f"><span class="hint">${_t("plan.eco_task_hint")}</span></div>
+      <div class="err" id="m-err"></div>
+      <div class="foot"><span></span><div class="r"><button class="btn" data-act="close">${_t("plan.cancel")}</button>
+        <button class="btn pri" data-act="eco-task-save">${_t("plan.save")}</button></div></div></div></div>`);
+  },
+
+  async _ecoAct(act, t) {
+    const r = this.shadowRoot, v = (id) => (r.getElementById(id) || {}).value || "";
+    const show = (res) => { this.live = { ...this.live, ecoflow_app: res }; };
+    if (act === "eco-login") return this._ecoModal();
+    if (act === "eco-edit") return this._ecoTaskModal(t.dataset.key, +t.dataset.index);
+    if (act === "eco-refresh") {
+      this._ecoBusy = true; this._render();
+      const res = await this._call({ type: "homepower/ecoflow_app/refresh" }, (m) => alert(m), true);
+      this._ecoBusy = false;
+      if (res) show(res);
+      return this._render();
+    }
+    if (act === "eco-remove" && !confirm(_t("plan.eco_remove_confirm"))) return;
+    if (act === "eco-save" && !v("eco-user").trim()) return this._err(_t("plan.eco_enter_login"));
+    let msg;
+    if (act === "eco-task-save") {
+      const e = this._ecoEditing, n = (id) => r.getElementById(id) ? Math.round(+v(id)) : null;
+      msg = { type: "homepower/ecoflow_app/task", key: e.key, index: e.index, enabled: r.getElementById("eco-on").checked, start: v("eco-start"), end: v("eco-end"), soc: n("eco-soc"), limit_w: n("eco-limit") };
+      this._err(_t("plan.eco_sending"));
+    } else msg = act === "eco-remove" ? { type: "homepower/ecoflow_app/remove" } : { type: "homepower/ecoflow_app/save", username: v("eco-user").trim(), password: v("eco-pass") };
+    t.disabled = true;
+    const res = await this._call(msg, null, true);
+    t.disabled = false;
+    if (res === false) return;                            // (why is in the form, which stays open)
+    show(res);
+    this._closeModal();
+  },
+
   _planView() {
     const goals = this.data.goals || [];
     const names = (g) => !g.device_ids.length ? _t("plan.all_batteries") : g.device_ids.map((id) => (this.data.devices.find((d) => d.device_id === id) || {}).name || id).join(", ");
@@ -282,6 +381,10 @@ export default (U) => {
         const segs = plan.segs.map((sg) => {
           const a = Math.max(0, (Date.parse(sg.start) - t0) / span), b = Math.min(1, (Date.parse(sg.end) - t0) / span);
           if (b <= a) return "";
+          if (sg.eco) {
+            const k = this._ankerMode(sg.mode);
+            return `<div class="seg2" title="${_t("plan.eco_app")}: ${esc(this._ecoSlot(sg))}" style="left:${a * 100}%;width:${(b - a) * 100}%;background:${k.color};color:${U.onFill(k.color)}">${b - a > 0.12 ? esc(k.label) : ""}</div>`;
+          }
           if (sg.anker) {
             const k = this._ankerMode(sg.mode);
             return `<div class="seg2" title="${_t("plan.anker_app")}: ${esc(this._ankerSlot(sg, sg.x1))}" style="left:${a * 100}%;width:${(b - a) * 100}%;background:${k.color};color:${U.onFill(k.color)}">${b - a > 0.12 ? esc(k.label) : ""}</div>`;
@@ -291,7 +394,7 @@ export default (U) => {
         }).join("");
         // monitor only: what HomePower's plan would do, but nothing is sent to it, so shown faded (the app's schedule is followed: solid)
         const watch = d.control_enabled === false;
-        return `<div class="row"${watch ? ` title="${plan.app ? _t("plan.anker_row_runs") : _t("plan.monitor_only_control_is_off_for")}"` : ""}><div class="nm">${esc(d.name)}${watch ? _t("plan.monitor_only") : ""}</div><div class="bar"${watch && !plan.app ? ' style="opacity:.4"' : ""}>${segs}<div class="now" style="left:0"></div></div></div>`;
+        return `<div class="row"${watch ? ` title="${plan.app ? (plan.segs.some((s) => s.eco) ? _t("plan.eco_row_runs") : _t("plan.anker_row_runs")) : _t("plan.monitor_only_control_is_off_for")}"` : ""}><div class="nm">${esc(d.name)}${watch ? _t("plan.monitor_only") : ""}</div><div class="bar"${watch && !plan.app ? ' style="opacity:.4"' : ""}>${segs}<div class="now" style="left:0"></div></div></div>`;
       }).join("");
       const hrs = [0, 6, 12, 18, 24].map((h) => `<span>${new Date(t0 + h * 3600e3).toLocaleTimeString(U.loc(), this._tzOpt({ hour: "2-digit", minute: "2-digit" }))}</span>`).join("");
       const conflicts = pv.conflicts.map((c) => `<div class="banner warn">${_t("plan.schedules_clash_on_from_to_give", { p0: c.schedules.map((x) => `"${esc(x)}"`).join(" and "), p1: esc((this.data.devices.find((d) => d.device_id === c.device_id) || {}).name || c.device_id), p2: new Date(c.start).toLocaleString(U.loc(), this._tzOpt({ weekday: "short", hour: "2-digit", minute: "2-digit" })), p3: new Date(c.end).toLocaleTimeString(U.loc(), this._tzOpt({ hour: "2-digit", minute: "2-digit" })) })}</div>`).join("");
@@ -302,7 +405,7 @@ export default (U) => {
     return `<div class="bar-actions"><h2>${_t("plan.goals")}</h2><button class="btn pri" data-act="add-goal"><ha-icon icon="mdi:plus"></ha-icon>${_t("plan.add_goal")}</button></div>
       ${goals.length ? `<div class="grid g-cards">${gcards}</div>` : `<div class="card empty"><ha-icon icon="mdi:target"></ha-icon><h3>${_t("plan.no_goals_yet")}</h3>${_t("plan.be_at_90_by_07_00")}<button class="btn pri" data-act="add-goal">${_t("plan.add_a_goal")}</button></div>`}
       ${this._priceChart()}${this._applianceCard()}
-      <div class="card" style="margin-top:16px"><div class="bar-actions"><h2><ha-icon icon="mdi:timeline-clock"></ha-icon>${_t("plan.what_will_happen_next_24_hours")}</h2><span>${this._ankerTools()}</span></div>${this._tabError ? `<div class="err">${esc(this._tabError)}</div>` : ""}${timeline}${this._ankerNotes()}</div>`;
+      <div class="card" style="margin-top:16px"><div class="bar-actions"><h2><ha-icon icon="mdi:timeline-clock"></ha-icon>${_t("plan.what_will_happen_next_24_hours")}</h2><span>${this._ankerTools()}${this._ecoTools()}</span></div>${this._tabError ? `<div class="err">${esc(this._tabError)}</div>` : ""}${timeline}${this._ankerNotes()}${this._ecoNotes()}</div>`;
   },
 
   // A day (YYYY-MM-DD, the home's clock) in words: today, tomorrow, else its weekday (not the bare date).
@@ -325,6 +428,7 @@ export default (U) => {
       const { segs: all, app } = this._planSegs(d, pv), segs = all.filter((sg) => Date.parse(sg.end) > Date.now());
       const lines = segs.map((sg) => {
         if (sg.anker) return `<li>${hm(sg.start)}–${hm(sg.end)}: <b>${esc(this._ankerSlot(sg, sg.x1))}</b>, ${_t("plan.anker_words")}</li>`;
+        if (sg.eco) return `<li>${hm(sg.start)}–${hm(sg.end)}: <b>${esc(this._ecoSlot(sg))}</b>, ${_t("plan.eco_words")}</li>`;
         const m = MODES[sg.mode] || MODES.hold;
         const pw = sg.power_w ? ` ${_t("plan.at", { p0: fmtW(sg.power_w) })}` : sg.shared_w ? ` ${_t("plan.shared_with_its_other_batteries", { p0: fmtW(sg.shared_w) })}` : "";
         return `<li>${hm(sg.start)}–${hm(sg.end)}: <b>${esc(m.label)}</b>${pw}, ${esc(why(sg.source))}</li>`;
