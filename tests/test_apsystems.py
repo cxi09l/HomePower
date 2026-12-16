@@ -132,7 +132,7 @@ def test_a_command_it_did_not_take_says_why():
     (Resp(200, ["x"]), "not the EZHI's API"),
     (Resp(200, {"message": "FAILED", "data": {}}), "'FAILED'"),
     (Resp(200, {"message": "SUCCESS", "data": "x"}), "without its data"),
-    (asyncio.TimeoutError(), "TimeoutError"),
+    (asyncio.TimeoutError(), "getOutputData: no answer in time"),        # (plain words, never the exception's name, #550)
     (aiohttp.ClientConnectionError("refused"), "refused"),
 ])
 def test_failures_read_as_offline_and_are_said(answer, words):

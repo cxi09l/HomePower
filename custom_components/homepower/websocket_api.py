@@ -15,6 +15,7 @@ from .core.profiles import catalogue
 from .core.serde import ValidationError
 from .core.settings import DEFAULTS, SettingsError, clean
 from .runtime import running_manager
+from .drivers.local_http import err_words
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -738,7 +739,7 @@ async def ws_pushover_test(hass: HomeAssistant, msg: dict[str, Any]) -> Any:
     try:
         return await _coord(hass).pushover_test()
     except Exception as err:  # noqa: BLE001 - a timeout or refused connection is said in the panel, like Pushover's own refusals
-        raise ValidationError(str(err) or type(err).__name__) from err
+        raise ValidationError(err_words(err)) from err
 
 
 @websocket_api.websocket_command({vol.Required("type"): "homepower/pushover/sounds"})

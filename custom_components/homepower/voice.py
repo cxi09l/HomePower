@@ -163,5 +163,6 @@ async def async_apply(hass: HomeAssistant, coord: HomePowerCoordinator, on: bool
             await hass.services.async_call("conversation", "reload", {}, blocking=True)
     except Exception as err:  # noqa: BLE001 - voice is an extra: it must never stop HomePower
         _LOGGER.warning("HomePower voice commands could not be %s", "set up" if on else "removed", exc_info=True)
-        note = f"voice commands could not be {'set up' if on else 'removed'} ({type(err).__name__})"
+        from .drivers.local_http import err_words
+        note = f"voice commands could not be {'set up' if on else 'removed'}: {err_words(err)}"     # (what went wrong, #550)
     return note

@@ -23,6 +23,7 @@ import asyncio
 import logging
 
 from ..core.models import Actual, Desired, DeviceConfig, Mode
+from .local_http import err_words
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -83,7 +84,7 @@ class EzhiDriver:
         except EzhiError:
             raise
         except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as err:
-            raise EzhiError(f"{path}: {str(err) or type(err).__name__}") from err
+            raise EzhiError(f"{path}: {err_words(err)}") from err
         if not isinstance(body, dict):
             raise EzhiError(f"{path} answered something that is not the EZHI's API")
         if body.get("message") not in (None, "SUCCESS"):

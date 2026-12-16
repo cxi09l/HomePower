@@ -196,7 +196,7 @@ def test_ecoflow_cloud_helpers_and_the_http_call(monkeypatch):
         ServerDisconnectedError = type("ServerDisconnectedError", (ClientPayloadError,), {"__str__": lambda self: "Server disconnected"})
         for err, words in ((TimeoutError(), "no answer in 15 s"), (ValueError("x"), "could not be read"),
                            (OSError(), "no connection to EcoFlow's servers \\(check the internet connection\\)$"),
-                           (ClientPayloadError("cut short"), "no connection.*: cut short"), (ServerDisconnectedError(), "no connection.*: Server disconnected"), (RuntimeError(), "RuntimeError$"),
+                           (ClientPayloadError("cut short"), "no connection.*: cut short"), (ServerDisconnectedError(), "no connection.*: Server disconnected"), (RuntimeError(), "the request failed \\(RuntimeError\\)$"),
                            (KeyError("k"), "'k'$")):
             s.reply = err
             with pytest.raises(EcoFlowError, match=words) as ei:

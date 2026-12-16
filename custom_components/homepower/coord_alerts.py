@@ -21,6 +21,7 @@ from .core.rates import RateTable
 from .core.sanity import CHARGING_W, grid_sign_mismatch, judge_grid_sources, mirror_images, offline_hint, readings_disagree, reverse_fix
 from .core.reconcile import Decision
 from .coord_base import (_LOGGER, OFFLINE_ALERT_AFTER_S, PROTECT_ALERT_AFTER_S, UNCONFIRMED_ALERT_AFTER, ACTION_PAUSE, ACTION_HAND_BACK, ACTION_SNOOZE, ACTION_BACKUP, ACTION_HOLD, REPAIR_KINDS, repair_id)
+from .drivers.local_http import err_words
 
 PHONE_TIMEOUT_S = 10.0      # a phone notify service that hangs must not hold up the alerts
 
@@ -338,7 +339,7 @@ class AlertsMixin:
     async def _phone_failed(self, svc: str, err: BaseException) -> None:
         """Alerts could not reach the phone (a mistyped service, a phone app removed): say so once on screen, where alerts still
         arrive, or the owner would wait for a power-cut alert that never comes."""
-        why = str(err) or type(err).__name__
+        why = err_words(err)
         key, nid = self._FAILED[svc == "Pushover"]
         if self._event_state.get(key) == svc:
             return

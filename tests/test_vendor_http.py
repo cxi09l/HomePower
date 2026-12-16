@@ -98,7 +98,7 @@ def test_base(monkeypatch):
     with pytest.raises(LocalApiError, match="down"):
         run(d.request("GET", "/a"))
     s.fail["/a"] = asyncio.TimeoutError()
-    with pytest.raises(LocalApiError, match="TimeoutError"):
+    with pytest.raises(LocalApiError, match="^/a: no answer in time$"):
         run(d.request("GET", "/a"))
     d.ssl = lambda: "ctx"
     s.fail["/a"] = Resp(200, {"ok": 1})

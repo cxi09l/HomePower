@@ -111,7 +111,7 @@ class LocalHttpDriver:
                     except ValueError:
                         data = None
             except (aiohttp.ClientError, asyncio.TimeoutError) as err:
-                raise LocalApiError(f"{path}: {str(err) or type(err).__name__}") from err
+                raise LocalApiError(f"{path}: {err_words(err)}") from err
             finally:
                 self._last_at = time.monotonic()
         if status in (401, 403):

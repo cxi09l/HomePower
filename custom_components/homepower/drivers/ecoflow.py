@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from ..core.models import Actual, Desired, DeviceConfig, Mode
 from .stamp import stamp
+from .local_http import err_words
 
 if TYPE_CHECKING:
     from aiohttp import ClientSession
@@ -105,7 +106,7 @@ def _why_unreached(err: Exception) -> str:
     # (aiohttp's own errors too, whatever their name: no connection, the server hung up, a reply cut short)
     if isinstance(err, OSError) or any(str(c.__module__).startswith("aiohttp") for c in type(err).__mro__):
         return f"no connection to EcoFlow's servers (check the internet connection){f': {err}' if str(err) else ''}"
-    return str(err) or type(err).__name__
+    return err_words(err)
 
 
 def flatten(obj: Any, prefix: str = "") -> dict[str, str]:

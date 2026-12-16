@@ -14,6 +14,7 @@ from .core.meters import KINDS as METER_KINDS, SOLAR_FLOOR_W, MeterReading, ext_
 from .core.models import Actual
 from .core.sanity import REVERSED_MIN_W, cannot_export
 from .coord_base import _LOGGER, OFFLINE_ALERT_AFTER_S, OTHER_SOLAR
+from .drivers.local_http import err_words
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -75,7 +76,7 @@ class CoordMetersMixin:
                 return r
             except Exception as err:  # noqa: BLE001 - one meter can never stop the cycle
                 self._log_failure(f"meter {m['meter_id']}", "could not read the %s %s", "solar inverter" if solar_only(m) else "meter", m["name"])
-                return MeterReading(online=False, error=str(err) or type(err).__name__)
+                return MeterReading(online=False, error=err_words(err))
 
         reads = await asyncio.gather(*(one(m, src) for m, src in meters))
         now = _time.monotonic()

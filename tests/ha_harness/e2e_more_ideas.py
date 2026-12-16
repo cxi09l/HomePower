@@ -253,7 +253,7 @@ async def main():
     real_post = Session.post
     Session.post = lambda self, url, data=None, timeout=None: (_ for _ in ()).throw(TimeoutError())
     r = await call("homepower/pushover/test")
-    assert r[0] == "err" and r[2] == "TimeoutError", r                 # said in the panel, not an internal error
+    assert r[0] == "err" and r[2] == "no answer in time", r                 # said in the panel, not an internal error
     Session.post = real_post
     replies.append((200, {"status": 1}))
     assert (await call("homepower/pushover/test"))[1] == {"via": "api"}
@@ -436,7 +436,7 @@ async def main():
     await V.async_apply(hass, coord, False)                         # nothing there: nothing to do
     real_write, real_remove = V._write, V._remove
     V._write = lambda p: 1 / 0
-    assert "could not be set up" in await V.async_apply(hass, coord, True)
+    assert await V.async_apply(hass, coord, True) == "voice commands could not be set up: division by zero"     # what went wrong (#550)
     V._write = real_write
     V.forget_intents(hass)
     # HomePower deleted: its own sentences go and the agent reloads; someone else's file stays; a failure is only logged

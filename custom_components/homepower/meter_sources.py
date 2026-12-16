@@ -15,6 +15,7 @@ from .core.meter import MeterReader
 from .core.meters import (ANKER_METER_BLOCKS, KINDS, X1_METER_BLOCKS, MeterReading, combine, decode_anker_meter, decode_x1_meter,
                           shelly_channels, word_order)
 from .drivers.modbus import ModbusError, ModbusTcpClient, describe_failure
+from .drivers.local_http import err_words
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -146,7 +147,7 @@ class _HttpSolarSource:
         try:
             power, info = await asyncio.wait_for(self._read(), READ_TIMEOUT_S)
         except Exception as err:  # noqa: BLE001 - the drivers' own errors and anything else: no reading
-            self._last_error = str(err) or type(err).__name__
+            self._last_error = err_words(err)
             self._wait = min(RETRY_MAX_S, max(RETRY_FIRST_S, self._wait * 2))
             self._retry_at = time.monotonic() + self._wait
             return self._asleep(key) or MeterReading(online=False, error=self._last_error)
