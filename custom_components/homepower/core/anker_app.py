@@ -10,9 +10,10 @@ power, soc}]}, its times on the home's clock."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date, datetime, time, timedelta, tzinfo
+from datetime import date, datetime, time, timedelta, timezone, tzinfo
 from typing import Any, Iterable
 
+from .clock import local_at
 from .found import norm_serial
 
 POLL_S = 1800                # a change made in the app is picked up within this
@@ -182,7 +183,7 @@ def x1_plan(data: Any) -> Plan:
 def _at(day: date, minutes: int, tz: tzinfo) -> datetime:
     if minutes == 1440:
         day, minutes = day + timedelta(days=1), 0
-    return datetime.combine(day, time(minutes // 60, minutes % 60), tz)
+    return local_at(day, time(minutes // 60, minutes % 60), tz)      # (a time the clocks skip: the jump)
 
 
 def segments(plan: Plan, now: datetime, hours: int, tz: tzinfo) -> list[dict[str, Any]]:
@@ -190,12 +191,13 @@ def segments(plan: Plan, now: datetime, hours: int, tz: tzinfo) -> list[dict[str
     Nothing when the app has the battery in another mode: its schedule is then not followed."""
     if not plan.custom:
         return []
-    end, day = now + timedelta(hours=hours), now.astimezone(tz).date()
+    now, day = now.astimezone(timezone.utc), now.astimezone(tz).date()         # (real hours, whatever the clocks do)
+    end = now + timedelta(hours=hours)
     out: list[dict[str, Any]] = []
     while _at(day, 0, tz) < end:
         for s in plan.days[day.weekday()]:
             a, b = _at(day, s.start_min, tz), _at(day, s.end_min, tz)
-            if b > now and a < end:
+            if b > now and a < end and a.timestamp() < b.timestamp():      # (not one wholly in the hour the clocks skip)
                 new = {"start": a.isoformat(), "end": b.isoformat(), "mode": s.mode, "power_w": s.power_w, "soc": s.soc}
                 if out and out[-1]["end"] == new["start"] and all(out[-1][k] == new[k] for k in ("mode", "power_w", "soc")):
                     out[-1]["end"] = new["end"]        # (the same thing going on, split at midnight or by the app: one bar)
