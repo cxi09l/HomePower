@@ -43,6 +43,8 @@ must("an unknown battery is named in the message", /No HomePower battery called 
 two.setConfig({ battery: "x1" });
 two.hass = { states: { "sensor.homepower_home_battery": { ...one, last_updated: "t4", attributes: { ...one.attributes, batteries: [{ ...one.attributes.batteries[0], power_w: 5, mode: null, reason: "", capacity_kwh: null }] } } } };
 must("idle, with nothing else known", /Idle/.test(two.shadowRoot.innerHTML) && !/class="why"/.test(two.shadowRoot.innerHTML));
+two.hass = { states: { "sensor.homepower_home_battery": { ...one, last_updated: "t5", attributes: { ...one.attributes, batteries: [{ ...one.attributes.batteries[0], power_w: null }] } } } };
+must("one battery online with no power figure: a dash, not Idle (#551)", /<b>–<\/b><span>now \(no power reading\)<\/span>/.test(two.shadowRoot.innerHTML) && !/Idle/.test(two.shadowRoot.innerHTML), two.shadowRoot.innerHTML.slice(0, 800));
 el.hass = { states: { "sensor.homepower_home_battery": { ...sensor, last_updated: "t9", attributes: { ...sensor.attributes, batteries: [{ name: "Old", soc: 50, power_w: 0, online: true, stale: true }] } } } };
 must("all batteries: the flow is labelled now; a stale battery says so (through the translations)", /<span>now<\/span>/.test(el.shadowRoot.innerHTML) && /50% · 0 W \(stale\)/.test(el.shadowRoot.innerHTML), el.shadowRoot.innerHTML.slice(0, 1500));
 // no battery reading: no flow, never "Idle 0 W" (#544)
