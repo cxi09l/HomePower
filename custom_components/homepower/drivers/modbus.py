@@ -13,11 +13,15 @@ class ModbusError(Exception):
     def __init__(self, msg: str, code: int | None = None, reason: str | None = None) -> None:
         super().__init__(msg)
         self.code = code  # Modbus exception code, if the device answered with one
-        self.reason = reason  # why there was no answer: refused / no_connect / no_reply / closed / garbage
+        self.reason = reason  # why there was no answer: refused / no_connect / no_reply / closed / garbage / out_of_step
 
 
 class _BadReply(OSError):
     """Something answered that is not a Modbus TCP reply."""
+
+
+class _OutOfStep(_BadReply):
+    """A Modbus reply, but to another request (a late one, or the battery out of step): a Modbus device all the same (#542)."""
 
 
 _WHY = {
@@ -26,6 +30,7 @@ _WHY = {
     "no_reply": "connected, but the battery did not answer in time",
     "closed": "the battery closed the connection",
     "garbage": "something answered that is not a Modbus device",
+    "out_of_step": "the battery's reply was to another request (a late or mixed-up reply)",
     "unreachable": "the network reports the battery is not there (host unreachable)",
 }
 
@@ -158,14 +163,14 @@ class ModbusTcpClient:
                         raise _BadReply("not a Modbus TCP reply")
                     body = await asyncio.wait_for(self._r.readexactly(length - 1), wait)
                     if tid != self._tid:
-                        raise _BadReply("transaction id mismatch")
+                        raise _OutOfStep("transaction id mismatch")
                     self.reply_s = time.monotonic() - sent
                     self._slow = self.reply_s > self.timeout
                     break
                 except (OSError, asyncio.TimeoutError, asyncio.IncompleteReadError) as err:
                     last, body = err, None
                     if isinstance(err, _BadReply):
-                        reason = "garbage"
+                        reason = "out_of_step" if isinstance(err, _OutOfStep) else "garbage"
                     elif isinstance(err, ConnectionRefusedError):
                         reason = "refused"
                     elif getattr(err, "errno", None) in _UNREACHABLE or getattr(err, "winerror", None) in _UNREACHABLE_WIN:
