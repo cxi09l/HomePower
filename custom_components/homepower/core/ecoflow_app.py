@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import time as _time
 from dataclasses import dataclass
+from datetime import date
 from typing import Any
 
 from .anker_app import Plan, Slot, hhmm
@@ -26,7 +27,7 @@ RETRY_S = 300                # after a failure
 REFRESH_MIN_S = 10           # Refresh pressed again sooner than this: the schedules just read are shown
 READ_WAIT_S = 45             # how long a read waits for the batteries' reports
 CONFIRM_WAIT_S = 120         # how long a change waits for the battery to show it
-ASK_AGAIN_S = 20             # a STREAM's full report asked for again this often while waiting
+ASK_AGAIN_S = 20             # the batteries asked again this often while waiting
 
 # the battery families, by the product type EcoFlow's device list gives
 FAMILIES = {396: "bkw", 56: "stream"}
@@ -38,7 +39,7 @@ ASK_STREAM = bytes.fromhex("b80401")       # ConfigWrite {activeDisplayPropertyF
 
 # where a task's parts are, by family: (isCfg, index, on, in effect, time mode, time parameter, times, charge task)
 ROW = {"bkw": (1, 2, 3, 4, 5, 6, 7, 8), "stream": (2, 3, 4, 5, 8, 9, 10, 11)}
-DAILY, WEEKLY = 1, 2
+DAILY, WEEKLY, ONCE = 1, 2, 4
 NO_END = 65535
 
 
@@ -128,6 +129,11 @@ def _get(fs: list[Field], no: int, default: Any = None) -> Any:
     return next((v for n, _, v in fs if n == no), default)
 
 
+def _num(v: Any) -> int:
+    """A number field's value; 0 for one that came as something else (the formats were worked out, not published)."""
+    return v if isinstance(v, int) else 0
+
+
 def _set(fs: list[Field], no: int, value: int | bytes | None) -> list[Field]:
     """value None: the field left out (a bool's false, as the app sends it)."""
     out = [f for f in fs if f[0] != no]
@@ -203,19 +209,19 @@ class Task:
 
     @property
     def index(self) -> int:
-        return int(_get(self.row, self._at(1), 0))
+        return _num(_get(self.row, self._at(1)))
 
     @property
     def enabled(self) -> bool:
-        return bool(_get(self.row, self._at(2), 0))
+        return bool(_num(_get(self.row, self._at(2))))
 
     @property
     def running(self) -> bool:
-        return bool(_get(self.row, self._at(3), 0))
+        return bool(_num(_get(self.row, self._at(3))))
 
     @property
     def time_mode(self) -> int:
-        return int(_get(self.row, self._at(4), 0))
+        return _num(_get(self.row, self._at(4)))
 
     @property
     def days(self) -> list[int]:
@@ -223,9 +229,18 @@ class Task:
         if self.time_mode == DAILY:
             return list(range(7))
         if self.time_mode == WEEKLY:
-            bits = int(_get(self.row, self._at(5), 0))
+            bits = _num(_get(self.row, self._at(5)))
             return [d for d in range(7) if bits >> d & 1]
         return []
+
+    @property
+    def once(self) -> date | None:
+        """The day a one-off task runs (packed day | month << 5 | year << 9), or None."""
+        v = _num(_get(self.row, self._at(5)))
+        try:
+            return date(v >> 9, v >> 5 & 15, v & 31) if self.time_mode == ONCE else None
+        except (ValueError, OverflowError):
+            return None
 
     @property
     def times(self) -> tuple[int, int]:
@@ -334,9 +349,10 @@ def read_report(bat: Battery, msg: Message) -> bool:
 # ------------------------------------------------------------------ changing a task
 
 def _spans(t: Task, a: int, b: int) -> list[tuple[int, int, int]]:
-    """(weekday, start, end) the task covers; one crossing midnight goes on into the next day."""
+    """(weekday, start, end) the task covers; one crossing midnight goes on into the next day. A one-off task: the weekday of
+    its date, unless that has passed."""
     out = []
-    for d in t.days:
+    for d in t.days or ([t.once.weekday()] if t.once is not None and t.once >= date.today() else []):
         if b > a:
             out.append((d, a, b))
         else:
@@ -352,7 +368,7 @@ def clash(tasks: list[Task], new: Task) -> Task | None:
         return None
     mine = _spans(new, *new.times)
     for t in tasks:
-        if t.index == new.index or not t.enabled:
+        if t.index == new.index or not t.enabled or (t.once and new.once and t.once != new.once):
             continue
         for d, a, b in _spans(t, *t.times):
             if any(d == e and a < y and x < b for e, x, y in mine):
@@ -378,7 +394,7 @@ def change(bat: Battery, index: int, raw: dict[str, Any]) -> tuple[Task, bytes, 
     if old is None:
         raise ValueError(f"the battery has no task {index}: press Refresh, it may have been changed in the app")
     start, end = _minutes(raw.get("start")), _minutes(raw.get("end")) or 1440      # (an end of 00:00 is midnight)
-    if start >= end:
+    if start >= end and (start, end) != old.times:          # (one set so in the app can still be switched off)
         raise ValueError("the task must start before it ends (it cannot run on past midnight)")
     soc = limit = None
     if old.charge:

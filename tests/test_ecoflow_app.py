@@ -123,6 +123,28 @@ def test_weekly_once_and_past_midnight():
     new = b.tasks[1].changed(enabled=True, start=60, end=90, soc=100, limit_w=0)
     assert app.clash(b.tasks, new) is b.tasks[0]
     assert app.Task("bkw", []).times == (0, 1440)
+    # one set in the app to run past midnight can be switched off here, its times left alone
+    off, _, _ = app.change(b, 1, {"enabled": False, "start": "23:00", "end": "02:00", "soc": 100, "limit_w": 1000})
+    assert not off.enabled and off.times == (1380, 120)
+
+
+def test_one_off_tasks_clash_on_their_day_only():
+    from datetime import date, timedelta
+    pack = lambda d: d.day | d.month << 5 | d.year << 9  # noqa: E731
+    once = lambda n, d, a=600, b=660: E([(2, 0, n), (3, 0, 1), (5, 0, 4), (6, 0, pack(d)), (7, 2, packed((a, b)))])  # noqa: E731
+    soon = date.today() + timedelta(days=3)
+    b = app.Battery(SN_ES, "x")
+    app.read_report(b, es_report([once(1, soon), bkw_row(2, 0, 60), once(3, date.today() - timedelta(days=4)), once(4, soon + timedelta(days=7))]))
+    one, daily, past, later = b.tasks
+    assert one.once == soon and daily.once is None and app.Task("bkw", [(5, 0, 4), (6, 0, 0)]).once is None
+    over = daily.changed(enabled=True, start=630, end=700, soc=100, limit_w=0)
+    assert app.clash([one], over) is one and app.clash([past], over) is None                  # (a day gone by does not count)
+    assert app.clash([later], one) is None                                                   # (the same weekday, another date)
+
+
+def test_a_damaged_task_is_still_shown():
+    t = app.Task("bkw", [(2, 2, b"x"), (3, 2, b"x"), (4, 2, b"x"), (5, 2, b"x"), (6, 2, b"x"), (7, 1, b"12345678"), (8, 0, 5)])
+    assert t.view()["index"] == 0 and t.view()["days"] == []
 
 
 def test_a_change_checked_and_built():
@@ -363,24 +385,45 @@ def test_a_change_sent_and_confirmed(quick):
         es = battery("bkw")
 
         def es_answer(sn, m):
+            if m.cmd_id == 37:
+                return [out(SN_ES, es_report())]
             if m.cmd_id == 38:
                 sent = app._get(app.fields(m.pdata), 39)
                 return [out(SN_ES, app.Message(254, 38, False, E([(1, 0, 39), (2, 0, 1), (39, 2, sent)])), ack=True)]
             return None
         link = Link(es_answer)
         new = await C.EcoFlowAppCloud(Session(CERT), "m", "p", auth=auth, connect=connector(link, [])).write(es, 1, raw)
-        assert new.limit_w == 950 and next(t for t in es.tasks if t.index == 1).limit_w == 950 and len(link.sent) == 1
+        assert new.limit_w == 950 and next(t for t in es.tasks if t.index == 1).limit_w == 950 and [m.cmd_id for _, m in link.sent] == [37, 38]
+
+        # what was changed in the app since it was read is kept: the list sent is the battery's, as it is now
+        newer = [bkw_row(6, 960, 1400, charge=False) if n == 3 else r for n, r in enumerate(ES_ROWS)]
+        link = Link(lambda sn, m: [out(SN_ES, es_report(newer))] if m.cmd_id == 37 else es_answer(sn, m))
+        es = battery("bkw")
+        await C.EcoFlowAppCloud(Session(CERT), "m", "p", auth=auth, connect=connector(link, [])).write(es, 1, raw)
+        sent = app.tasks_of("bkw", app._get(app.fields(link.sent[1][1].pdata), 39))
+        assert next(t for t in sent if t.index == 6).times == (960, 1400) and next(t for t in sent if t.index == 1).limit_w == 950
+        # the task itself changed there meanwhile: nothing is sent
+        newer = [bkw_row(1, 60, 440) if n == 1 else r for n, r in enumerate(ES_ROWS)]
+        link = Link(lambda sn, m: [out(SN_ES, es_report(newer))])
+        with pytest.raises(ValueError, match="changed in the EcoFlow app meanwhile"):
+            await C.EcoFlowAppCloud(Session(CERT), "m", "p", auth=auth, connect=connector(link, [])).write(battery("bkw"), 1, raw)
+        assert [m.cmd_id for _, m in link.sent] == [37]
+        # an ES5000 that does not send its list: nothing is sent either (its whole list would be)
+        link = Link(lambda sn, m: None)
+        with pytest.raises(happ.EcoFlowAppError, match="^the battery did not send its tasks"):
+            await C.EcoFlowAppCloud(Session(CERT), "m", "p", auth=auth, connect=connector(link, [])).write(battery("bkw"), 1, raw)
+        assert {m.cmd_id for _, m in link.sent} == {37}
         # refused by the battery
-        refuse = Link(lambda sn, m: [out(SN_ES, app.Message(254, 38, False, E([(1, 0, 39), (2, 0, 3)])), ack=True)])
+        refuse = Link(lambda sn, m: [out(SN_ES, es_report())] if m.cmd_id == 37 else [out(SN_ES, app.Message(254, 38, False, E([(1, 0, 39), (2, 0, 3)])), ack=True)])
         with pytest.raises(happ.EcoFlowAppError, match="refused the change"):
             await C.EcoFlowAppCloud(Session(CERT), "m", "p", auth=auth, connect=connector(refuse, [])).write(battery("bkw"), 1, raw)
         # the Ultra X: no answer; its full report shows the change
         ux = battery("stream")
         changed = [r if n != 3 else ux_row(4, 1080, 1290, on=0, limit=1100) for n, r in enumerate(UX_ROWS)]
-        link = Link(lambda sn, m: [out(SN_UX, ux_report(changed))] if m.pdata == app.ASK_STREAM else None)
+        link = Link(lambda sn, m: [out(SN_UX, ux_report(changed if len(link.sent) > 2 else UX_ROWS))] if m.pdata == app.ASK_STREAM else None)
         await C.EcoFlowAppCloud(Session(CERT), "m", "p", auth=auth, connect=connector(link, [])).write(
             ux, 4, {"enabled": False, "start": "18:00", "end": "21:30", "soc": 100, "limit_w": 1100})
-        assert [m.cmd_id for _, m in link.sent][:2] == [17, 17] and app.fields(link.sent[0][1].pdata)[1][0] == 595
+        assert [m.cmd_id for _, m in link.sent] == [17, 17, 17] and app.fields(link.sent[1][1].pdata)[1][0] == 595
         # never shown
         silent = Link(lambda sn, m: None)
         with pytest.raises(happ.EcoFlowAppError, match="did not show the change"):
@@ -417,7 +460,8 @@ def test_the_aiomqtt_link(monkeypatch):
         def messages(self):
             async def gen():
                 yield types.SimpleNamespace(topic="t/1", payload=b"one")
-                await asyncio.sleep(10)
+                await asyncio.sleep(0.05)
+                raise OSError("dropped")
             return gen()
 
     monkeypatch.setitem(__import__("sys").modules, "aiomqtt", types.SimpleNamespace(Client=Client))
@@ -428,7 +472,26 @@ def test_the_aiomqtt_link(monkeypatch):
             await link.subscribe(["t/1"])
             await link.publish("t/2", b"x")
             assert await link.recv(1) == ("t/1", b"one") and await link.recv(0.01) is None
+            with pytest.raises(ConnectionError):          # the connection dropped: said at once, not waited out
+                await link.recv(5)
         c = made[0]
         assert (c.host, c.port, c.kw["username"], c.kw["identifier"]) == ("broker", 8883, "a", "ANDROID_X_42") and c.kw["tls_context"]
         assert c.subs == [("t/1", 1)] and c.pubs == [("t/2", b"x", 1)]
+    asyncio.run(go())
+
+
+def test_a_chatty_battery_does_not_stop_the_other_being_asked_again(quick):
+    async def go():
+        def answer(sn, m):
+            if sn == SN_ES:
+                return [out(SN_ES, es_report())]
+            return [out(SN_UX, ux_report())] if sum(t.split("/")[3] == SN_UX for t, _ in link.sent) > 1 else None
+
+        class Chatty(Link):
+            async def recv(self, timeout):
+                await asyncio.sleep(0)
+                return self.queue.pop(0) if self.queue else out(SN_ES, app.Message(254, 50, False, b""))       # never quiet
+        link = Chatty(answer)
+        c = C.EcoFlowAppCloud(Session(DEVICES, CERT), "m", "p", auth={"token": "t", "user_id": "42"}, connect=connector(link, []))
+        assert all(b.tasks for b in (await c.read())[:2])
     asyncio.run(go())

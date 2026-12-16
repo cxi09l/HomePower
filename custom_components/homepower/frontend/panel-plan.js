@@ -330,7 +330,7 @@ export default (U) => {
     const hm = (v) => v === "24:00" ? "00:00" : v, charge = t.kind === "charge";
     this._ecoEditing = { key, index };
     this._openModal(`<div class="overlay"><div class="modal" role="dialog" aria-label="${_t("plan.eco_task_title")}">
-      <h2>${_t("plan.eco_task_title")}</h2><p class="lead">${charge ? _t("plan.anker_charge") : _t("plan.anker_discharge")}, ${esc(t.days.length === 7 ? _t("plan.anker_every_day") : t.days.map((d) => DAYS[d]).join(", "))}. ${_t("plan.eco_task_lead")}</p>
+      <h2>${_t("plan.eco_task_title")}</h2><p class="lead">${charge ? _t("plan.anker_charge") : _t("plan.anker_discharge")}, ${esc(t.days.length === 7 ? _t("plan.anker_every_day") : t.days.map((d) => DAYS[d]).join(", ") || _t("plan.eco_other_days"))}. ${_t("plan.eco_task_lead")}</p>
       <label style="display:flex;gap:8px;align-items:center;margin:8px 0"><input type="checkbox" id="eco-on" ${t.enabled ? "checked" : ""}>${_t("plan.eco_task_on")}</label>
       <div class="two"><div class="f"><label for="eco-start">${_t("plan.from")}</label><input type="time" id="eco-start" step="60" value="${hm(t.start)}"></div>
         <div class="f"><label for="eco-end">${_t("plan.to")}</label><input type="time" id="eco-end" step="60" value="${hm(t.end)}"></div></div>

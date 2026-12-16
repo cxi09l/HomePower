@@ -35,12 +35,16 @@ class _AioLink:
 
     def __init__(self, client: Any) -> None:
         self.client = client
-        self.queue: asyncio.Queue[tuple[str, bytes]] = asyncio.Queue()
+        self.queue: asyncio.Queue[tuple[str, bytes] | None] = asyncio.Queue()       # (None: the connection is gone)
         self.task = asyncio.get_running_loop().create_task(self._pump())
 
     async def _pump(self) -> None:
-        async for msg in self.client.messages:
-            self.queue.put_nowait((str(msg.topic), bytes(msg.payload)))
+        try:
+            async for msg in self.client.messages:
+                self.queue.put_nowait((str(msg.topic), bytes(msg.payload)))
+        except Exception:  # noqa: BLE001 - dropped: recv() says so, rather than waiting for answers that cannot come
+            pass
+        self.queue.put_nowait(None)
 
     async def subscribe(self, topics: list[str]) -> None:
         await self.client.subscribe([(t, 1) for t in topics])
@@ -50,9 +54,12 @@ class _AioLink:
 
     async def recv(self, timeout: float) -> tuple[str, bytes] | None:
         try:
-            return await asyncio.wait_for(self.queue.get(), max(0.0, timeout))
+            got = await asyncio.wait_for(self.queue.get(), max(0.0, timeout))
         except asyncio.TimeoutError:
             return None
+        if got is None:
+            raise ConnectionError("the connection dropped")
+        return got
 
 
 @asynccontextmanager
@@ -158,6 +165,8 @@ class EcoFlowAppCloud:
             async with self.connect(cert, f"ANDROID_{str(uuid.uuid4()).upper()}_{self.auth['user_id']}") as link:
                 await link.subscribe([t for sn in sns for t in (self._topics(sn)[0], self._topics(sn)[2])])
                 yield link
+        except app.EcoFlowAppError:
+            raise
         except Exception as err:  # noqa: BLE001 - refused, dropped, aiomqtt missing...: said in words
             raise app.EcoFlowAppError(f"could not reach the batteries through EcoFlow ({type(err).__name__})") from err
 
@@ -172,18 +181,19 @@ class EcoFlowAppCloud:
 
     async def _wait(self, link: Link, found: list[app.Battery], done: Callable[[], bool], seconds: float,
                     on_msg: Callable[[app.Battery, app.Message], None] | None = None) -> None:
-        """Take in what the batteries send until done() or the time is up; a STREAM still owing its report is asked again."""
+        """Take in what the batteries send until done() or the time is up, asking them again now and then (however much
+        else arrives meanwhile)."""
         by_sn = {b.sn: b for b in found}
-        end = asked = time.monotonic()
-        end += seconds
+        asked = time.monotonic()
+        end = asked + seconds
         while not done() and (left := end - time.monotonic()) > 0:
-            got = await link.recv(min(left, app.ASK_AGAIN_S))
+            if time.monotonic() - asked >= app.ASK_AGAIN_S:
+                asked = time.monotonic()
+                for b in found:
+                    if b.online:
+                        await self._ask_report(link, b)
+            got = await link.recv(min(left, max(0.0, asked + app.ASK_AGAIN_S - time.monotonic())))
             if got is None:
-                if time.monotonic() - asked >= app.ASK_AGAIN_S:
-                    asked = time.monotonic()
-                    for b in found:
-                        if b.family == "stream" and b.online:
-                            await self._ask_report(link, b)
                 continue
             topic, payload = got
             parts = topic.strip("/").split("/")
@@ -209,8 +219,12 @@ class EcoFlowAppCloud:
         return found
 
     async def write(self, bat: app.Battery, index: int, raw: dict[str, Any]) -> app.Task:
-        """Change one task, and wait for the battery to show it (ValueError: it cannot be; EcoFlowAppError: not shown)."""
-        new, pdata, cmd_id = app.change(bat, index, raw)
+        """Change one task, and wait for the battery to show it (ValueError: it cannot be; EcoFlowAppError: not shown).
+        The battery is asked for its tasks first: what was read before may be half an hour old, and an ES5000 is sent its
+        whole list, so a change made in the app since then would be undone."""
+        new, _, _ = app.change(bat, index, raw)           # (one that cannot be is refused without connecting)
+        was = bat.tasks or []
+        problem: ValueError | None = None
         refused: list[str] = []
 
         def heard(b: app.Battery, msg: app.Message) -> None:
@@ -226,11 +240,25 @@ class EcoFlowAppCloud:
             return bool(refused) or any(t.index == index and app.same(t, new) for t in bat.tasks or [])
 
         async with self._session([bat.sn]) as link:
-            await self._send(link, bat, pdata, cmd_id)
-            if bat.family == "stream":
-                await asyncio.sleep(2)
-                await self._ask_report(link, bat)
-            await self._wait(link, [bat], shown, app.CONFIRM_WAIT_S, heard)
+            await self._ask_report(link, bat)
+            await self._wait(link, [bat], lambda: bat.tasks is not was, app.READ_WAIT_S)
+            if bat.tasks is was and bat.family == "bkw":
+                raise app.EcoFlowAppError("the battery did not send its tasks, so nothing was changed: try again in a minute")
+            try:
+                seen, now = (next((t for t in ts if t.index == index), None) for ts in (was, bat.tasks or []))
+                if seen and now and not app.same(seen, now):
+                    raise ValueError("this task was changed in the EcoFlow app meanwhile, so nothing was sent: close this and look at it again")
+                new, pdata, cmd_id = app.change(bat, index, raw)
+            except ValueError as err:
+                problem = err
+            else:
+                await self._send(link, bat, pdata, cmd_id)
+                if bat.family == "stream":
+                    await asyncio.sleep(2)
+                    await self._ask_report(link, bat)
+                await self._wait(link, [bat], shown, app.CONFIRM_WAIT_S, heard)
+        if problem is not None:
+            raise problem
         if refused:
             raise app.EcoFlowAppError(refused[0])
         if not shown():

@@ -1546,7 +1546,7 @@ export default {
  "plan.eco_refresh": "Refresh EcoFlow",
  "plan.eco_remove_confirm": "Remove the EcoFlow app login from HomePower? Its schedules are no longer shown; nothing in the EcoFlow app changes.",
  "plan.eco_row_runs": "Monitor only: HomePower sends it nothing, so this is the schedule set in the EcoFlow app, which the battery follows",
- "plan.eco_sending": "Sending the change and waiting for the battery to show it (up to two minutes)…",
+ "plan.eco_sending": "Sending the change and waiting for the battery to show it (up to three minutes)…",
  "plan.eco_task_hint": "Tasks must not overlap: a change that would is refused. The change is sent to the battery as the EcoFlow app sends it, and shown in the app too.",
  "plan.eco_task_lead": "As set in the EcoFlow app.",
  "plan.eco_task_on": "Task switched on",

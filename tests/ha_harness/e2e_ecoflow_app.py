@@ -186,7 +186,17 @@ async def main():
     await ticked(reader)
     v = mgr.ecoflow_app_view()
     assert v["batteries"]["es"]["custom"] and v["others"][0]["tasks"]
+    assert v["error"] == "1 of 2 batteries did not send a schedule" and reader._next <= time.monotonic() + app.RETRY_S, "said, and tried again soon"
+    # one that has never given a schedule: said, but not asked for it every few minutes; none answered: the last read's time stays
+    reader.batteries, reader._read, read_at, real_bat = [], -1e18, reader.read_at, globals()["bat"]
     STATE["x_answers"] = True
+    globals()["bat"] = lambda sn: app.Battery(sn, "x", "bkw")
+    await reader.poll()
+    assert "2 of 2" in reader.error and reader.read_at == read_at and reader._next > time.monotonic() + app.RETRY_S
+    globals()["bat"] = real_bat
+    reader._read = -1e18
+    await reader.poll()
+    assert reader.error == ""
     print("refresh  : reads again; a battery that did not answer keeps what it said before")
 
     # ---- a failure: said, the schedules read before kept, tried again in five minutes
@@ -202,6 +212,7 @@ async def main():
     STATE["password"], reader.client.auth, reader._read, reader._next = "new", {}, -1e18, 0
     await ticked(reader)
     v, n = mgr.ecoflow_app_view(), len(ASKED)
+    assert "did not accept" in (await call("homepower/ecoflow_app/task", key="es", index=1, enabled=True, start="00:30", end="07:30", soc=90, limit_w=950))[2]
     assert v["auth_failed"] and "did not accept" in v["error"]
     await ticked(reader)
     await call("homepower/ecoflow_app/refresh")

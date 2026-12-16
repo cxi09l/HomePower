@@ -141,6 +141,8 @@ class AnkerMixin:
         if not username or not password:
             raise ValidationError("enter the email address and password you use in the Anker app")
         conf: dict[str, Any] = {"username": username, "password": password, "server": raw.get("server")}
+        if old is not None and (old["username"], old.get("server")) == (username, raw.get("server")) and "last" in old:
+            conf["last"] = old["last"]                    # (what was read before stays shown until it is read again)
         try:
             found = await _client(self.hass, conf, lambda auth: conf.update(auth=dict(auth))).sites()
         except app.AnkerError as err:

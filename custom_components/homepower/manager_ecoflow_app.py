@@ -93,12 +93,26 @@ class EcoFlowAppSchedules:
             try:
                 found = await self.client.read()
                 old = {b.sn: b for b in self.batteries}
+                heard, silent, known = any(b.tasks is not None for b in found), 0, False
                 for b in found:                        # a battery that did not answer this time: what it said before
-                    if b.tasks is None and b.sn in old:
-                        b.family, b.scheduled, b.tasks = b.family or old[b.sn].family, old[b.sn].scheduled, old[b.sn].tasks
-                self.batteries, self._tried, self.error, self._read = found, True, "", time.monotonic()
-                self._next = self._read + app.POLL_S
-                self._kept()
+                    had = old.get(b.sn)
+                    if had is not None:
+                        b.family = b.family or had.family
+                        b.scheduled = had.scheduled if b.scheduled is None else b.scheduled
+                    if b.tasks is None:
+                        b.tasks = had.tasks if had is not None else None
+                        if b.online and b.family:
+                            silent, known = silent + 1, known or b.tasks is not None
+                self.batteries, self._read = found, time.monotonic()
+                if heard or not silent:
+                    self._kept()
+                if silent:                             # said; and tried again soon, unless it has never given one
+                    first = not self._tried
+                    self._failed(app.EcoFlowAppError(f"{silent} of {len(found)} batteries did not send a schedule"))
+                    if not (first or known):
+                        self._next = self._read + app.POLL_S
+                else:
+                    self._tried, self.error, self._next = True, "", self._read + app.POLL_S
             except app.EcoFlowAppError as err:
                 self._failed(err)
         self._tell()
@@ -113,9 +127,12 @@ class EcoFlowAppSchedules:
             bat = next((b for b in self.batteries if b.sn == sn), None)
             if bat is None:
                 raise ValidationError("that battery is no longer in the EcoFlow account: press Refresh")
+            if self.auth_failed:                       # (not tried again with a login refused)
+                raise ValidationError(self.error)
             try:
                 await self.client.write(bat, index, raw)
             except ValueError as err:
+                self._tell()                           # (it may have been changed in the app: shown as it is now)
                 raise ValidationError(str(err)) from err
             except app.EcoFlowAppError as err:
                 self.error = str(err)
@@ -172,6 +189,8 @@ class EcoFlowAppMixin:
         if not username or not password:
             raise ValidationError("enter the email address and password you use in the EcoFlow app")
         conf: dict[str, Any] = {"username": username, "password": password}
+        if old is not None and old["username"] == username and "last" in old:
+            conf["last"] = old["last"]                    # (what was read before stays shown until it is read again)
         try:
             found = await _client(self.hass, conf, lambda auth: conf.update(auth=dict(auth))).batteries()
         except app.EcoFlowAppError as err:
