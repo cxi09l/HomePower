@@ -20,6 +20,7 @@ from __future__ import annotations
 from typing import Any
 
 import asyncio
+import base64
 import json
 
 from .apsystems import _num
@@ -46,16 +47,18 @@ class OpenDtuClient:
         self.session = session
         self.password = password
 
-    def _auth(self) -> Any:
-        import aiohttp
-
-        return aiohttp.BasicAuth("admin", self.password) if self.password else None
+    def _headers(self) -> dict[str, str]:
+        """(the login written out here: aiohttp's own helper for it goes away in its next version; UTF-8, as browsers send it)"""
+        out = {"Connection": "close"}
+        if self.password:
+            out["Authorization"] = "Basic " + base64.b64encode(f"admin:{self.password}".encode()).decode()
+        return out
 
     async def _call(self, method: str, path: str, form: dict[str, str] | None = None) -> Any:
         import aiohttp
 
         try:
-            async with self.session.request(method, self.base + path, data=form, auth=self._auth(), headers={"Connection": "close"},
+            async with self.session.request(method, self.base + path, data=form, headers=self._headers(),
                                             timeout=aiohttp.ClientTimeout(total=TIMEOUT_S)) as resp:
                 status = resp.status
                 body = await resp.json(content_type=None) if status == 200 else None

@@ -258,7 +258,8 @@ class FakeDtu:
                                    {"serial": "116180000002", "name": "East", "reachable": False, "AC": {"0": {"Power": {"v": 100}}}}],
                      "total": {"Power": {"v": 400.0}, "YieldDay": {"v": 1234}, "YieldTotal": {"v": 56.789}}}
 
-    def request(self, method, url, data=None, auth=None, headers=None, timeout=None):
+    def request(self, method, url, data=None, headers=None, timeout=None):
+        auth = (headers or {}).get("Authorization")
         path = url.split(":80", 1)[1]
         self.asked.append((method, path, data, auth))
         if path in self.fail:
@@ -273,7 +274,7 @@ class FakeDtu:
                               for s, p in self.pct.items()} | {"bad": "x", "nosize": {"limit_relative": 5, "max_power": 0}})
         if path == "/api/limit/config":
             body = json.loads(data["data"])
-            if auth is None or auth.password != "secret":
+            if auth != "Basic YWRtaW46c2VjcmV0":         # (admin:secret)
                 return Resp(401, None)
             self.pct[body["serial"]] = body["limit_value"]
             return Resp(200, {"type": "success", "message": "Settings saved!"})
@@ -384,10 +385,12 @@ def test_every_way_in_has_its_page_in_docs_solar():
     import os
     import re
 
+    from pathlib import Path
+
     from core.meters import KINDS, _OTHER_INTEGRATIONS
 
     docs = os.path.join(os.path.dirname(__file__), "..", "docs", "solar")
-    pages = {f: open(os.path.join(docs, f), encoding="utf-8").read() for f in os.listdir(docs) if f.endswith(".md")}
+    pages = {f: Path(docs, f).read_text(encoding="utf-8") for f in os.listdir(docs) if f.endswith(".md")}
     index = pages["README.md"]
     for kind, k in KINDS.items():
         if k.get("limit") or kind == "entities":       # the plug-in solar kinds, and any kit through sensors
