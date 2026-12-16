@@ -145,7 +145,11 @@ class AdviceMixin:
         self.peak_import.add(now, grid_kwh, price, self._cheap_now, usable, causes)
         socks = {s["socket_id"]: (None if (r := self.socket_readings.get(s["socket_id"]) or {}).get("stale") else r.get("w"))
                  for s in self._house_sockets()}
-        self.nights.add(now, self._combined(self.shown_actuals())["soc"], self._house_now(self.shown_actuals()), socks)
+        # the day's highest and lowest level only while every battery reads: with one not reading the level is of the others
+        # and jumps, a false top or bottom for the overnight charge sizing (#553)
+        comb = self._combined(self.shown_actuals())
+        level = comb["soc"] if comb.get("online") == comb.get("total") else None
+        self.nights.add(now, level, self._house_now(self.shown_actuals()), socks)
         self._watch_runs(now, wall, step_s, price)
         self._watch_frost(now, step_s)
         self._watch_extras(now, wall, actuals, price, grid_kwh)
