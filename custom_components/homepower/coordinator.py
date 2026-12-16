@@ -833,8 +833,11 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
                 self._set_release(did, st, False)  # handed back and confirmed
             self._log(did, "verified" if not remaining else f"not yet confirmed: {remaining}")
         except Exception as err:  # noqa: BLE001 - one device must not stop the others
-            st.last_error = str(err)
-            st.last_command["result"] = f"failed: {err}"
+            from .drivers.modbus import describe_failure
+            # plain words for the alert, the phone and the panel (a Modbus failure, not "<ip>:502 unreachable: TimeoutError()",
+            # #549); the log keeps the whole text
+            st.last_error = describe_failure(err)
+            st.last_command["result"] = f"failed: {st.last_error}"
             self._log(did, f"apply failed: {err}")
 
     # ------------------------------------------------------------------ control test
@@ -967,7 +970,8 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
             if ok_back:
                 self._set_release(device_id, self._snap.devices[device_id], False)
         except Exception as err:  # noqa: BLE001 - report, then still try to hand back
-            step("error", False, str(err))
+            from .drivers.modbus import describe_failure
+            step("error", False, describe_failure(err))          # (plain words, #549)
             try:
                 await within(a.apply(Desired(Mode.AUTO)), HANDBACK_TIMEOUT_S)
             except Exception:  # noqa: BLE001
