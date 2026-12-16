@@ -554,8 +554,15 @@ class HomePowerManager(MetersMixin, SocketsMixin, AnkerMixin, EcoFlowAppMixin, I
         return [{"sn": i.get("sn"), "name": i.get("deviceName") or i.get("productName") or i.get("sn"),
                  "online": bool(i.get("online")), "product": i.get("productName")} for i in items if i.get("sn")]
 
+    @staticmethod
+    def _check_shape(raw: dict[str, Any]) -> None:
+        """A battery as sent (a script's, a backup's) whose fields are of the wrong sort: said in words, not a bare error."""
+        if not all(isinstance(raw.get(k, ""), (str, type(None))) for k in ("device_id", "kind")) or not isinstance(raw.get("connection") or {}, dict):
+            raise ValidationError("a battery needs a text id and type, and its connection as a set of fields")
+
     def _with_saved_secret(self, raw: dict[str, Any]) -> dict[str, Any]:
         """When editing, a blank secret key means 'keep the one already stored'."""
+        self._check_shape(raw)
         conn = dict(raw.get("connection") or {})
         old = self.devices.get(raw.get("device_id") or "", {}).get("connection", {})
         for secret in ("secret_key", "password"):
@@ -672,6 +679,7 @@ class HomePowerManager(MetersMixin, SocketsMixin, AnkerMixin, EcoFlowAppMixin, I
         if new and str(raw.get("device_id") or "").strip() in self.devices:
             # adding, not editing: never replace a battery that has the same id (one added meanwhile in another tab, say)
             raise ValidationError("A battery with that name already exists. Give this one a different name.")
+        self._check_shape(raw)
         self._check_new_device(raw)
         raw = self._with_saved_serial(raw)
         d = device_to_dict(device_from_dict(await self._autofill(self._with_saved_secret(raw))))
