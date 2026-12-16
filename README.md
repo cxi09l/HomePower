@@ -338,19 +338,20 @@ Schedules can be added and edited in the panel (Schedules tab) or with the Confi
 
 ### Schedules set in the Anker app
 
-Optional, for the **Solarbank 4 E5000 Pro** and the **X1**: the Plan tab can show the schedule you set in the Anker app,
-beside HomePower's own plan. Press **Add your Anker login** on the Plan tab and enter the email address and password you
+Optional, for the **Solarbank 4 E5000 Pro** and the **X1**: the Plan tab can show the schedule you set in the Anker app as
+that battery's plan. Press **Add your Anker login** on the Plan tab and enter the email address and password you
 use in the Anker app (and the account's region).
 
-- Each battery gets an *Anker app* row on the 24-hour timeline: **solid** while the battery follows the app's schedule
-  (HomePower only watches it, is paused or is in a test run), **faded** while HomePower controls it and its own plan comes
-  first. The *Anker app schedules* card below has the whole week.
+- Each battery has **one** plan on the 24-hour timeline. While HomePower only watches the battery (or is paused), that is
+  the app's schedule, in place of HomePower's. While HomePower controls it, HomePower's instructions come first and the
+  app's schedule fills the time between them, which is when the battery is back under its own control.
+- *Schedules set in the Anker app*, under the timeline, opens the whole week.
 - It is read at every start of Home Assistant, every half hour (so a change made in the app turns up by itself) and when
   you press **Refresh**.
 - It is **read only**. Nothing in the app or the battery is changed, and what HomePower sends to batteries does not depend
   on it: control works as before, with or without the login.
-- If the app has the battery in another mode (self-consumption, smart...), the card says the schedule is not in use and the
-  timeline leaves it out.
+- If the app has the battery in another mode (self-consumption, smart...), the week's list says the schedule is not in use
+  and the timeline shows HomePower's plan.
 - On the X1 a charge slot's power is what it takes from the grid: any solar is charged on top of it.
 - The login is kept in Home Assistant's storage and sent only to Anker, the password encrypted; it is not in HomePower's
   backup files or the debug file. Anker blocks a login for a day after repeated failures, so one that is refused is not

@@ -1,5 +1,6 @@
-// Plan tab: the Anker app's schedules (#554): the offer to log in, the form (a refusal stays in it), each battery's row on the
-// 24-hour timeline (solid while HomePower is not controlling it, faded while it is), the week, Refresh, errors, removal.
+// Plan tab: the Anker app's schedules (#554): the offer to log in, the form (a refusal stays in it), one row for each battery
+// on the 24-hour timeline (the app's schedule in place of HomePower's, or between its instructions while it controls the
+// battery), the week, Refresh, errors, removal.
 import fs from "fs";
 import { JSDOM } from "jsdom";
 import path from "path";
@@ -30,7 +31,8 @@ el.hass = { states: {}, language: "en", connection: { subscribeMessage: () => Pr
   callWS: async (m) => {
     sent.push(m);
     if (m.type === "homepower/get") return clone(get);
-    if (m.type === "homepower/preview") return { segments: {}, conflicts: [], plan: [], prices: [] };
+    if (m.type === "homepower/preview") return { conflicts: [], plan: [], prices: [], segments: Object.fromEntries([d0.device_id, "ctl"].map((id) => [id,
+      [{ start: iso(12), end: iso(13), mode: "discharge", power_w: 700, source: "schedule Mine" }, { start: iso(2), end: iso(4), mode: "discharge", power_w: 500, source: "schedule Mine" }]])) };
     if (m.type.startsWith("homepower/anker/")) { if (refuse) throw new Error(refuse); return clone(answer); }
     return {};
   } };
@@ -41,12 +43,13 @@ let failures = 0;
 const check = (ok, what) => { console.log(ok ? "ok  " : "FAIL", what); if (!ok) failures++; };
 const $ = (s) => el.shadowRoot.querySelector(s), $$ = (s) => [...el.shadowRoot.querySelectorAll(s)], text = () => el.shadowRoot.textContent;
 const click = async (s) => { const b = $(s); if (!b) throw new Error("no " + s); b.click(); await new Promise((r) => setTimeout(r, 30)); };
+const rowOf = (n) => { const r = $$(".tl .row")[n]; return { html: r.innerHTML, segs: [...r.querySelectorAll(".seg2")], titles: [...r.querySelectorAll(".seg2")].map((s) => s.title), text: r.textContent }; };
 const set = (a) => { el.live = { ...el.live, anker_app: clone(a) }; el._render(); };
 
 await click('[data-tab="plan"]');
-check(!/Anker app schedules/.test(text()), "no Anker battery: nothing is offered");
+check(!/Anker app/.test(text()), "no Anker battery: nothing is offered");
 set(offer);
-check(/Anker app schedules/.test(text()) && !!$('[data-act="anker-login"]') && !$('[data-act="anker-refresh"]') && !$(".row.anker"), "an Anker battery and no login: offered");
+check(/Add your Anker login/.test(text()) && !$('[data-act="anker-refresh"]') && rowOf(0).segs.length === 2 && /opacity/.test(rowOf(0).html), "an Anker battery and no login: offered");
 
 // ---- the form
 await click('[data-act="anker-login"]');
@@ -63,16 +66,17 @@ const save = sent.filter((m) => m.type === "homepower/anker/save").pop();
 check(save.username === "me@example.com" && save.password === " s p " && save.server === "eu" && !$("#anker-user"), "saved as typed (the password untouched); the form closes");
 
 // ---- shown by default on the Plan tab
-const rows = $$(".row.anker");
-check(rows.length === 2 && !/opacity/.test(rows[0].innerHTML) && /opacity:\.4/.test(rows[1].innerHTML), "a row for each on the timeline: solid when watched, faded when HomePower controls it");
-check(rows[0].querySelectorAll(".seg2").length === 2 && /Idle \(0 W to the home\)/.test(rows[0].textContent), "what is past is left out; the rest of the day is idle, not Hold");
-check(rows[0].querySelectorAll(".seg2")[1].title === "Charge at 2.49 kW from the grid (plus any solar), up to 98%" && rows[1].querySelectorAll(".seg2")[1].title === "Charge at 2.49 kW, up to 98%", "the X1's power is on top of its solar; the E5000's is not");
-check(/Watched.*follows this schedule/.test(text()) && /Controlled.*its own plan comes first/.test(text()) && /Every day/.test(text()) && /00:00–07:30/.test(text()), "the week, and which plan is in charge");
+let r0 = rowOf(0), r1 = rowOf(1);
+check($$(".tl .row").length === 2, "one row for each battery, not two");
+check(r0.segs.length === 2 && !/Mine/.test(r0.html) && !/opacity/.test(r0.html), "only watched: the app's schedule in place of HomePower's, solid");
+check(/Idle \(0 W to the home\)/.test(r0.text) && r0.titles[1] === "Anker app: Charge at 2.49 kW from the grid (plus any solar), up to 98%", "the rest of the day is idle, not Hold; the X1's power is on top of its solar");
+check(r1.titles.length === 6 && r1.titles.map((t) => /Mine/.test(t) ? "H" : /Idle/.test(t) ? "i" : "c").join("") === "iHicHc" && r1.titles[3] === "Anker app: Charge at 2.49 kW, up to 98%", "controlled: HomePower's instructions, the app's schedule between them");
+check(!$('details[open]') && /Every day/.test(text()) && /00:00–07:30/.test(text()), "the whole week, folded away");
 check(/Home <b>/.test(text()) && /in Smart mode, so this schedule is not in use/.test(text()) && /Sat, Sun|Saturday, Sunday/.test(text()), "a battery not in HomePower by its name; a mode that does not use the schedule says so");
 const words = $$("details").find((x) => x.querySelector("summary").textContent === "In words");
-check((words.textContent.match(/set in the Anker app/g) || []).length === 3, "in words: for the battery HomePower only watches");
+check((words.textContent.match(/set in the Anker app/g) || []).length === 6 && (words.textContent.match(/"Mine"/g) || []).length === 2 && !/nothing is sent/.test(words.textContent), "in words: the same one schedule for each");
 el.data.paused = true; el._render();
-check(!/opacity/.test($$(".row.anker")[1].innerHTML), "HomePower paused: the app's schedule is in charge of every battery");
+check(rowOf(1).segs.length === 2 && !/Mine/.test(rowOf(1).html), "HomePower paused: the app's schedule for every battery");
 el.data.paused = false; el._render();
 
 // ---- Refresh
@@ -80,7 +84,7 @@ answer = { ...read, batteries: { [d0.device_id]: { ...plan, mode: "other", custo
 $('[data-act="anker-refresh"]').click();
 check($('[data-act="anker-refresh"]').disabled && /Reading/.test($('[data-act="anker-refresh"]').textContent), "Refresh: busy while it reads");
 await new Promise((r) => setTimeout(r, 30));
-check(/in another mode/.test(text()) && /No schedule is set in the app/.test(text()) && !$(".row.anker") && !$('[data-act="anker-refresh"]').disabled, "Refresh: what is read now is shown");
+check(/in another mode/.test(text()) && /No schedule is set in the app/.test(text()) && /Mine/.test(rowOf(0).html) && !$('[data-act="anker-refresh"]').disabled, "Refresh: what is read now is shown");
 refuse = "no Anker login is kept";
 await click('[data-act="anker-refresh"]');
 check(alerted === refuse && !$('[data-act="anker-refresh"]').disabled, "a failed Refresh says why");
