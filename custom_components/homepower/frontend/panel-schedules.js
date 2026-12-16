@@ -40,7 +40,7 @@ export default (U) => {
       if (s.season_start) bits.push(`${dm(s.season_start)} → ${dm(s.season_end)}`);
       if (s.priority) bits.push(_t("schedules.priority", { priority: s.priority }));
       return `<div class="card sch ${s.enabled ? "" : "off"}">
-        <label class="switch" title="${_t("schedules.enable_disable")}"><input type="checkbox" data-toggle="${esc(s.id)}" ${s.enabled ? "checked" : ""}><i></i></label>
+        <label class="switch" title="${_t("schedules.enable_disable")}"><input type="checkbox" aria-label="${_t("schedules.enable_disable")}: ${esc(s.name || s.id)}" data-toggle="${esc(s.id)}" ${s.enabled ? "checked" : ""}><i></i></label>
         <div class="meta"><div class="when">${s.all_day ? _t("schedules.all_day") : `${s.start} – ${s.end}`} <span class="chip m" style="background:${m.color};color:${U.onFill(m.color)};vertical-align:middle;margin-left:6px"><ha-icon icon="${m.icon}" style="--mdc-icon-size:14px"></ha-icon>${m.label}</span></div>
           <div style="font-weight:600;margin-top:2px">${esc(s.id)}</div>
           <div class="sub">${esc(names(s))}${bits.length ? " · " + esc(bits.join(" · ")) : ""}</div>
