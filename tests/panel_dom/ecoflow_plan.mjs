@@ -68,6 +68,7 @@ check(save.username === "me@example.com" && save.password === " s p " && !$("#ec
 
 // ---- shown
 const r = row();
+check(/Discharge.*Charge.*max 900 W/.test($$('.tl .row')[0].textContent) && $('[data-act="eco-refresh"]').textContent.trim() === "Refresh EcoFlow", "the limit is on the bar");
 check(!/Mine/.test(r.html) && r.titles.length === 2 && r.titles[1] === "EcoFlow app: Charge, up to 100%, up to 900 W from the grid" && r.titles[0] === "EcoFlow app: Discharge to the home", "the app's tasks in place of HomePower's");
 check(/schedule set in the EcoFlow app/.test(r.title), "monitor only: the row says the app's schedule is followed");
 check(/00:00–07:30/.test(text()) && /Sat, Sun|Saturday, Sunday/.test(text()) && /Off/.test(text()), "the task list: times, days, off");

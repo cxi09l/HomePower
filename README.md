@@ -346,9 +346,11 @@ use in the Anker app (and the account's region).
 - Each battery has **one** plan on the 24-hour timeline. While HomePower only watches the battery (or is paused), that is
   the app's schedule, in place of HomePower's. While HomePower controls it, HomePower's instructions come first and the
   app's schedule fills the time between them, which is when the battery is back under its own control.
+- Each bar has the power set for it (*Charge 1000 W*; *max* where it is a limit, as in the EcoFlow app); a short one has the
+  power alone. Hover over it for the rest.
 - *Schedules set in the Anker app*, under the timeline, opens the whole week.
 - It is read at every start of Home Assistant, every half hour (so a change made in the app turns up by itself) and when
-  you press **Refresh**.
+  you press **Refresh Anker**.
 - What was last read is kept, and shown at once after a restart. If the first read then fails (the network may still be
   starting), it is tried again after 2 minutes, then every 5; until one works the last schedules stay, with when they were read.
 - It is **read only**. Nothing in the app or the battery is changed, and what HomePower sends to batteries does not depend

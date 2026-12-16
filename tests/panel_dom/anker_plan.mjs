@@ -69,8 +69,11 @@ check(save.username === "me@example.com" && save.password === " s p " && save.se
 let r0 = rowOf(0), r1 = rowOf(1);
 check($$(".tl .row").length === 2, "one row for each battery, not two");
 check(r0.segs.length === 2 && !/Mine/.test(r0.html) && !/opacity/.test(r0.html), "only watched: the app's schedule in place of HomePower's, solid");
-check(/Idle \(0 W to the home\)/.test(r0.text) && r0.titles[1] === "Anker app: Charge at 2.49 kW from the grid (plus any solar), up to 98%", "the rest of the day is idle, not Hold; the X1's power is on top of its solar");
-check(r1.titles.length === 6 && r1.titles.map((t) => /Mine/.test(t) ? "H" : /Idle/.test(t) ? "i" : "c").join("") === "iHicHc" && r1.titles[3] === "Anker app: Charge at 2.49 kW, up to 98%", "controlled: HomePower's instructions, the app's schedule between them");
+check(/Idle \(0 W to the home\)/.test(r0.text) && r0.titles[1] === "Anker app: Charge at 2490 W from the grid (plus any solar), up to 98%", "the rest of the day is idle, not Hold; the X1's power is on top of its solar");
+check(r1.titles.length === 6 && r1.titles.map((t) => /Mine/.test(t) ? "H" : /Idle/.test(t) ? "i" : "c").join("") === "iHicHc" && r1.titles[3] === "Anker app: Charge at 2490 W, up to 98%", "controlled: HomePower's instructions, the app's schedule between them");
+const bar = (s) => [".sg-n", ".sg-p", ".sg-l"].map((c) => (s.querySelector(c) || {}).textContent || "").join("|");
+check(bar(r0.segs[1]) === "Charge|2490 W|" && bar(r0.segs[0]) === "||Idle (0 W to the home)" && r1.segs.map(bar).filter((x) => /Mine/.test(x)).join() === "schedule Mine|500 W|,schedule Mine|700 W|", "each bar says the power it is set to");
+check($('[data-act="anker-refresh"]').textContent.trim() === "Refresh Anker" && $('[data-act="anker-login"]').textContent.trim() === "Anker login", "the buttons name the maker");
 check(!$('details[open]') && /Every day/.test(text()) && /00:00–07:30/.test(text()), "the whole week, folded away");
 check(/Home <b>/.test(text()) && /in Smart mode, so this schedule is not in use/.test(text()) && /Sat, Sun|Saturday, Sunday/.test(text()), "a battery not in HomePower by its name; a mode that does not use the schedule says so");
 const words = $$("details").find((x) => x.querySelector("summary").textContent === "In words");

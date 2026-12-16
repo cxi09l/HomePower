@@ -1,6 +1,7 @@
 /* HomePower panel: part of homepower-panel.js (loaded by it; methods are added to the panel class). */
 export default (U) => {
   const { MODES, SERIES, DAYS, esc, fmtW, fmtKwh, slug, CSS, _t, en } = U;
+  const setW = (w) => `${Math.round(w)} W`;         // a power someone set: in watts, as it was typed (1550 W, not 1.55 kW)
   return {
   // ---- alerts banner ------------------------------------------------------
   _alertsBanner() {
@@ -166,6 +167,12 @@ export default (U) => {
       ${rows ? `<div class="tblw"><table class="tbl"><tr><th>${_t("plan.switch")}</th><th>${_t("plan.starts")}</th><th>${_t("plan.runs_for")}</th><th>${_t("plan.average_price")}</th><th>${_t("plan.state")}</th><th></th></tr>${rows}</table></div>` : ""}</div>`;
   },
 
+  // What is written on a bar of the timeline: what it is and the power it is set to; on a short one the power alone, and
+  // nothing where not even that fits (panel-util.js, .seg2).
+  _segText(name, power) {
+    return power ? `<span class="sg-n">${esc(name)}</span><span class="sg-p">${power}</span>` : `<span class="sg-l">${esc(name)}</span>`;
+  },
+
   // ---- the Anker app's own schedules (#554): read from Anker's cloud, never changed by HomePower
   _ankerMode(m) {
     const label = { charge: _t("plan.anker_charge"), discharge: _t("plan.anker_discharge"), auto: _t("plan.anker_self_consumption"), hold: _t("plan.anker_standby"), idle: _t("plan.anker_idle") }[m] || m;
@@ -173,7 +180,7 @@ export default (U) => {
   },
 
   _ankerSlot(s, x1) {
-    const p = s.power_w ? ` ${_t("plan.at", { p0: fmtW(s.power_w) })}${x1 && s.mode === "charge" ? ` ${_t("plan.anker_plus_solar")}` : ""}` : "";
+    const p = s.power_w ? ` ${_t("plan.at", { p0: setW(s.power_w) })}${x1 && s.mode === "charge" ? ` ${_t("plan.anker_plus_solar")}` : ""}` : "";
     return `${this._ankerMode(s.mode).label}${p}${s.soc ? `, ${_t("plan.anker_up_to", { p0: s.soc })}` : ""}`;
   },
 
@@ -267,8 +274,8 @@ export default (U) => {
 
   // ---- the EcoFlow app's own schedules (#558): read through the EcoFlow app's login, and changed from here when asked
   _ecoSlot(s) {
-    if (s.mode === "charge") return [_t("plan.anker_charge"), s.soc ? _t("plan.anker_up_to", { p0: s.soc }) : "", s.power_w ? _t("plan.eco_grid_limit", { p0: fmtW(s.power_w) }) : ""].filter(Boolean).join(", ");
-    return s.power_w ? `${_t("plan.anker_discharge")} ${_t("plan.at", { p0: fmtW(s.power_w) })}` : _t("plan.eco_discharge_home");
+    if (s.mode === "charge") return [_t("plan.anker_charge"), s.soc ? _t("plan.anker_up_to", { p0: s.soc }) : "", s.power_w ? _t("plan.eco_grid_limit", { p0: setW(s.power_w) }) : ""].filter(Boolean).join(", ");
+    return s.power_w ? `${_t("plan.anker_discharge")} ${_t("plan.at", { p0: setW(s.power_w) })}` : _t("plan.eco_discharge_home");
   },
 
   _ecoTools() {
@@ -383,14 +390,14 @@ export default (U) => {
           if (b <= a) return "";
           if (sg.eco) {
             const k = this._ankerMode(sg.mode);
-            return `<div class="seg2" title="${_t("plan.eco_app")}: ${esc(this._ecoSlot(sg))}" style="left:${a * 100}%;width:${(b - a) * 100}%;background:${k.color};color:${U.onFill(k.color)}">${b - a > 0.12 ? esc(k.label) : ""}</div>`;
+            return `<div class="seg2" title="${_t("plan.eco_app")}: ${esc(this._ecoSlot(sg))}" style="left:${a * 100}%;width:${(b - a) * 100}%;background:${k.color};color:${U.onFill(k.color)}">${this._segText(k.label, !sg.power_w ? "" : sg.mode === "charge" ? _t("plan.bar_max", { p0: setW(sg.power_w) }) : setW(sg.power_w))}</div>`;
           }
           if (sg.anker) {
             const k = this._ankerMode(sg.mode);
-            return `<div class="seg2" title="${_t("plan.anker_app")}: ${esc(this._ankerSlot(sg, sg.x1))}" style="left:${a * 100}%;width:${(b - a) * 100}%;background:${k.color};color:${U.onFill(k.color)}">${b - a > 0.12 ? esc(k.label) : ""}</div>`;
+            return `<div class="seg2" title="${_t("plan.anker_app")}: ${esc(this._ankerSlot(sg, sg.x1))}" style="left:${a * 100}%;width:${(b - a) * 100}%;background:${k.color};color:${U.onFill(k.color)}">${this._segText(k.label, sg.power_w ? setW(sg.power_w) : "")}</div>`;
           }
           const m = MODES[sg.mode] || MODES.hold;
-          return `<div class="seg2" title="${esc(sg.source)}: ${esc(m.label)}${sg.power_w ? " " + fmtW(sg.power_w) : sg.shared_w ? ", " + fmtW(sg.shared_w) + _t("plan.shared_between_its_batteries") : ""}" style="left:${a * 100}%;width:${(b - a) * 100}%;background:${m.color};color:${U.onFill(m.color)}">${b - a > 0.12 ? esc(sg.source) : ""}</div>`;
+          return `<div class="seg2" title="${esc(sg.source)}: ${esc(m.label)}${sg.power_w ? " " + fmtW(sg.power_w) : sg.shared_w ? ", " + fmtW(sg.shared_w) + _t("plan.shared_between_its_batteries") : ""}" style="left:${a * 100}%;width:${(b - a) * 100}%;background:${m.color};color:${U.onFill(m.color)}">${this._segText(sg.source, sg.power_w ? setW(sg.power_w) : "")}</div>`;
         }).join("");
         // monitor only: what HomePower's plan would do, but nothing is sent to it, so shown faded (the app's schedule is followed: solid)
         const watch = d.control_enabled === false;
