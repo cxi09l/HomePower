@@ -374,7 +374,7 @@ export default (U) => {
     const goals = this.data.goals || [];
     const names = (g) => !g.device_ids.length ? _t("plan.all_batteries") : g.device_ids.map((id) => (this.data.devices.find((d) => d.device_id === id) || {}).name || id).join(", ");
     const gcards = goals.map((g) => `<div class="card sch ${g.enabled ? "" : "off"}">
-      <label class="switch" title="${_t("schedules.enable_disable")}"><input type="checkbox" aria-label="${_t("schedules.enable_disable")}: ${esc(g.name || g.id)}" data-gtoggle="${esc(g.id)}" ${g.enabled ? "checked" : ""}><i></i></label>
+      <label class="switch" title="${_t("schedules.enable_disable")}"><input type="checkbox" aria-label="${_t("schedules.enable_disable")}: ${esc(g.id)}" data-gtoggle="${esc(g.id)}" ${g.enabled ? "checked" : ""}><i></i></label>
       <div class="meta"><div class="when">${_t("plan.by", { target_soc: g.target_soc, by: g.by })}</div><div style="font-weight:600">${esc(g.id)}</div>
         <div class="sub">${esc(names(g))}${g.source === "solar" ? _t("plan.solar_only") : g.source === "both" ? _t("plan.solar_first_then_grid") : ""}${g.use_forecast ? _t("plan.less_when_solar_is_forecast") : ""}${g.max_power_w ? _t("plan.max") + fmtW(g.max_power_w) : ""}</div>
         <div class="dayrow">${DAYS.map((d, i) => `<span class="${g.days.includes(i) ? "on" : ""}">${d.slice(0, 2)}</span>`).join("")}</div>${g.enabled ? this._goalRange(g) : ""}</div>

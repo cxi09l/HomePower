@@ -74,7 +74,7 @@ check(r1.titles.length === 6 && r1.titles.map((t) => /Mine/.test(t) ? "H" : /Idl
 const bar = (s) => [".sg-n", ".sg-p", ".sg-l"].map((c) => (s.querySelector(c) || {}).textContent || "").join("|");
 check(bar(r0.segs[1]) === "Charge|2490 W|" && bar(r0.segs[0]) === "||Idle (0 W to the home)" && r1.segs.map(bar).filter((x) => /Mine/.test(x)).join() === "schedule Mine|500 W|,schedule Mine|700 W|", "each bar says the power it is set to");
 check(!r0.segs[1].querySelector(".sg-m") && /sg-m/.test(el._segText("Charge", "max 1000 W")), "a longer one needs a wider bar, or it would be cut off part way through the figure");
-const goals0 = el.data.goals; el.data.goals = [{ id: "ready", name: "ready", target_soc: 90, by: "07:00", days: [], devices: [], enabled: true }]; el._render();
+const goals0 = el.data.goals; el.data.goals = [{ id: "ready", device_ids: [], target_soc: 90, by: "07:00", days: [0], enabled: false }]; el._render();
 check($$("[data-gtoggle]").length === 1 && $("[data-gtoggle]").getAttribute("aria-label") === "Enable / disable: ready", "every on/off switch says what it is for"); el.data.goals = goals0; el._render();
 check($('[data-act="anker-refresh"]').textContent.trim() === "Refresh Anker" && $('[data-act="anker-login"]').textContent.trim() === "Anker login", "the buttons name the maker");
 check(!$('details[open]') && /Every day/.test(text()) && /00:00–07:30/.test(text()), "the whole week, folded away");
