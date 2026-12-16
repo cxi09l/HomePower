@@ -106,6 +106,8 @@ def test_the_day_log_keeps_energy_and_cost_per_half_hour():
     log.add("2026-12-01", 3, "kettle", -1.0, 0.1)                          # nothing drawn: ignored
     v = log.view("kettle", "2026-12-01", 10.0)
     assert v["today_kwh"] == 1.0 and v["share"] == 0.1 and v["today_cost"] == round(0.15 + 0.025, 2)
+    half = SocketLog({"2026-12-01": {"tv": {"kwh": [2.0] + [0.0] * 47, "cost": 0.3, "priced": 1.0}}})
+    assert half.view("tv", "2026-12-01", None)["cost_part"] == 0.5
     assert v["cost_part"] == 0.75 and v["slots"][0] == 0.75 and v["slots"][47] == 0.25
     assert len(v["days"]) == 7 and v["days"][-1] == {"day": "2026-12-01", "kwh": 1.0}
     assert v["days"][0] == {"day": "2026-11-25", "kwh": 0.0}

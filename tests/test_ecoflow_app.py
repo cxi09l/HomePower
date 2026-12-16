@@ -130,6 +130,22 @@ def test_weekly_once_and_past_midnight():
     assert not off.enabled and off.times == (1380, 120)
 
 
+def test_tasks_on_different_days_do_not_clash_and_times_are_read_to_the_minute():
+    b = app.Battery(SN_ES, "x")
+    app.read_report(b, es_report([bkw_row(1, 60, 120, weekly=0b1), bkw_row(2, 60, 120, weekly=0b10), bkw_row(3, 600, 660, weekly=0b1)]))
+    new, _, _ = app.change(b, 2, {"enabled": True, "start": "01:05", "end": "02:35", "soc": 100, "limit_w": 0}, DAY)        # (the same hours, another day)
+    assert new.times == (65, 155)
+    with pytest.raises(ValueError, match="overlap task 3"):
+        app.change(b, 1, {"enabled": True, "start": "10:15", "end": "10:45", "soc": 100, "limit_w": 0}, DAY)
+    with pytest.raises(ValueError, match="not been read yet"):
+        app.change(app.Battery(SN_ES, "x", "other", tasks=b.tasks), 1, {})
+    # an answer, or another part's message, is not a report; a report is not an answer
+    report = es_report()
+    assert not app.read_report(b, app.Message(254, report.cmd_id, True, report.pdata)) and not app.read_report(b, app.Message(32, report.cmd_id, False, report.pdata))
+    good = E([(1, 0, 39), (2, 0, 1), (39, 2, listed(*ES_ROWS))])
+    assert all(app.acked(app.Message(*m, good)) is None for m in ((254, 38, False), (254, 37, True), (32, 38, True)))
+
+
 def test_one_off_tasks_clash_on_their_day_only():
     from datetime import date, timedelta
     pack = lambda d: d.day | d.month << 5 | d.year << 9  # noqa: E731

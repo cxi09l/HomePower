@@ -78,6 +78,10 @@ def test_the_next_24_hours():
     assert [(g["start"][:16], g["end"][:16], g["mode"]) for g in got] == [
         ("2026-12-16T07:30", "2026-12-17T00:00", "idle"), ("2026-12-17T00:00", "2026-12-17T02:00", "charge"),
         ("2026-12-17T02:00", "2026-12-17T07:30", "charge"), ("2026-12-17T07:30", "2026-12-18T00:00", "idle")]
+    # times to the minute; a level of 0 is none set; a slot of no length is not one
+    odd = app.solarbank_plan({"mode_type": 3, "custom_rate_plan_info": {"custom_data_list": [{"week": ALL, "ranges": [
+        {**rng(1, "01:15", "02:45", 900), "soc": 0}, rng(1, "03:00", "03:00", 900)]}]}})
+    assert [(s.start_min, s.end_min, s.soc) for s in odd.days[0]] == [(75, 165, None)]
     # the night the clocks go forward: a slot from 01:30 starts at the jump (02:00), one wholly in the skipped hour is not there
     spring = app.solarbank_plan({"mode_type": 3, "custom_rate_plan_info": {"custom_data_list": [{"week": ALL, "ranges": [
         rng(1, "01:00", "01:30", 900), rng(1, "01:30", "05:00", 800)]}]}})
