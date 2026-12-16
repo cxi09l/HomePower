@@ -194,6 +194,15 @@ class CoordMetersMixin:
                        + (" (the grid reading comes from the next source in Settings > Grid meter meanwhile)." if "grid" in what else ".")
                        if down else f"{who} {name} is reading again.")
                 key = f"{'solaroffline' if solar_only(m) else 'meteroffline'}:{mid}"
+                via = (m.get("connection") or {}).get("battery")
+                snap = getattr(self, "_snap", None)
+                st = snap.devices.get(via) if snap is not None and via else None
+                if st is not None and st.link != "online":
+                    # read through a battery that is not answering itself (an X1's own meter): that battery's alert says it
+                    # all; a second one for the meter is the same outage twice (#536)
+                    for k in self.alerts.forget(key):
+                        await self._notify(k, "", False)
+                    continue
                 ev = self.alerts.observe(key, down, now_s, after)
                 if ev:
                     self._log("meters", ("ALERT: " if ev == "raised" else "resolved: ") + msg)

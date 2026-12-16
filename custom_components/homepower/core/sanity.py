@@ -156,9 +156,25 @@ SOLARBANK_CLOUD_HINT = ("The Solarbank 4 and Max AC stop answering on your netwo
                         "firmware defect and is rolling out a fix; it is not a HomePower setting.")
 
 
-def offline_hint(kind: str | None) -> str | None:
-    """Why a battery of this kind may be unreachable even though it is working, when that is known; else None."""
-    return SOLARBANK_CLOUD_HINT if kind in _CLOUD_DEPENDENT else None
+def offline_hint(kind: str | None, shared_with: list[str] | None = None, host: str = "") -> str | None:
+    """Why a battery of this kind may be unreachable even though it is working, when that is known; else None. shared_with:
+    the other integrations set up at the same address (an Anker battery takes one Modbus connection at a time, #536)."""
+    out = [SOLARBANK_CLOUD_HINT] if kind in _CLOUD_DEPENDENT else []
+    if shared_with and str(kind or "").startswith("anker"):
+        out.insert(0, f"{' and '.join(shared_with)} also {'reads' if len(shared_with) == 1 else 'read'} this battery at {host or 'its address'}: "
+                      "an Anker battery answers one Modbus connection at a time, so they keep knocking each other off. Remove it from one "
+                      "of them (HomePower reads everything it needs itself).")
+    return " ".join(out) or None
+
+
+def shared_address(entries: list[tuple[str, dict[str, Any]]], host: str) -> list[str]:
+    """The titles of other integrations' entries (title, data) set up at this address, each once."""
+    keys = ("host", "ip_address", "ip", "address")
+    out: list[str] = []
+    for title, data in entries:
+        if host and any(str(data.get(k) or "").strip() == host for k in keys) and title not in out:
+            out.append(title)
+    return out
 
 
 def explain_idle(*, control_enabled: bool, paused: bool, dry_run: bool, online: bool, off_grid: bool, protected: bool,

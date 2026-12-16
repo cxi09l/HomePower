@@ -91,6 +91,18 @@ class AlertsMixin:
         capacity: CapacityLog
         usage: UsageHistory
 
+    def _offline_hint(self, a: DeviceAdapter) -> str | None:
+        """Why this battery may not answer (core/sanity.offline_hint), with any other integration set up at its address."""
+        from .core.sanity import shared_address
+        host = ""
+        try:
+            host = str(((self.manager.devices.get(a.config.device_id) or {}).get("connection") or {}).get("host") or "")
+            entries = [(str(ce.title or ce.domain), dict(ce.data)) for ce in self.hass.config_entries.async_entries() if ce.domain != DOMAIN]
+            shared = shared_address(entries, host)
+        except Exception:  # noqa: BLE001 - a hint only
+            shared = []
+        return offline_hint(a.config.kind, shared, host)
+
     def _weekly_digest(self, now: datetime) -> str:
         """One message a week: savings, grid use, outages and how the batteries are doing."""
         cur = self.settings.currency
@@ -514,7 +526,7 @@ class AlertsMixin:
                 if st is None:
                     continue
                 checks = {
-                    f"offline:{did}": (bool(st.actual and not st.actual.online) and st.link == "offline", f"{name} is offline: HomePower cannot read it." + (f" {h}" if (h := offline_hint(a.config.kind)) else ""), OFFLINE_ALERT_AFTER_S),
+                    f"offline:{did}": (bool(st.actual and not st.actual.online) and st.link == "offline", f"{name} is offline: HomePower cannot read it." + (f" {h}" if (h := self._offline_hint(a)) else ""), OFFLINE_ALERT_AFTER_S),
                     f"error:{did}": (st.last_error is not None, f"A command to {name} failed: {st.last_error}" if st.last_error
                                      else f"A command to {name} failed earlier and is working again.", 0),
                     f"unconfirmed:{did}": (st.unconfirmed >= UNCONFIRMED_ALERT_AFTER, f"{name} is not following HomePower's commands (not confirmed after {UNCONFIRMED_ALERT_AFTER} tries).", 0),

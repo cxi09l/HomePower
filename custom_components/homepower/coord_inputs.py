@@ -201,11 +201,18 @@ class InputsMixin:
             "sensor": lambda: from_sensor(s.grid_entity, s.grid_invert) if (s.grid_entity or s.grid_export_entity) else None,
             "meter": from_meter, "battery": lambda: from_battery(True), "glow": glow, "ihd": from_ihd, "cloud": lambda: from_battery(False),
         }
+        self.grid_silent = []
         for name in s.grid_order:
             v = sources[name]()
             if v is not None:
                 return v
         self.grid_source, self.grid_age_s, self.grid_source_key = "", None, ""
+        # set up but silent just now (a sensor unavailable, a meter or battery not answering): said so, not "pick one" (#536)
+        # (only the sources in the user's order: one left out is not set up for the grid)
+        order = set(s.grid_order)
+        self.grid_silent = ([s.grid_entity or s.grid_export_entity] if "sensor" in order and (s.grid_entity or s.grid_export_entity) else []) \
+            + [m["name"] for m, _src in self.meters if "meter" in order and any(c.get("role") == "grid" for c in m.get("channels") or [])] \
+            + [cfgs[did].name for did, _a in self._house_batteries(actuals, True) if "battery" in order]
         return None
 
     def _house_batteries(self, actuals: dict[str, Actual], local: bool) -> list[tuple[str, Actual]]:

@@ -89,6 +89,7 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
         self.solar_ext_w: float | None = None                       # solar measured outside the batteries (meters, Anker 10004)
         self.solar_ext_source = ""
         self.grid_source_key = ""                                   # which source the grid reading came from (see _grid_w)
+        self.grid_silent: list[str] = []                            # grid sources set up but with no reading just now (#536)
         from .glow_local import GlowLocal
         self.glow_local = GlowLocal()                               # a Glow display's live readings over local MQTT
         self._grid_names: dict[str, str] = {}                      # names of the whole-house grid readings compared (coord_alerts)

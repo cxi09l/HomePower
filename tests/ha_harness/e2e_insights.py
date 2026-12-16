@@ -154,12 +154,32 @@ async def main():
     coord.apply_settings({"grid_import_entity": "sensor.my_grid", "grid_order": "glow,cloud"})
     await coord._async_update_data()
     assert coord.last_grid is None and coord.grid_source == ""
+    assert coord.grid_silent == [], coord.grid_silent                   # (the sensor is left out of the order: not counted as set up)
+    # a grid sensor set up but with nothing just now: named, not "pick one" (#536)
+    coord.apply_settings({"grid_import_entity": "sensor.not_there", "grid_order": "sensor,glow"})
+    await coord._async_update_data()
+    assert coord.last_grid is None and coord.grid_silent == ["sensor.not_there"], coord.grid_silent
+    item = {i["key"]: i for i in coord.view()["setup"]}["grid"]
+    assert not item["ok"] and "nothing from sensor.not_there just now" in item["detail"] and item["target"] == "meters", item
+    assert coord.view()["grid_silent"] == ["sensor.not_there"]
+    coord.apply_settings({"grid_import_entity": "sensor.my_grid", "grid_order": "battery,glow"})   # A is the house meter, offline
+    coord._snap.devices["a"].actual = None
+    real_read = coord.adapters[0].read
+    from custom_components.homepower.core.models import Actual as _A
+    async def down():
+        return _A(online=False)
+    coord.adapters[0].read = down
+    await coord._async_update_data()
+    assert coord.last_grid is None and coord.grid_silent == ["A"], coord.grid_silent     # the sensor is not in the order: not named
+    coord.adapters[0].read = real_read
+    coord.apply_settings({"grid_import_entity": "sensor.my_grid", "grid_order": "glow,cloud"})
     # a battery that only measures itself never supplies the house reading (the default for this plug-in model)
     await mgr.save_device({**mgr.devices["a"], "grid_meter": "auto"})
     coord.apply_settings({})
     await coord._async_update_data()
     print("grid auto:", repr(coord.grid_source), coord.last_grid)
     assert coord.last_grid is None and not {i["key"]: i for i in coord.view()["setup"]}["grid"]["ok"]
+    assert coord.grid_silent == [] and "Pick a grid sensor" in {i["key"]: i for i in coord.view()["setup"]}["grid"]["detail"]   # none set up
     await mgr.save_device({**mgr.devices["a"], "grid_meter": "yes"})
     coord.apply_settings({})
 

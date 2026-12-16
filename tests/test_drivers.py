@@ -1693,6 +1693,17 @@ def test_offline_explanation_for_the_solarbanks_whose_modbus_depends_on_anker_cl
     from core.sanity import SOLARBANK_CLOUD_HINT, explain_idle, offline_hint
     assert offline_hint("anker_e5000_pro") == SOLARBANK_CLOUD_HINT and offline_hint("anker_solarbank_max_ac") == SOLARBANK_CLOUD_HINT
     assert offline_hint("anker_x1") is None and offline_hint("ecoflow_stream_ultra_x") is None and offline_hint(None) is None      # only where Anker has confirmed it
+    # another integration set up at the same address: named, as one Modbus connection at a time is all an Anker battery takes (#536)
+    from core.sanity import shared_address
+    entries = [("Anker X1", {"host": "192.168.1.50", "port": 502}), ("Solix", {"ip_address": " 192.168.1.50 "}), ("Anker X1", {"host": "192.168.1.50"}),
+               ("Other", {"host": "192.168.1.51"}), ("No host", {})]
+    assert shared_address(entries, "192.168.1.50") == ["Anker X1", "Solix"] and shared_address(entries, "") == []
+    h = offline_hint("anker_x1", ["Anker X1"], "192.168.1.50")
+    assert h.startswith("Anker X1 also reads this battery at 192.168.1.50: an Anker battery answers one Modbus connection") and "Remove it" in h, h
+    assert "also read this battery" in offline_hint("anker_x1", ["A", "B"], "h")
+    both = offline_hint("anker_e5000_pro", ["Solix"], "h")
+    assert both.startswith("Solix also reads") and both.endswith(SOLARBANK_CLOUD_HINT), both
+    assert offline_hint("ecoflow_stream_ultra_x", ["EcoFlow"], "h") is None and offline_hint("anker_x1", [], "h") is None
     base = dict(control_enabled=True, paused=False, dry_run=False, off_grid=False, protected=False, last_error=None, guard_held=False, unconfirmed=0)
     off = explain_idle(online=False, hint=SOLARBANK_CLOUD_HINT, **base)
     assert off.startswith("Offline: HomePower cannot read it.") and "Anker's cloud" in off and "Anker app" in off
