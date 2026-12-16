@@ -167,12 +167,21 @@ def offline_hint(kind: str | None, shared_with: list[str] | None = None, host: s
     return " ".join(out) or None
 
 
+def _bare_host(v: Any) -> str:
+    """An address as another integration may store it (http://192.168.1.50:502/, a host name in capitals) as the bare host."""
+    h = str(v or "").strip().lower().split("://", 1)[-1].split("/", 1)[0]
+    if h.startswith("["):                                   # [fe80::1]:502
+        return h[1:].split("]", 1)[0]
+    return h.rsplit(":", 1)[0] if h.count(":") == 1 else h   # (more than one colon: a bare IPv6 address, no port)
+
+
 def shared_address(entries: list[tuple[str, dict[str, Any]]], host: str) -> list[str]:
     """The titles of other integrations' entries (title, data) set up at this address, each once."""
     keys = ("host", "ip_address", "ip", "address")
+    want = _bare_host(host)
     out: list[str] = []
     for title, data in entries:
-        if host and any(str(data.get(k) or "").strip() == host for k in keys) and title not in out:
+        if want and any(_bare_host(data.get(k)) == want for k in keys) and title not in out:
             out.append(title)
     return out
 

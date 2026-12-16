@@ -1698,6 +1698,11 @@ def test_offline_explanation_for_the_solarbanks_whose_modbus_depends_on_anker_cl
     entries = [("Anker X1", {"host": "192.168.1.50", "port": 502}), ("Solix", {"ip_address": " 192.168.1.50 "}), ("Anker X1", {"host": "192.168.1.50"}),
                ("Other", {"host": "192.168.1.51"}), ("No host", {})]
     assert shared_address(entries, "192.168.1.50") == ["Anker X1", "Solix"] and shared_address(entries, "") == []
+    # stored with a scheme, a port or in capitals: the same address (#540)
+    more = [("Modbus", {"host": "192.168.1.50:502"}), ("Web", {"address": "http://192.168.1.50/api"}), ("Named", {"host": "Battery.LAN"}),
+            ("V6", {"host": "[fe80::1]:502"}), ("V6 bare", {"ip": "fe80::1"}), ("Near", {"host": "192.168.1.500"})]
+    assert shared_address(more, "192.168.1.50") == ["Modbus", "Web"], shared_address(more, "192.168.1.50")
+    assert shared_address(more, "battery.lan") == ["Named"] and shared_address(more, "FE80::1") == ["V6", "V6 bare"]
     h = offline_hint("anker_x1", ["Anker X1"], "192.168.1.50")
     assert h.startswith("Anker X1 also reads this battery at 192.168.1.50: an Anker battery answers one Modbus connection") and "Remove it" in h, h
     assert "also read this battery" in offline_hint("anker_x1", ["A", "B"], "h")
