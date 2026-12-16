@@ -196,3 +196,9 @@ def test_unreachable_and_slow():
             await c.get_virtual_entities()
         assert await c._refresh_token() is False
     run(t)
+
+
+def test_error_messages_do_not_name_the_accounts_ids():
+    from hp.drivers.glow_api import plain
+    assert plain("device/98884330-aaaa-4f56-a125-c636fdaa2c2b/status") == "device/<id>/status"
+    assert plain("glow/C4DEE2AABBCC/SENSOR/electricitymeter") == "glow/<id>/SENSOR/electricitymeter" and plain("virtualentity") == "virtualentity"

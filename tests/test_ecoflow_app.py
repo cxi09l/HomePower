@@ -361,6 +361,7 @@ def test_the_token_kept_and_renewed(quick):
 
 @pytest.mark.parametrize("answer, kind, words", [
     (Resp(200, {"code": "1001", "message": "wrong password"}), happ.EcoFlowAuthError, r"did not accept the login \(wrong password\)"),
+    (Resp(200, {"code": "1001", "message": "no user me@example.com"}), happ.EcoFlowAuthError, r"\(no user <email>\)"),        # (it goes in the log)
     (Resp(200, {"code": "0", "data": {"token": "t"}}), happ.EcoFlowAuthError, "did not accept"),
     (Resp(401, None), happ.EcoFlowAuthError, r"\(refused\)"),
     (Resp(400, ValueError("not json")), happ.EcoFlowAuthError, "did not accept"),

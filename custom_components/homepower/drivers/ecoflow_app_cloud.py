@@ -116,7 +116,7 @@ class EcoFlowAppCloud:
         data = got["data"] if isinstance(got.get("data"), dict) else {}
         token, user = data.get("token"), data["user"].get("userId") if isinstance(data.get("user"), dict) else None
         if str(got.get("code")) != "0" or not token or not user:
-            why = str(got.get("message") or got.get("code") or "no answer")[:80]
+            why = str(got.get("message") or got.get("code") or "no answer").replace(self.email, "<email>")[:80]
             raise app.EcoFlowAuthError(f"EcoFlow did not accept the login ({why})")
         self.auth = {"token": str(token), "user_id": str(user)}
         if self.on_auth is not None:
