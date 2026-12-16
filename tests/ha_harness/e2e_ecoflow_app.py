@@ -152,7 +152,7 @@ async def main():
         assert "not in the EcoFlow account" in (await call("homepower/ecoflow_app/task", key=key, index=index, enabled=True, start="01:00", end="07:30"))[2]
     r = await call("homepower/ecoflow_app/task", key="es", index=1, enabled=True, start="00:30", end="07:30", soc=90, limit_w=950)
     assert r[0] == "ok" and r[1]["batteries"]["es"]["tasks"][0] == {
-        "index": 1, "enabled": True, "running": False, "kind": "charge", "days": list(range(7)), "start": "00:30", "end": "07:30",
+        "index": 1, "enabled": True, "running": False, "kind": "charge", "days": list(range(7)), "once": None, "start": "00:30", "end": "07:30",
         "soc": 90, "limit_w": 950, "home_w": 0} and told, r
     await hass.async_block_till_done()
     assert len((await mgr._store.async_load())["ihd"]["ecoflow_app"]["last"]["batteries"]) == 2

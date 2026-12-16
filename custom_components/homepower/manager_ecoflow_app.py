@@ -171,7 +171,7 @@ class EcoFlowAppMixin:
         now, where = dt_util.now(), app.match(self.devices.values(), running.batteries)
         views: list[dict[str, Any] | None] = []
         for n, b in enumerate(running.batteries):
-            plan = b.plan()
+            plan = b.plan(now.date())
             views.append(None if b.tasks is None else {
                 "key": f"#{n}", "device_name": b.name, "family": b.family, "online": b.online, "scheduled": b.scheduled, "custom": plan.custom,
                 "tasks": sorted((t.view() for t in b.tasks), key=lambda t: (t["start"], t["index"])),

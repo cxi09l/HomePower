@@ -92,7 +92,7 @@ def test_es5000_tasks_read():
     b = app.Battery(SN_ES, "STREAM 5000")
     assert app.read_report(b, es_report()) and b.family == "bkw" and b.scheduled
     views = [t.view() for t in b.tasks]
-    assert views[0] == {"index": 4, "enabled": True, "running": False, "kind": "charge", "days": list(range(7)), "start": "00:00", "end": "01:00",
+    assert views[0] == {"index": 4, "enabled": True, "running": False, "kind": "charge", "days": list(range(7)), "once": None, "start": "00:00", "end": "01:00",
                         "soc": 100, "limit_w": 1000, "home_w": 0}
     assert views[2]["kind"] == "discharge" and views[2]["soc"] is None and views[4]["end"] == "24:00" and views[4]["limit_w"] is None
     plan = b.plan()
@@ -154,6 +154,9 @@ def test_one_off_tasks_clash_on_their_day_only():
     b = app.Battery(SN_ES, "x")
     app.read_report(b, es_report([once(1, soon), bkw_row(2, 0, 60), once(3, today - timedelta(days=4)), once(4, soon + timedelta(days=7))]))
     one, daily, past, later = b.tasks
+    # on the timeline on its day, when that is within the week; its card says the date
+    assert [len(d) for d in b.plan(today).days] == [2 if n == soon.weekday() else 1 for n in range(7)] and sum(len(d) for d in b.plan().days) == 7
+    assert one.view()["once"] == soon.isoformat() and daily.view()["once"] is None
     assert one.once == soon and daily.once is None and app.Task("bkw", [(5, 0, 4), (6, 0, 0)]).once is None
     over = daily.changed(enabled=True, start=630, end=700, soc=100, limit_w=0)
     assert app.clash([one], over, today) is one and app.clash([past], over, today) is None                  # (a day gone by does not count)

@@ -276,7 +276,7 @@ class Task:
     def view(self) -> dict[str, Any]:
         a, b = self.times
         return {"index": self.index, "enabled": self.enabled, "running": self.running, "kind": "charge" if self.charge else "discharge",
-                "days": self.days, "start": hhmm(a), "end": hhmm(b), "soc": self.soc, "limit_w": self.limit_w, "home_w": self.home_w}
+                "days": self.days, "once": self.once.isoformat() if self.once else None, "start": hhmm(a), "end": hhmm(b), "soc": self.soc, "limit_w": self.limit_w, "home_w": self.home_w}
 
     def changed(self, *, enabled: bool, start: int, end: int, soc: int | None, limit_w: int | None) -> Task:
         """The same task with these changed (a discharge has no level or limit: those are left as they are)."""
@@ -309,14 +309,17 @@ class Battery:
     tasks: list[Task] | None = None     # None: not read
     online: bool = True
 
-    def plan(self) -> Plan:
-        """The tasks switched on, as the Plan screen's week and timeline take them (Monday first)."""
+    def plan(self, today: date | None = None) -> Plan:
+        """The tasks switched on, as the Plan screen's week and timeline take them (Monday first); a one-off task on its day,
+        when that is one of the seven from today."""
         days: list[list[Slot]] = [[] for _ in range(7)]
         for t in self.tasks or []:
             if t.enabled:
                 a, b = t.times
                 slot = Slot(a, b, "charge", t.limit_w or 0, t.soc) if t.charge else Slot(a, b, "discharge", t.home_w, None)
-                for d in t.days:
+                once = t.once
+                soon = once is not None and today is not None and 0 <= (once - today).days < 7
+                for d in [once.weekday()] if once is not None and soon else t.days:
                     if b > a:
                         days[d].append(slot)
                     else:                           # (crosses midnight: its end is the next day's)

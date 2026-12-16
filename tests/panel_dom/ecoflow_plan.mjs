@@ -26,7 +26,7 @@ const tasks = [task(1, "charge", "00:00", "07:30", { limit_w: 900 }), task(2, "d
 const bat = { key: d0.device_id, device_name: "STREAM 5000", family: "bkw", online: true, scheduled: true, custom: true, tasks, week: [{ days: [0, 1, 2, 3, 4, 5, 6], slots: [{ start: "00:00", end: "07:30", mode: "charge", power_w: 900, soc: 100 }, { start: "07:30", end: "16:00", mode: "discharge", power_w: 0, soc: null }] }],
   segments: [{ start: iso(-1), end: iso(8), mode: "discharge", power_w: 0, soc: null }, { start: iso(8), end: iso(15), mode: "charge", power_w: 900, soc: 100 }] };
 const read = { ...offer, login: true, username: "me@example.com", read_at: iso(0), batteries: { [d0.device_id]: bat },
-  others: [{ ...bat, key: "#1", device_name: "Cabin <b>", scheduled: false, custom: false, online: false, segments: [], tasks: [task(1, "discharge", "10:00", "11:00", { days: [], home_w: 500 })] }] };
+  others: [{ ...bat, key: "#1", device_name: "Cabin <b>", scheduled: false, custom: false, online: false, segments: [], tasks: [task(1, "discharge", "10:00", "11:00", { days: [], home_w: 500 }), task(2, "discharge", "12:00", "13:00", { days: [], once: "2026-12-19" })] }] };
 get.live = { ...get.live, ecoflow_app: null, anker_app: null };
 const sent = []; let refuse = null, answer = read;
 el.hass = { states: {}, language: "en", connection: { subscribeMessage: () => Promise.resolve(() => {}) },
@@ -81,7 +81,7 @@ check((words.textContent.match(/set in the EcoFlow app/g) || []).length === 2, "
 await tab("schedules");
 check($('[data-act="eco-refresh"]').textContent.trim() === "Refresh EcoFlow" && !/No schedules yet/.test(text()), "the buttons name the maker");
 check(row().titles.join() === "EcoFlow app: Charge, up to 100%, up to 900 W from the grid,EcoFlow app: Discharge to the home" && /max 900 W/.test($$(".tl .row")[0].textContent), "today's timeline has the app's tasks");
-check($$(".card.sch").length === 4 && $$(".card.sch.off").length === 1, "a card for each task, one switched off faded");
+check(/19 Dec|Dec 19/.test(text()) && $$(".card.sch").length === 5 && $$(".card.sch.off").length === 1, "a card for each task, one switched off faded");
 check(/00:00 – 07:30/.test(text()) && $$(".card.sch")[2].querySelectorAll(".dayrow .on").length === 2 && /Off/.test(text()), "the task list: times, days, off");
 check(/Cabin <b>/.test(text()) && /not in its scheduled mode/.test(text()) && /\(offline\)/.test(text()) && /Some dates/.test(text()) && /Discharge\s+On · at 500 W/.test(text()), "a battery not in HomePower, offline, not scheduled");
 check($('[data-act="eco-edit"][data-key="#1"]').disabled && !$(`[data-act="eco-edit"][data-key="${d0.device_id}"]`).disabled, "an offline battery's tasks cannot be changed");
