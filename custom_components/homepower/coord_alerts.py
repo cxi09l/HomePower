@@ -459,7 +459,7 @@ class AlertsMixin:
         nxt = rates.minutes_to_cheap(now.time()) if rates is not None else None
         if s.notify_cheap_soon and nxt is not None:
             await edge(f"cheap_{now:%Y%m%d}_{nxt[1]:%H%M}", 0 < nxt[0] <= 30 and soc < s.cheap_soon_below_pct, False,
-                       f"Cheap rate starts at {nxt[1]:%H:%M} and the battery is at {soc:g}%.")
+                       f"Cheap rate starts at {nxt[1]:%H:%M} and the battery is at {lvl}.")
 
     def _daily_summary(self, now: datetime, fig: dict[str, Any]) -> str:
         """One message a day: where the battery is and how yesterday went."""

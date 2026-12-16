@@ -294,6 +294,13 @@ async def messages(h):
     keys = {k.split("_")[0] for k, _, _ in sent}
     assert {"tariff", "event"} <= keys and "tariff_m200001" not in coord._event_state, (keys, sent)
     assert any("Cheap rate starts" in m for _, m, _ in sent), sent
+    # one battery not reading: said with the level (#552)
+    real_comb = coord._combined
+    coord._combined = lambda acts: {"soc": 40.0, "stored_kwh": 2.0, "online": 1, "total": 3}
+    coord._event_state.clear(); coord._event_state["tariff_m200001"] = True; sent.clear()
+    await coord._check_events(monday, 0.0, {}, coord._rates())
+    coord._combined = real_comb
+    assert any(m.endswith("and the battery is at 40%; 2 batteries not reading.") for _, m, _ in sent), sent
     coord.tariff_comparison = lambda days: (_ for _ in ()).throw(ValueError("none listed"))
     coord._event_state.clear()
     await coord._check_events(monday, 0.0, {}, None)
