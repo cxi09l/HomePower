@@ -90,7 +90,8 @@ def async_register(hass: HomeAssistant) -> None:
                 ws_save_scene, ws_delete_scene, ws_apply_scene, ws_export, ws_export_setup, ws_import, ws_hardware_report, ws_hw_report_answer, ws_suppress_alert, ws_dismiss_setup, ws_update_install, ws_pushover_test, ws_pushover_sounds,
                 ws_save_meter, ws_delete_meter, ws_probe_meter, ws_shelly_meters, ws_found_meters,
                 ws_save_socket, ws_delete_socket, ws_socket_candidates,
-                ws_ihd, ws_glow_save, ws_glow_remove, ws_glow_action, ws_glow_takeover, ws_hw_save, ws_hw_pair, ws_hw_remove, ws_octo_save, ws_octo_remove, ws_n3_save, ws_n3_remove, ws_tibber_save, ws_tibber_remove, ws_geo_save, ws_geo_remove):
+                ws_ihd, ws_glow_save, ws_glow_remove, ws_glow_action, ws_glow_takeover, ws_hw_save, ws_hw_pair, ws_hw_remove, ws_octo_save, ws_octo_remove, ws_n3_save, ws_n3_remove, ws_tibber_save, ws_tibber_remove, ws_geo_save, ws_geo_remove,
+                ws_anker_save, ws_anker_refresh, ws_anker_remove):
         websocket_api.async_register_command(hass, cmd)
 
 
@@ -811,6 +812,33 @@ async def ws_flag(hass: HomeAssistant, msg: dict[str, Any]) -> Any:
 @_guard
 async def ws_preview(hass: HomeAssistant, msg: dict[str, Any]) -> Any:
     return _coord(hass).preview_view(msg["hours"])
+
+
+@websocket_api.websocket_command({vol.Required("type"): "homepower/anker/save", vol.Required("username"): vol.All(str, vol.Length(max=120)),
+                                  vol.Optional("password", default=""): vol.All(str, vol.Length(max=200)),
+                                  vol.Optional("server", default="eu"): vol.In(["eu", "com"])})
+@websocket_api.require_admin
+@websocket_api.async_response
+@_guard
+async def ws_anker_save(hass: HomeAssistant, msg: dict[str, Any]) -> Any:
+    """The Anker app's login, whose schedules the Plan screen shows (an empty password keeps the one kept) (#554)."""
+    return await _mgr(hass).save_anker({k: msg[k] for k in ("username", "password", "server")})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "homepower/anker/refresh"})
+@websocket_api.require_admin
+@websocket_api.async_response
+@_guard
+async def ws_anker_refresh(hass: HomeAssistant, msg: dict[str, Any]) -> Any:
+    return await _mgr(hass).refresh_anker()
+
+
+@websocket_api.websocket_command({vol.Required("type"): "homepower/anker/remove"})
+@websocket_api.require_admin
+@websocket_api.async_response
+@_guard
+async def ws_anker_remove(hass: HomeAssistant, msg: dict[str, Any]) -> Any:
+    return await _mgr(hass).remove_anker()
 
 
 @websocket_api.websocket_command({vol.Required("type"): "homepower/diagnostics"})

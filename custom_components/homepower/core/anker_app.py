@@ -1,0 +1,216 @@
+"""The schedules set in the Anker app, as Anker's cloud keeps them, HA-free (drivers/anker_cloud.py asks for them) (#554).
+
+Only read, never written: HomePower's own control of a battery does not go through here.
+
+An account has sites, each with its devices (model and serial) and one schedule for the site:
+  Solarbank 4 E5000 Pro and its kind   power_service/v2/ems/get_ems_mode   {mode_type, custom_rate_plan_info}
+  X1                                   charging_hes_svc/get_device_command {electricity_strategy: {mode, custom_rate_plan_info}}
+custom_rate_plan_info.custom_data_list is a list of {week: [days, 0 = Sunday], ranges: [{charging_type, start_time, end_time,
+power, soc}]}, its times on the home's clock."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import date, datetime, time, timedelta, tzinfo
+from typing import Any, Iterable
+
+from .found import norm_serial
+
+POLL_S = 1800                # a change made in the app is picked up within this
+RETRY_S = 300                # after a failure
+REFRESH_MIN_S = 10           # Refresh pressed again sooner than this: the schedules just read are shown
+SERVERS = {"eu": "https://ankerpower-api-eu.anker.com", "com": "https://ankerpower-api.anker.com"}
+# the countries whose accounts are on the other server; everywhere else is on the European one
+COM_COUNTRIES = frozenset("DZ LB SY EG LY TN MA JO PS AR AU BR HK IN MX NG NZ RU ZA KR TW US CA".split())
+SITES, EMS_MODE, X1_COMMAND = "power_service/v1/site/get_site_list", "power_service/v2/ems/get_ems_mode", "charging_hes_svc/get_device_command"
+
+# charging_type of a slot, as HomePower's own modes
+SLOT_MODES = {0: "discharge", 1: "charge", 2: "auto", 3: "hold"}
+# the app's mode, by its number: the Solarbank's, and the X1's (only its custom mode's number is known)
+MODES = {1: "self", 3: "custom", 4: "backup", 5: "tou", 7: "smart", 8: "slots", 9: "storm", 10: "offgrid"}
+X1_MODES = {21: "custom"}
+MODEL_NAMES = {"AE103": "Solarbank 4 E5000 Pro", "A5101": "X1", "A5102": "X1", "A17E1": "Solarbank Max", "A17E2": "Solarbank Max AC"}
+
+
+class AnkerError(Exception):
+    """Anker's cloud could not be read; the message is shown to the user."""
+
+
+class AnkerAuthError(AnkerError):
+    """The login was refused: not tried again until it is entered again."""
+
+
+class AnkerNoPlan(AnkerError):
+    """Anker's cloud has no schedule to give for this site."""
+
+
+@dataclass(frozen=True)
+class Slot:
+    start_min: int           # minutes from midnight
+    end_min: int             # (1440 = the end of the day)
+    mode: str                # one of HomePower's modes, or "idle": 0 W to the home (its backup port is still fed)
+    power_w: int
+    soc: int | None          # charge to this level
+
+    def view(self) -> dict[str, Any]:
+        return {"start": hhmm(self.start_min), "end": hhmm(self.end_min), "mode": self.mode, "power_w": self.power_w, "soc": self.soc}
+
+
+@dataclass
+class Plan:
+    mode: str                                                            # MODES / X1_MODES, else "other"
+    days: list[list[Slot]] = field(default_factory=lambda: [[] for _ in range(7)])       # Monday first
+
+    @property
+    def custom(self) -> bool:
+        """The app's own schedule is what the battery follows."""
+        return self.mode == "custom"
+
+
+@dataclass
+class Site:
+    site_id: str
+    name: str
+    devices: list[tuple[str, str]]         # (model, serial)
+    plan: Plan | None = None               # None: none could be read for it
+
+    @property
+    def x1(self) -> bool:
+        return any(m.startswith("A510") for m, _ in self.devices)
+
+    @property
+    def model(self) -> str:
+        return next((MODEL_NAMES[m] for m, _ in self.devices if m in MODEL_NAMES), "")
+
+
+def hhmm(minutes: int) -> str:
+    return f"{minutes // 60:02d}:{minutes % 60:02d}"
+
+
+def _minutes(value: Any) -> int | None:
+    try:
+        h, m = (int(x) for x in str(value).split(":")[:2])
+    except ValueError:
+        return None
+    return h * 60 + m if 0 <= m < 60 and 0 <= h * 60 + m <= 1440 else None
+
+
+def _int(value: Any) -> int | None:
+    try:
+        return None if isinstance(value, bool) else int(float(value))
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def _rows(value: Any) -> list[dict[str, Any]]:
+    return [x for x in value if isinstance(x, dict)] if isinstance(value, list) else []
+
+
+def _dict(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def sites(data: Any) -> list[Site]:
+    """The account's sites from get_site_list's data."""
+    out = []
+    for s in _rows(_dict(data).get("site_list")):
+        if sid := str(s.get("site_id") or ""):
+            out.append(Site(sid, str(s.get("site_name") or "")[:60],
+                            [(str(d.get("device_model") or ""), norm_serial(d.get("device_sn")) or "") for d in _rows(s.get("site_device_list"))]))
+    return out
+
+
+def _slot(r: dict[str, Any]) -> Slot | None:
+    a, b, mode = _minutes(r.get("start_time")), _minutes(r.get("end_time")), SLOT_MODES.get(-1 if (k := _int(r.get("charging_type"))) is None else k)
+    if a is None or b is None or b <= a or mode is None:
+        return None
+    power, soc = max(0, _int(r.get("power")) or 0), _int(r.get("soc"))
+    if mode == "discharge" and not power:
+        mode = "idle"                             # the E5000 Pro's rest of the day: told to discharge at 0 W
+    return Slot(a, b, mode, power, soc if mode == "charge" and soc is not None and 0 < soc <= 100 else None)
+
+
+def _days(info: Any) -> list[list[Slot]]:
+    days: list[list[Slot]] = [[] for _ in range(7)]
+    for row in _rows(_dict(info).get("custom_data_list")):
+        slots = [s for r in _rows(row.get("ranges")) if (s := _slot(r)) is not None]
+        week = row.get("week")
+        for d in {_int(x) for x in week} if isinstance(week, list) else set():
+            if d is not None and 0 <= d <= 6:
+                days[(d - 1) % 7].extend(slots)           # (0 = Sunday)
+    return [sorted(d, key=lambda s: s.start_min) for d in days]
+
+
+def solarbank_plan(data: Any) -> Plan:
+    d = _dict(data)
+    return Plan(MODES.get(_int(d.get("mode_type")) or 0, "other"), _days(d.get("custom_rate_plan_info")))
+
+
+def x1_plan(data: Any) -> Plan:
+    s = _dict(_dict(data).get("electricity_strategy"))
+    return Plan(X1_MODES.get(_int(s.get("mode")) or 0, "other"), _days(s.get("custom_rate_plan_info")))
+
+
+def _at(day: date, minutes: int, tz: tzinfo) -> datetime:
+    if minutes == 1440:
+        day, minutes = day + timedelta(days=1), 0
+    return datetime.combine(day, time(minutes // 60, minutes % 60), tz)
+
+
+def segments(plan: Plan, now: datetime, hours: int, tz: tzinfo) -> list[dict[str, Any]]:
+    """What the schedule does from now on, as the Plan screen's timeline takes it (instants, so a clock change is right).
+    Nothing when the app has the battery in another mode: its schedule is then not followed."""
+    if not plan.custom:
+        return []
+    end, day = now + timedelta(hours=hours), now.astimezone(tz).date()
+    out: list[dict[str, Any]] = []
+    while _at(day, 0, tz) < end:
+        for s in plan.days[day.weekday()]:
+            a, b = _at(day, s.start_min, tz), _at(day, s.end_min, tz)
+            if b > now and a < end:
+                out.append({"start": a.isoformat(), "end": b.isoformat(), "mode": s.mode, "power_w": s.power_w, "soc": s.soc})
+        day += timedelta(days=1)
+    return out
+
+
+def week_view(plan: Plan) -> list[dict[str, Any]]:
+    """The week, days with the same slots together."""
+    out: list[dict[str, Any]] = []
+    for d, slots in enumerate(plan.days):
+        rows = [s.view() for s in slots]
+        same = next((g for g in out if g["slots"] == rows), None)
+        if same is not None:
+            same["days"].append(d)
+        elif rows:
+            out.append({"days": [d], "slots": rows})
+    return out
+
+
+def is_anker(dev: dict[str, Any]) -> bool:
+    return str(dev.get("driver") or "").startswith("anker_") or str(dev.get("kind") or "").startswith("anker_")
+
+
+def _same_serial(a: str, b: str) -> bool:
+    """Modbus gives only the first 16 characters of the E5000 Pro's 17: one the start of the other is the same battery."""
+    return len(a) >= 12 and len(b) >= 12 and (a.startswith(b) or b.startswith(a))
+
+
+def match(devices: Iterable[dict[str, Any]], found: list[Site]) -> dict[str, int]:
+    """Which site each of HomePower's Anker batteries is in: by serial, else (one with no serial saved) the only site left
+    of its kind, when it is also the only such battery."""
+    out: dict[str, int] = {}
+    blank: dict[bool, list[str]] = {True: [], False: []}
+    for d in devices:
+        if not is_anker(d):
+            continue
+        serial = norm_serial((d.get("connection") or {}).get("serial"))
+        if serial is None:
+            blank[d.get("kind") == "anker_x1"].append(str(d["device_id"]))
+            continue
+        n = next((n for n, s in enumerate(found) if any(_same_serial(serial, sn) for _, sn in s.devices)), None)
+        if n is not None:
+            out[str(d["device_id"])] = n
+    for x1, ids in blank.items():
+        left = [n for n, s in enumerate(found) if n not in out.values() and s.x1 is x1 and s.model]
+        if len(ids) == 1 and len(left) == 1:
+            out[ids[0]] = left[0]
+    return out

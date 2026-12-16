@@ -289,6 +289,7 @@ HomePower polls: the batteries do not push their readings to Home Assistant (the
 | EcoFlow (developer API) | Every **30 seconds** through EcoFlow's cloud (the cycles in between use the last reading). With the opt-in [live feed](#settings-reference) on, readings arrive over EcoFlow's MQTT feed within seconds instead; if it cannot connect, the 30-second polling carries on and the feed is tried again every 10 minutes. After a rate limit or a refused request EcoFlow is left alone for 5 minutes. |
 | EcoFlow (local Modbus) | Every 10 seconds, like Anker |
 | Grid reading, price, solar forecast, weather and other entities you chose | Read from Home Assistant's own state each cycle, so they are as fresh as the integration behind them. A grid reading older than 5 minutes is not steered by. |
+| Schedules set in the Anker app ([optional](#schedules-set-in-the-anker-app)) | At start, every 30 minutes, and on *Refresh*; 5 minutes after a failure |
 | Cheap-rate hours learned from a price sensor's history | Re-checked every 6 hours |
 | Energy, money and plan history | Saved every 5 minutes, and at shutdown |
 
@@ -334,6 +335,30 @@ A schedule tells one, several or all batteries to Charge, Discharge, Hold or run
   - *Grid + solar:* the set power, plus any spare solar on top.
 
 Schedules can be added and edited in the panel (Schedules tab) or with the Configure forms.
+
+### Schedules set in the Anker app
+
+Optional, for the **Solarbank 4 E5000 Pro** and the **X1**: the Plan tab can show the schedule you set in the Anker app,
+beside HomePower's own plan. Press **Add your Anker login** on the Plan tab and enter the email address and password you
+use in the Anker app (and the account's region).
+
+- Each battery gets an *Anker app* row on the 24-hour timeline: **solid** while the battery follows the app's schedule
+  (HomePower only watches it, is paused or is in a test run), **faded** while HomePower controls it and its own plan comes
+  first. The *Anker app schedules* card below has the whole week.
+- It is read at every start of Home Assistant, every half hour (so a change made in the app turns up by itself) and when
+  you press **Refresh**.
+- It is **read only**. Nothing in the app or the battery is changed, and what HomePower sends to batteries does not depend
+  on it: control works as before, with or without the login.
+- If the app has the battery in another mode (self-consumption, smart...), the card says the schedule is not in use and the
+  timeline leaves it out.
+- On the X1 a charge slot's power is what it takes from the grid: any solar is charged on top of it.
+- The login is kept in Home Assistant's storage and sent only to Anker, the password encrypted; it is not in HomePower's
+  backup files or the debug file. Anker blocks a login for a day after repeated failures, so one that is refused is not
+  tried again until you enter it again. A login that asks for a verification code cannot be used.
+
+This is the one part of HomePower's Anker support that uses Anker's cloud; readings and control stay on your own network.
+Anker does not publish this interface, so an update on their side can stop it working. Other Solarbanks may show their
+schedule too, but only the two models above have been checked.
 
 ## Goals
 
@@ -1300,7 +1325,7 @@ does not take in time is tried again: the next minute, or at the next start). Wi
 |---|---|
 | Overview | Live state of every battery with its *Why*, the home battery card, grid power, today's solar forecast, scenes, quick overrides, tariff notice, setup check, and a live power chart of each battery and the grid (dashed: + importing, − exporting) with a time scale you can change (15 minutes to 24 hours), and a chart of each battery's charge level (%) over the last hour to 3 days. Click the Home battery figures or any tile from Battery flow to Price now for a popup chart of it over the last 6 hours to 7 days |
 | Flow | A live diagram of the house, the grid, solar and each battery, joined by lines whose dots move the way the power is flowing (faster for more), with the live figure on each line and a summary of where the house's power is coming from. A battery's own solar panels are part of that battery: shown in its circle, and in its line into the house, which carries what the battery actually puts out on its AC side (so weak solar its inverter cannot start on is not shown reaching the house). The Solar circle is solar from other inverters. The House figure is what flows in: the grid, plus what each battery puts out, plus other inverters' solar, less what a battery's backup sockets supply. With [sockets](#sockets), a row of them above the house (each by its name, its location under it), those on a battery's backup sockets below that battery, and **Unallocated**, the house's use they do not measure. Click the grid, solar or a battery for its history |
-| Plan | Goals, the price chart with planned charging, planned export, energy kept for dearer hours and grid events, the next 24 hours per battery (as a timeline and *In words*: each instruction with its time and why, and the room left for solar), schedule clashes |
+| Plan | Goals, the price chart with planned charging, planned export, energy kept for dearer hours and grid events, the next 24 hours per battery (as a timeline and *In words*: each instruction with its time and why, and the room left for solar), schedule clashes, and the [schedules set in the Anker app](#schedules-set-in-the-anker-app) |
 | Schedules | Add, edit, enable and delete schedules |
 | Inverters | **With a battery**: add, edit and delete batteries; allow control; role, priority, solar panels, whether its meter measures the whole house. **Solar only**: plug-in solar (*Add plug-in solar*, *Look for plug-in solar*), each one's live output and the limit HomePower holds. See [Plug-in solar](#plug-in-solar) |
 | Meters | Smart meters on the grid connection, the house or circuits (a meter of solar alone is on the Inverters tab): add, test, edit and remove them, the ones found by themselves (*Look for meters* also scans the network), and each one's live readings. See [Smart meters](#smart-meters) |

@@ -166,6 +166,92 @@ export default (U) => {
       ${rows ? `<div class="tblw"><table class="tbl"><tr><th>${_t("plan.switch")}</th><th>${_t("plan.starts")}</th><th>${_t("plan.runs_for")}</th><th>${_t("plan.average_price")}</th><th>${_t("plan.state")}</th><th></th></tr>${rows}</table></div>` : ""}</div>`;
   },
 
+  // ---- the Anker app's own schedules (#554): read from Anker's cloud, never changed by HomePower
+  _ankerMode(m) {
+    const label = { charge: _t("plan.anker_charge"), discharge: _t("plan.anker_discharge"), auto: _t("plan.anker_self_consumption"), hold: _t("plan.anker_standby"), idle: _t("plan.anker_idle") }[m] || m;
+    return { label, color: (MODES[m] || MODES.hold).color };
+  },
+
+  _ankerSlot(s, x1) {
+    const p = s.power_w ? ` ${_t("plan.at", { p0: fmtW(s.power_w) })}${x1 && s.mode === "charge" ? ` ${_t("plan.anker_plus_solar")}` : ""}` : "";
+    return `${this._ankerMode(s.mode).label}${p}${s.soc ? `, ${_t("plan.anker_up_to", { p0: s.soc })}` : ""}`;
+  },
+
+  // Does HomePower send this battery anything now? If not, the app's schedule is what it follows.
+  _ankerRuns(d) { return d.control_enabled === false || !!this.data.paused || !!(this.data.settings || {}).dry_run; },
+
+  // The battery's second row on the 24-hour timeline: solid when the app's schedule is in charge, faded when HomePower is.
+  _ankerRow(d, t0, span) {
+    const b = ((this.live.anker_app || {}).batteries || {})[d.device_id];
+    if (!b || !b.custom) return "";
+    const segs = b.segments.map((sg) => {
+      const a = Math.max(0, (Date.parse(sg.start) - t0) / span), z = Math.min(1, (Date.parse(sg.end) - t0) / span);
+      if (z <= a) return "";
+      const m = this._ankerMode(sg.mode);
+      return `<div class="seg2" title="${esc(this._ankerSlot(sg, b.x1))}" style="left:${a * 100}%;width:${(z - a) * 100}%;background:${m.color};color:${U.onFill(m.color)}">${z - a > 0.12 ? esc(m.label) : ""}</div>`;
+    }).join("");
+    const runs = this._ankerRuns(d);
+    return `<div class="row anker" title="${runs ? _t("plan.anker_row_runs") : _t("plan.anker_row_overridden")}"><div class="nm">↳ ${_t("plan.anker_app")}</div><div class="bar"${runs ? "" : ' style="opacity:.4"'}>${segs}<div class="now" style="left:0"></div></div></div>`;
+  },
+
+  _ankerCard() {
+    const a = this.live.anker_app;
+    if (!a) return "";                                   // no Anker battery
+    const head = (tools) => `<div class="bar-actions"><h2><ha-icon icon="mdi:cellphone-cog"></ha-icon>${_t("plan.anker_title")}</h2><span>${tools}</span></div>`;
+    const p = (txt, cls = "") => `<p class="sub ${cls}" style="font-size:12px;margin-top:0;color:var(--secondary-text-color)">${txt}</p>`;
+    if (!a.login) return `<div class="card" style="margin-top:16px">${head("")}${p(_t("plan.anker_intro"))}
+      <button class="btn pri" data-act="anker-login"><ha-icon icon="mdi:login"></ha-icon>${_t("plan.anker_log_in")}</button></div>`;
+    const modes = { self: _t("plan.anker_self_consumption"), backup: _t("plan.anker_mode_backup"), tou: _t("plan.anker_mode_tou"), smart: _t("plan.anker_mode_smart"), slots: _t("plan.anker_mode_slots"), storm: _t("plan.anker_mode_storm"), offgrid: _t("plan.anker_mode_offgrid") };
+    const days = (ds) => ds.length === 7 ? _t("plan.anker_every_day") : ds.map((d) => DAYS[d]).join(", ");
+    const one = (name, b, d) => {
+      const rows = b.week.flatMap((g) => g.slots.map((s, i) => `<tr><td>${i ? "" : esc(days(g.days))}</td><td>${s.start}–${s.end}</td><td><i class="sw" style="background:${this._ankerMode(s.mode).color}"></i> ${esc(this._ankerSlot(s, b.x1))}</td></tr>`)).join("");
+      const state = !b.custom ? _t("plan.anker_not_in_use", { p0: modes[b.mode] || _t("plan.anker_mode_other") }) : d ? (this._ankerRuns(d) ? _t("plan.anker_in_charge") : _t("plan.anker_overridden")) : _t("plan.anker_not_in_homepower");
+      return `<div style="margin-top:12px"><b>${esc(name)}</b> <span class="sub" style="font-size:12px;color:var(--secondary-text-color)">${state}</span>
+        ${rows ? `<div class="tblw"><table class="tbl"><tr><th>${_t("plan.anker_days")}</th><th>${_t("plan.anker_time")}</th><th>${_t("plan.anker_what")}</th></tr>${rows}</table></div>` : p(_t("plan.anker_no_slots"))}</div>`;
+    };
+    const mine = this.data.devices.filter((d) => a.batteries[d.device_id]).map((d) => one(d.name, a.batteries[d.device_id], d)).join("");
+    const others = a.others.map((b) => one([b.site_name, b.model].filter(Boolean).join(" · "), b, null)).join("");
+    const read = a.read_at ? _t("plan.anker_read_at", { p0: new Date(a.read_at).toLocaleString(U.loc(), this._tzOpt({ weekday: "short", hour: "2-digit", minute: "2-digit" })) }) : a.error ? "" : _t("plan.loading");
+    return `<div class="card" style="margin-top:16px">${head(`<button class="btn sm" data-act="anker-refresh" ${this._ankerBusy || a.auth_failed ? "disabled" : ""}><ha-icon icon="mdi:refresh" style="--mdc-icon-size:16px"></ha-icon>${this._ankerBusy ? _t("plan.anker_refreshing") : _t("plan.anker_refresh")}</button>
+        <button class="btn sm" data-act="anker-login"><ha-icon icon="mdi:account-cog" style="--mdc-icon-size:16px"></ha-icon>${_t("plan.anker_login")}</button>`)}
+      ${p(`${_t("plan.anker_lead")} ${read}`)}${a.error ? `<div class="err">${esc(a.error)}</div>` : ""}
+      ${mine + others || (a.read_at ? p(_t("plan.anker_none_found")) : "")}</div>`;
+  },
+
+  _ankerModal() {
+    const a = this.live.anker_app || {};
+    this._openModal(`<div class="overlay"><div class="modal" role="dialog" aria-label="${_t("plan.anker_login_title")}">
+      <h2>${_t("plan.anker_login_title")}</h2><p class="lead">${_t("plan.anker_login_lead")}</p>
+      <div class="f"><label for="anker-user">${_t("plan.anker_email")}</label><input type="email" id="anker-user" maxlength="120" autocomplete="off" value="${esc(a.username || "")}"></div>
+      <div class="f"><label for="anker-pass">${_t("plan.anker_password")}</label><input type="password" id="anker-pass" maxlength="200" autocomplete="new-password" data-lpignore="true" data-1p-ignore placeholder="${a.login ? _t("plan.anker_unchanged") : ""}"></div>
+      <div class="f"><label for="anker-server">${_t("plan.anker_region")}</label><select id="anker-server"><option value="eu" ${a.server === "com" ? "" : "selected"}>${_t("plan.anker_region_eu")}</option><option value="com" ${a.server === "com" ? "selected" : ""}>${_t("plan.anker_region_com")}</option></select></div>
+      <div class="err" id="m-err"></div>
+      <div class="foot"><span>${a.login ? `<button class="btn danger" data-act="anker-remove">${_t("plan.anker_remove")}</button>` : ""}</span><div class="r"><button class="btn" data-act="close">${_t("plan.cancel")}</button>
+        <button class="btn pri" data-act="anker-save">${_t("plan.anker_save")}</button></div></div></div></div>`);
+  },
+
+  async _ankerAct(act, t) {
+    const v = (id) => (this.shadowRoot.getElementById(id) || {}).value || "";
+    const show = (res) => { this.live = { ...this.live, anker_app: res }; };
+    if (act === "anker-login") return this._ankerModal();
+    if (act === "anker-refresh") {
+      this._ankerBusy = true; this._render();
+      const res = await this._call({ type: "homepower/anker/refresh" }, (m) => alert(m), true);
+      this._ankerBusy = false;
+      if (res) show(res);
+      return this._render();
+    }
+    if (act === "anker-remove" && !confirm(_t("plan.anker_remove_confirm"))) return;
+    if (act === "anker-save" && !v("anker-user").trim()) return this._err(_t("plan.anker_enter_login"));
+    t.disabled = true;
+    const res = await this._call(act === "anker-remove" ? { type: "homepower/anker/remove" }
+      : { type: "homepower/anker/save", username: v("anker-user").trim(), password: v("anker-pass"), server: v("anker-server") }, null, true);
+    t.disabled = false;
+    if (res === false) return;                            // (why is in the form, which stays open)
+    show(res);
+    this._closeModal();
+  },
+
   _planView() {
     const goals = this.data.goals || [];
     const names = (g) => !g.device_ids.length ? _t("plan.all_batteries") : g.device_ids.map((id) => (this.data.devices.find((d) => d.device_id === id) || {}).name || id).join(", ");
@@ -187,7 +273,7 @@ export default (U) => {
           return `<div class="seg2" title="${esc(sg.source)}: ${esc(m.label)}${sg.power_w ? " " + fmtW(sg.power_w) : sg.shared_w ? ", " + fmtW(sg.shared_w) + _t("plan.shared_between_its_batteries") : ""}" style="left:${a * 100}%;width:${(b - a) * 100}%;background:${m.color};color:${U.onFill(m.color)}">${b - a > 0.12 ? esc(sg.source) : ""}</div>`;
         }).join("");
         const watch = d.control_enabled === false;    // what the plan would do, but nothing is sent to it: shown faded
-        return `<div class="row"${watch ? ` title="${_t("plan.monitor_only_control_is_off_for")}"` : ""}><div class="nm">${esc(d.name)}${watch ? _t("plan.monitor_only") : ""}</div><div class="bar"${watch ? ' style="opacity:.4"' : ""}>${segs}<div class="now" style="left:0"></div></div></div>`;
+        return `<div class="row"${watch ? ` title="${_t("plan.monitor_only_control_is_off_for")}"` : ""}><div class="nm">${esc(d.name)}${watch ? _t("plan.monitor_only") : ""}</div><div class="bar"${watch ? ' style="opacity:.4"' : ""}>${segs}<div class="now" style="left:0"></div></div></div>${this._ankerRow(d, t0, span)}`;
       }).join("");
       const hrs = [0, 6, 12, 18, 24].map((h) => `<span>${new Date(t0 + h * 3600e3).toLocaleTimeString(U.loc(), this._tzOpt({ hour: "2-digit", minute: "2-digit" }))}</span>`).join("");
       const conflicts = pv.conflicts.map((c) => `<div class="banner warn">${_t("plan.schedules_clash_on_from_to_give", { p0: c.schedules.map((x) => `"${esc(x)}"`).join(" and "), p1: esc((this.data.devices.find((d) => d.device_id === c.device_id) || {}).name || c.device_id), p2: new Date(c.start).toLocaleString(U.loc(), this._tzOpt({ weekday: "short", hour: "2-digit", minute: "2-digit" })), p3: new Date(c.end).toLocaleTimeString(U.loc(), this._tzOpt({ hour: "2-digit", minute: "2-digit" })) })}</div>`).join("");
@@ -198,7 +284,7 @@ export default (U) => {
     return `<div class="bar-actions"><h2>${_t("plan.goals")}</h2><button class="btn pri" data-act="add-goal"><ha-icon icon="mdi:plus"></ha-icon>${_t("plan.add_goal")}</button></div>
       ${goals.length ? `<div class="grid g-cards">${gcards}</div>` : `<div class="card empty"><ha-icon icon="mdi:target"></ha-icon><h3>${_t("plan.no_goals_yet")}</h3>${_t("plan.be_at_90_by_07_00")}<button class="btn pri" data-act="add-goal">${_t("plan.add_a_goal")}</button></div>`}
       ${this._priceChart()}${this._applianceCard()}
-      <div class="card" style="margin-top:16px"><h2><ha-icon icon="mdi:timeline-clock"></ha-icon>${_t("plan.what_will_happen_next_24_hours")}</h2>${this._tabError ? `<div class="err">${esc(this._tabError)}</div>` : ""}${timeline}</div>`;
+      <div class="card" style="margin-top:16px"><h2><ha-icon icon="mdi:timeline-clock"></ha-icon>${_t("plan.what_will_happen_next_24_hours")}</h2>${this._tabError ? `<div class="err">${esc(this._tabError)}</div>` : ""}${timeline}</div>${this._ankerCard()}`;
   },
 
   // A day (YYYY-MM-DD, the home's clock) in words: today, tomorrow, else its weekday (not the bare date).
@@ -224,6 +310,10 @@ export default (U) => {
         const pw = sg.power_w ? ` ${_t("plan.at", { p0: fmtW(sg.power_w) })}` : sg.shared_w ? ` ${_t("plan.shared_with_its_other_batteries", { p0: fmtW(sg.shared_w) })}` : "";
         return `<li>${hm(sg.start)}–${hm(sg.end)}: <b>${esc(m.label)}</b>${pw}, ${esc(why(sg.source))}</li>`;
       });
+      const ank = ((this.live.anker_app || {}).batteries || {})[d.device_id];
+      if (ank && ank.custom && this._ankerRuns(d)) {
+        for (const sg of ank.segments) lines.push(`<li>${hm(sg.start)}–${hm(sg.end)}: <b>${esc(this._ankerSlot(sg, ank.x1))}</b>, ${_t("plan.anker_words")}</li>`);
+      }
       const r = rb[d.device_id];
       if (r && r.ceiling < 100) lines.push(`<li>${_t("plan.overnight_charging_stops_at_leaving_room", { ceiling: r.ceiling, solar_kwh: r.solar_kwh, p0: esc(this._dayWord(room.day)) })}</li>`);
       lines.push(`<li>${segs.length ? _t("plan.the_rest_of_the_time") : _t("plan.all_day")}: ${d.control_enabled === false ? _t("plan.monitor_only_nothing_is_sent_to") : _t("plan.it_runs_itself_within_homepower_s")}.</li>`);

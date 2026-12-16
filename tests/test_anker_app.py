@@ -1,0 +1,201 @@
+"""The Anker app's schedules (#554): the cloud's answers read into weeks and the next 24 hours, each battery matched to its
+site (core/anker_app.py), and the client (drivers/anker_cloud.py) against a fake web session: the password encrypted, the
+token kept, renewed once when refused, and each kind of failure."""
+import asyncio
+import base64
+import hashlib
+import time
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+import aiohttp
+import pytest
+from core import anker_app as app
+from hp.core import anker_app as happ
+from hp.drivers import anker_cloud as A
+
+LONDON = ZoneInfo("Europe/London")
+ALL = [1, 2, 3, 4, 5, 6, 0]
+
+
+def rng(kind, a, b, power, soc=None):
+    return {"charging_type": kind, "start_time": a, "end_time": b, "power": power, **({} if soc is None else {"soc": soc})}
+
+
+E5000 = {"mode_type": 3, "custom_rate_plan_info": {"is_smart_plug": 0, "custom_data_list": [{"index": 1, "week": ALL, "ranges": [
+    rng(1, "00:00", "02:00", 1000), rng(1, "02:00", "07:30", 1550), rng(0, "07:30", "24:00", 0)]}]}}
+X1 = {"main_sn": "x", "electricity_strategy": {"mode": 21, "custom_rate_plan_info": {"custom_data_list": [{"index": 1, "week": ALL, "ranges": [
+    rng(2, "07:30", "24:00", 0, 0), rng(1, "00:00", "07:30", 2490, 98)]}]}}}
+SITES = {"site_list": [
+    {"site_id": "s1", "site_name": "Solarbank 4", "site_device_list": [{"device_model": "AE1X0", "device_sn": "DOCK0000000000001"},
+                                                                       {"device_model": "AE103", "device_sn": "ae103sn0000000012"}]},
+    {"site_id": "s2", "site_name": "House", "site_device_list": [{"device_model": "A5220", "device_sn": "PACK000000000001"},
+                                                                 {"device_model": "A5102", "device_sn": "A5102SN000000001"}]},
+    {"site_id": "", "site_name": "no id"}, "junk"]}
+
+
+def test_both_kinds_of_schedule():
+    p = app.solarbank_plan(E5000)
+    assert p.mode == "custom" and p.custom and app.week_view(p) == [{"days": [0, 1, 2, 3, 4, 5, 6], "slots": [
+        {"start": "00:00", "end": "02:00", "mode": "charge", "power_w": 1000, "soc": None},
+        {"start": "02:00", "end": "07:30", "mode": "charge", "power_w": 1550, "soc": None},
+        {"start": "07:30", "end": "24:00", "mode": "idle", "power_w": 0, "soc": None}]}]         # (0 W: its backup port is still fed)
+    x = app.x1_plan(X1)
+    assert x.custom and [(s.start_min, s.mode, s.power_w, s.soc) for s in x.days[0]] == [(0, "charge", 2490, 98), (450, "auto", 0, None)]
+
+
+def test_days_modes_and_damaged_rows():
+    p = app.solarbank_plan({"mode_type": 1, "custom_rate_plan_info": {"custom_data_list": [
+        {"week": [0, 0, 7, None, "x"], "ranges": [rng(0, "17:00", "19:00", 800), rng(3, "19:00", "20:00", 0)]},
+        {"week": [1], "ranges": [rng(1, "x", "02:00", 1), rng(1, "03:00", "02:00", 1), rng(9, "00:00", "02:00", 1), rng(None, "00:00", "02:00", 1),
+                                 rng(1, "00:00", "25:00", 1), rng(1, "01:00", "02:00", "nan", 300), rng(1, "02:00", None, 1), "junk"]},
+        {"week": None, "ranges": [rng(1, "00:00", "01:00", 1)]}, 5]}})
+    assert p.mode == "self" and not p.custom
+    assert app.week_view(p) == [{"days": [0], "slots": [{"start": "01:00", "end": "02:00", "mode": "charge", "power_w": 0, "soc": None}]},
+                                {"days": [6], "slots": [{"start": "17:00", "end": "19:00", "mode": "discharge", "power_w": 800, "soc": None},
+                                                        {"start": "19:00", "end": "20:00", "mode": "hold", "power_w": 0, "soc": None}]}]     # 0 = Sunday
+    for junk in (None, [], {}, {"mode_type": True, "custom_rate_plan_info": {"custom_data_list": None}}, {"electricity_strategy": 1}):
+        for read in (app.solarbank_plan, app.x1_plan):
+            assert read(junk).mode == "other" and app.week_view(read(junk)) == []
+    assert app.sites(None) == [] and app.sites({"site_list": 3}) == []
+
+
+def test_the_next_24_hours():
+    now = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
+    got = app.segments(app.solarbank_plan(E5000), now, 24, LONDON)
+    assert [(g["start"][:16], g["end"][:16], g["mode"]) for g in got] == [
+        ("2026-12-16T07:30", "2026-12-17T00:00", "idle"), ("2026-12-17T00:00", "2026-12-17T02:00", "charge"),
+        ("2026-12-17T02:00", "2026-12-17T07:30", "charge"), ("2026-12-17T07:30", "2026-12-18T00:00", "idle")]
+    # in another mode the app's schedule is not followed: nothing on the timeline
+    assert app.segments(app.solarbank_plan({**E5000, "mode_type": 7}), now, 24, LONDON) == []
+    # the night the clocks go forward: 00:00-02:00 is one hour long
+    night = app.segments(app.solarbank_plan(E5000), datetime(2027, 3, 27, 23, 0, tzinfo=timezone.utc), 4, LONDON)
+    a, b = (datetime.fromisoformat(night[1][k]) for k in ("start", "end"))
+    assert b.astimezone(timezone.utc) - a.astimezone(timezone.utc) == timedelta(hours=1)
+
+
+def dev(did, kind, serial=None, driver="anker_modbus"):
+    return {"device_id": did, "kind": kind, "driver": driver, "connection": {"host": "h", **({"serial": serial} if serial else {})}}
+
+
+def test_batteries_matched_to_their_sites():
+    found = app.sites(SITES)
+    assert [(s.name, s.x1, s.model) for s in found] == [("Solarbank 4", False, "Solarbank 4 E5000 Pro"), ("House", True, "X1")]
+    # the E5000 Pro gives only the first 16 characters of its serial over Modbus
+    e, x = dev("e", "anker_e5000_pro", "AE103SN000000001"), dev("x", "anker_x1", "a5102sn000000001")
+    eco = {"device_id": "eco", "kind": "ecoflow", "driver": "ecoflow_stream", "connection": {"sn": "AE103SN000000001"}}
+    assert app.match([e, x, eco], found) == {"e": 0, "x": 1}
+    # no serial saved: the only one of its kind
+    assert app.match([dev("e", "anker_e5000_pro"), dev("x", "anker_x1")], found) == {"e": 0, "x": 1}
+    assert app.match([e, dev("x", "anker_x1")], found) == {"e": 0, "x": 1}
+    # two of a kind with no serial, or another battery's serial: not guessed
+    assert app.match([dev("a", "anker_e5000_pro"), dev("b", "anker_xe")], found) == {}
+    assert app.match([dev("e", "anker_e5000_pro", "AE103SN999999999"), dev("s", "anker_xe", "AE103")], found) == {}
+    assert app.is_anker({"kind": "anker_solarbank_cloud"}) and not app.is_anker(eco) and app.Site("i", "n", []).model == ""
+
+
+# ------------------------------------------------------------------ the client
+
+class Resp:
+    def __init__(self, status, body):
+        self.status, self.body = status, body
+
+    async def json(self, content_type=None):
+        if isinstance(self.body, Exception):
+            raise self.body
+        return self.body
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+
+class Session:
+    def __init__(self, *answers):
+        self.answers, self.asked = list(answers), []
+
+    def post(self, url, **kw):
+        self.asked.append((url, kw))
+        a = self.answers.pop(0)
+        if isinstance(a, BaseException):
+            raise a
+        return a
+
+
+def ok(data):
+    return Resp(200, {"code": 0, "msg": "success!", "data": data})
+
+
+def login_ok(token="t1", **kw):
+    return ok({"auth_token": token, "user_id": "u1", "token_expires_at": time.time() + 30 * 86400, **kw})
+
+
+def test_the_password_is_sent_encrypted(monkeypatch):
+    from cryptography.hazmat.primitives import padding, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+    assert len(bytes.fromhex(A.ANKER_PUBLIC_KEY)) == 65
+    A.encrypt_password("x")                                     # (Anker's real key is a point on the curve)
+    server = ec.generate_private_key(ec.SECP256R1())
+    monkeypatch.setattr(A, "ANKER_PUBLIC_KEY", server.public_key().public_bytes(
+        serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint).hex())
+    public, sealed = A.encrypt_password("pässwörd & more than sixteen")
+    key = server.exchange(ec.ECDH(), ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), bytes.fromhex(public)))
+    dec, unpad = Cipher(algorithms.AES(key), modes.CBC(key[:16])).decryptor(), padding.PKCS7(128).unpadder()
+    raw = unpad.update(dec.update(base64.b64decode(sealed)) + dec.finalize()) + unpad.finalize()
+    assert raw.decode() == "pässwörd & more than sixteen"
+
+
+def test_logs_in_once_and_reads_each_site():
+    async def go():
+        kept = []
+        s = Session(login_ok(), ok(SITES), ok(E5000), ok(X1))
+        c = A.AnkerCloud(s, "me@example.com", "hunter2", offset_s=-5400, on_auth=kept.append)
+        got = await c.sites()
+        assert [x.plan.days[0][0].power_w for x in got] == [1000, 2490]
+        (u0, k0), _, (u2, k2), (u3, k3) = s.asked
+        assert u0 == happ.SERVERS["eu"] + "/passport/login" and k0["json"]["email"] == "me@example.com" and "hunter2" not in str(k0)
+        assert "x-auth-token" not in k0["headers"] and k0["headers"]["timezone"] == "GMT-01:30" and k0["json"]["time_zone"] == -5400000
+        assert u2.endswith(happ.EMS_MODE) and k2["json"] == {"identifier_id": "s1", "scenario_type": 2, "region_type": 2}
+        assert u3.endswith(happ.X1_COMMAND) and k3["json"] == {"station_id": "s2", "accuracy": 5}
+        assert k3["headers"]["x-auth-token"] == "t1" and k3["headers"]["gtoken"] == hashlib.md5(b"u1").hexdigest()
+        # the token kept is used again, with no login; a site with no schedule to give does not stop the others
+        s2 = Session(ok(SITES), Resp(400, None), ok(X1))
+        again = await A.AnkerCloud(s2, "me@example.com", "hunter2", server="com", auth=kept[0]).sites()
+        assert again[0].plan is None and again[1].plan.custom and s2.asked[0][0].startswith(happ.SERVERS["com"])
+        # refused (another login took its place): one new login, then asked again
+        s3 = Session(Resp(401, None), login_ok("t2"), ok(SITES), ok(E5000), ok(X1))
+        c3 = A.AnkerCloud(s3, "me@example.com", "hunter2", auth=kept[0])
+        await c3.sites()
+        assert c3.auth["token"] == "t2" and len(s3.asked) == 5
+        # nearly expired: a new one first. Refused straight after a login: not logged in again and again
+        s4 = Session(login_ok("t3", token_expires_at="soon"), Resp(200, {"code": 26084}))
+        with pytest.raises(happ.AnkerError, match="refused the request"):
+            await A.AnkerCloud(s4, "m", "p", auth={"token": "old", "expires": time.time() + 60}).sites()
+        assert len(s4.asked) == 2
+    asyncio.run(go())
+
+
+@pytest.mark.parametrize("answer, kind, words", [
+    (Resp(200, {"code": 26108}), happ.AnkerAuthError, "refused the email address or password"),
+    (Resp(200, {"code": 26052}), happ.AnkerAuthError, "verification code"),
+    (Resp(200, {"code": "100053"}), happ.AnkerAuthError, "24 hours"),
+    (Resp(403, None), happ.AnkerAuthError, "did not accept"),
+    (Resp(400, ValueError("not json")), happ.AnkerAuthError, "did not accept the login .*400"),
+    (ok({"auth_token": ""}), happ.AnkerAuthError, "Anker app"),
+    (Resp(200, {"code": 0, "data": None}), happ.AnkerAuthError, "gave no data"),
+    (Resp(429, {}), happ.AnkerError, "slow down"),
+    (Resp(502, None), happ.AnkerError, r"not working just now \(502\)"),
+    (Resp(200, {"code": 21105}), happ.AnkerError, "21105"),
+    (asyncio.TimeoutError(), happ.AnkerError, "no answer"),
+    (aiohttp.ClientConnectionError("me@example.com"), happ.AnkerError, r"could not reach Anker's cloud \(ClientConnectionError\)$"),
+])
+def test_login_failures(answer, kind, words):
+    async def go():
+        with pytest.raises(kind, match=words) as got:
+            await A.AnkerCloud(Session(answer), "me@example.com", "p").sites()
+        assert type(got.value) is kind
+    asyncio.run(go())

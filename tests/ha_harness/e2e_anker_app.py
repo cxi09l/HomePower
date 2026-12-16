@@ -1,0 +1,193 @@
+"""The Anker app's schedules on the Plan screen (#554) in real Home Assistant, against a fake Anker cloud: nothing offered
+without an Anker battery, the login refused and accepted, the live view the panel gets, Refresh, the half-hourly read and
+its failures, a login refused later (not tried again), the token kept, a restart reading again without a new login,
+diagnostics without the account or site names, and removal. Nothing is ever sent to a battery."""
+import _home  # noqa: F401 - sets up the paths first
+import asyncio, json, time
+from types import SimpleNamespace
+from custom_components.homepower import diagnostics, manager_anker, websocket_api as H
+from custom_components.homepower.core import anker_app as app
+from custom_components.homepower.drivers import anker_cloud as A
+from custom_components.homepower.manager import HomePowerManager
+
+RANGES = [{"charging_type": 1, "start_time": "00:00", "end_time": "07:30", "power": 1550}, {"charging_type": 0, "start_time": "07:30", "end_time": "24:00", "power": 0}]
+PLAN = {"mode_type": 3, "custom_rate_plan_info": {"custom_data_list": [{"week": [0, 1, 2, 3, 4, 5, 6], "ranges": RANGES}]}}
+SITE_LIST = {"site_list": [
+    {"site_id": "s1", "site_name": "Garage", "site_device_list": [{"device_model": "AE103", "device_sn": "AE103SN0000000012"}]},
+    {"site_id": "s2", "site_name": "Cabin", "site_device_list": [{"device_model": "AE103", "device_sn": "AE103SN9999999999"}]},
+    {"site_id": "s3", "site_name": "Charger", "site_device_list": []}]}
+STATE = {"password": "right", "fail": None, "sites": SITE_LIST, "plan": PLAN}
+ASKED = []
+
+
+async def f_post(self, path, body):
+    ASKED.append(path)
+    if STATE["fail"] is not None:
+        raise STATE["fail"]
+    if path == "passport/login":
+        if self.password != STATE["password"]:
+            raise app.AnkerAuthError("Anker refused the email address or password")
+        return {"auth_token": f"tok{len(ASKED)}", "user_id": "u", "token_expires_at": time.time() + 30 * 86400}
+    if path == app.SITES:
+        return STATE["sites"]
+    if body["identifier_id"] == "s3":
+        raise app.AnkerNoPlan("Anker's cloud answered 400")
+    return STATE["plan"]
+
+
+A.AnkerCloud._post = f_post
+
+
+async def main():
+    from homeassistant.helpers import aiohttp_client
+    aiohttp_client.async_get_clientsession = lambda hass: SimpleNamespace()
+    h = await _home.Home().start(batteries=())
+    hass, entry, mgr, coord = h.hass, h.entry, h.mgr, h.coord
+    entry.runtime_data.coordinator = coord
+    hass.data.setdefault("websocket_api", {})
+    H.async_register(hass)
+    cmds, out = hass.data["websocket_api"], {}
+
+    class Conn:
+        user = SimpleNamespace(is_admin=True)
+        def send_result(self, i, result=None): out["r"] = ("ok", json.loads(json.dumps(result)))
+        def send_error(self, i, code, msg): out["r"] = ("err", code, msg)
+        def async_handle_exception(self, msg, err): out["r"] = ("exc", repr(err))
+    conn = Conn()
+
+    async def call(type_, **kw):
+        handler, schema = cmds[type_]
+        out.pop("r", None)
+        msg = {"id": 1, "type": type_, **kw}
+        handler(hass, conn, msg if schema is False else schema(msg))
+        for _ in range(500):
+            if "r" in out:
+                break
+            await asyncio.sleep(0.02)
+        return out.get("r")
+
+    async def ticked():
+        mgr.anker._tick()
+        for _ in range(200):
+            await asyncio.sleep(0.01)
+            if not mgr.anker._lock.locked():
+                break
+
+    # ---- no Anker battery: nothing offered. One, and no login: the offer, its region from the home's country
+    assert mgr.anker is None and coord.view()["anker_app"] is None
+    mgr.devices["e5000"] = {"device_id": "e5000", "name": "E5000", "kind": "anker_e5000_pro", "driver": "anker_modbus",
+                            "connection": {"host": "192.0.2.9", "serial": "AE103SN000000001"}}
+    v = coord.view()["anker_app"]
+    assert v["login"] is False and v["server"] == "eu" and v["batteries"] == {} and not ASKED
+    hass.config.country = "US"
+    assert mgr.anker_view()["server"] == "com"
+    hass.config.country = "GB"
+    assert "no Anker login" in (await call("homepower/anker/refresh"))[2] and "no Anker login" in (await call("homepower/anker/remove"))[2]
+
+    # ---- refused: nothing typed, a wrong password, an account with no system
+    assert "enter the email address" in (await call("homepower/anker/save", username=" ", password="x"))[2]
+    assert "enter the email address" in (await call("homepower/anker/save", username="me@example.com"))[2]
+    assert "refused the email" in (await call("homepower/anker/save", username="me@example.com", password="wrong"))[2]
+    STATE["sites"] = {"site_list": []}
+    assert "no system" in (await call("homepower/anker/save", username="me@example.com", password="right"))[2]
+    STATE["sites"] = SITE_LIST
+    assert mgr.anker is None and "anker" not in mgr.ihd_conf
+    print("refused  : nothing typed, a wrong password, an empty account; nothing kept")
+
+    # ---- saved: shown at once, with one login; the battery matched (Modbus gives 16 of its serial's 17 characters)
+    ASKED.clear()
+    r = await call("homepower/anker/save", username=" me@example.com ", password="right")
+    assert r[0] == "ok" and ASKED.count("passport/login") == 1, r
+    v = r[1]
+    assert v["login"] and v["username"] == "me@example.com" and v["error"] == "" and v["read_at"]
+    b = v["batteries"]["e5000"]
+    assert b["custom"] and b["model"] == "Solarbank 4 E5000 Pro" and b["week"][0]["slots"][0] == {
+        "start": "00:00", "end": "07:30", "mode": "charge", "power_w": 1550, "soc": None} and 2 <= len(b["segments"]) <= 4
+    assert [o["site_name"] for o in v["others"]] == ["Cabin"]                  # (not in HomePower; the charger has no schedule)
+    assert "right" not in json.dumps(coord.view()) and mgr.ihd_conf["anker"]["auth"]["token"].startswith("tok")
+    print("saved    : one login, the E5000 matched, the other site listed by its name")
+
+    # ---- diagnostics: no account, password, token or site name
+    d = json.dumps(await diagnostics.async_get_config_entry_diagnostics(hass, entry), default=str)
+    assert "anker_app" in d and not any(x in d for x in ("me@example.com", "Cabin", "Garage", "tok"))
+
+    # ---- Refresh: read again, but not twice in ten seconds; the timer waits half an hour
+    reader, told = mgr.anker, []
+    reader.changed = lambda: told.append(1)
+    n = len(ASKED)
+    await call("homepower/anker/refresh")
+    await ticked()
+    assert len(ASKED) == n
+    STATE["plan"] = {**PLAN, "mode_type": 1}
+    reader._read -= 60
+    v = (await call("homepower/anker/refresh"))[1]
+    assert v["batteries"]["e5000"]["mode"] == "self" and not v["batteries"]["e5000"]["segments"] and told and len(ASKED) > n
+    assert time.monotonic() + app.POLL_S - 60 < reader._next <= time.monotonic() + app.POLL_S
+    # changed in the app, then read by the timer once it is due
+    STATE["plan"], reader._next, reader._read = PLAN, 0, -1e18
+    await ticked()
+    assert mgr.anker_view()["batteries"]["e5000"]["custom"]
+    print("refresh  : reads again; the app's change is picked up by the timer too")
+
+    # ---- a failure: said, the schedules read before kept, tried again in five minutes
+    for _ in range(2):                                                          # (the same one twice: logged once)
+        STATE["fail"], reader._read = app.AnkerError("no answer from Anker's cloud"), -1e18
+        v = (await call("homepower/anker/refresh"))[1]
+    assert v["error"] == "no answer from Anker's cloud" and v["batteries"]["e5000"]["custom"] and not v["auth_failed"]
+    assert reader._next <= time.monotonic() + app.RETRY_S
+    STATE["fail"], reader._read = None, -1e18
+    assert (await call("homepower/anker/refresh"))[1]["error"] == ""
+
+    # ---- the token refused later and the password changed: said, and never tried again by itself
+    STATE["password"], reader.client.auth, reader._read, reader._next = "new", {}, -1e18, 0
+    await ticked()
+    v, n = mgr.anker_view(), len(ASKED)
+    assert v["auth_failed"] and "refused the email" in v["error"]
+    await ticked()
+    await call("homepower/anker/refresh")
+    assert len(ASKED) == n
+    assert "refused the email" in (await call("homepower/anker/save", username="me@example.com"))[2]      # (the one kept: still refused)
+    assert (await call("homepower/anker/save", username="me@example.com", password="new"))[0] == "ok"
+    assert reader._stopped and mgr.anker is not reader and not mgr.anker.auth_failed
+    reader.stop()                                                               # (stopped already)
+    print("failures : an outage keeps what was read; a refused login is asked for, not retried")
+
+    # ---- the token renewed while running is saved
+    mgr.anker.client.auth, mgr.anker._read = {}, -1e18
+    await call("homepower/anker/refresh")
+    await hass.async_block_till_done()
+    kept = (await mgr._store.async_load())["ihd"]["anker"]["auth"]["token"]
+    assert kept == mgr.anker.client.auth["token"]
+
+    # ---- a restart: loaded again at once, with the token kept (no new login)
+    again = HomePowerManager(hass)
+    await again.async_load()
+    assert again.anker_view()["login"] and again.anker_view()["read_at"] is None       # (not read yet)
+    ASKED.clear()
+    again.start_ihd("anker")
+    for _ in range(200):
+        await asyncio.sleep(0.01)
+        if again.anker.read_at:
+            break
+    assert again.anker.read_at and "passport/login" not in ASKED and ASKED[0] == app.SITES
+    again.stop_ihd("anker")
+    again.anker = None
+    print("restart  : read at once with the token kept")
+
+    # ---- settings damaged on disk: the European server, no token
+    c = manager_anker._client(hass, {"username": "u", "password": "p", "server": "moon", "auth": "x"}, lambda a: None)
+    assert c.base == app.SERVERS["eu"] and c.auth == {} and c.country == "GB"
+    hass.config.country = None
+    assert manager_anker._client(hass, {"username": "u", "password": "p", "server": "com"}, lambda a: None).country == "US"
+    hass.config.country = "GB"
+
+    # ---- removed
+    v = (await call("homepower/anker/remove"))[1]
+    assert v["login"] is False and mgr.anker is None and "anker" not in mgr.ihd_conf
+    mgr.devices.pop("e5000")
+    assert mgr.anker_view() is None
+    print("removed  : the login is gone; with no Anker battery nothing is offered")
+    print("ALL OK")
+
+
+asyncio.run(main())
