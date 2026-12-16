@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+import math
 import time
 from collections.abc import Callable
 from typing import Any
@@ -47,9 +48,10 @@ def encrypt_password(password: str) -> tuple[str, str]:
 
 def _number(value: Any) -> float:
     try:
-        return float(value or 0)
-    except (TypeError, ValueError):
+        got = float(value or 0)
+    except (TypeError, ValueError, OverflowError):
         return 0.0
+    return got if math.isfinite(got) else 0.0
 
 
 class AnkerCloud:
@@ -96,6 +98,8 @@ class AnkerCloud:
             raise app.AnkerError(f"Anker's cloud is not working just now ({code or status})")
         if status >= 400 or code:
             raise app.AnkerNoPlan(f"Anker's cloud answered {code or status}")
+        if "code" not in answer:               # a web page, say (maintenance, a Wi-Fi sign-in): not a login refused, so tried again
+            raise app.AnkerError("what answered was not Anker's cloud")
         got = answer.get("data")
         if not isinstance(got, dict):
             raise app.AnkerNoPlan("Anker's cloud gave no data")

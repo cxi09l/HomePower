@@ -108,7 +108,9 @@ class EcoFlowAppCloud:
         if status >= 500:
             raise app.EcoFlowAppError(f"EcoFlow is not working just now ({status})")
         if status >= 400 and "code" not in answer:
-            answer = {"code": status, "message": "refused"}
+            return {"code": status, "message": "refused"}
+        if "code" not in answer:               # a web page, say (maintenance, a Wi-Fi sign-in): not a login refused, so tried again
+            raise app.EcoFlowAppError("what answered was not EcoFlow's service")
         return answer
 
     async def login(self) -> None:
@@ -158,7 +160,7 @@ class EcoFlowAppCloud:
 
     @asynccontextmanager
     async def _session(self, sns: list[str]) -> AsyncIterator[Link]:
-        if not self.auth.get("token"):          # (logged in first: the request needs the user id)
+        if not self.auth.get("token") or not self.auth.get("user_id"):          # (logged in first: the request needs the user id)
             await self.login()
         cert = await self.ask(app.CERT, {"userId": self.auth.get("user_id", "")})
         if not isinstance(cert, dict) or not cert.get("url") or not cert.get("certificateAccount"):

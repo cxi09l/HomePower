@@ -161,7 +161,11 @@ async def main():
     STATE["write_fail"] = app.EcoFlowAppError("the battery did not show the change within two minutes")
     r = await call("homepower/ecoflow_app/task", key="es", index=1, enabled=False, start="00:30", end="07:30", soc=90, limit_w=950)
     assert "did not show" in r[2] and "did not show" in mgr.ecoflow_app_view()["error"]
-    STATE["write_fail"] = None
+    # the login refused while changing one: not tried again by the next timed read either
+    STATE["write_fail"] = app.EcoFlowAuthError("EcoFlow did not accept the login (changed)")
+    assert "did not accept" in (await call("homepower/ecoflow_app/task", key="es", index=1, enabled=False, start="00:30", end="07:30", soc=90, limit_w=950))[2]
+    assert mgr.ecoflow_app_view()["auth_failed"]
+    reader.auth_failed, STATE["write_fail"] = False, None
     print("change   : an overlap refused; a change kept; one not shown by the battery said")
 
     # ---- the battery gone from the account meanwhile

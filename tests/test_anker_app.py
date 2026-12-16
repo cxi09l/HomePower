@@ -203,6 +203,8 @@ def test_logs_in_once_and_reads_each_site():
     (Resp(400, ValueError("not json")), happ.AnkerAuthError, "did not accept the login .*400"),
     (ok({"auth_token": ""}), happ.AnkerAuthError, "Anker app"),
     (Resp(200, {"code": 0, "data": None}), happ.AnkerAuthError, "gave no data"),
+    (Resp(200, ValueError("a web page")), happ.AnkerError, "was not Anker's cloud"),      # (not a login refused: tried again)
+    (Resp(200, {"code": float("inf"), "data": None}), happ.AnkerAuthError, "gave no data"),
     (Resp(429, {}), happ.AnkerError, "slow down"),
     (Resp(502, None), happ.AnkerError, r"not working just now \(502\)"),
     (Resp(200, {"code": 21105}), happ.AnkerError, "21105"),

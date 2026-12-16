@@ -369,6 +369,7 @@ def test_the_token_kept_and_renewed(quick):
     (Resp(400, ValueError("not json")), happ.EcoFlowAuthError, "did not accept"),
     (Resp(429, {}), happ.EcoFlowAppError, "slow down"),
     (Resp(502, None), happ.EcoFlowAppError, r"not working just now \(502\)"),
+    (Resp(200, ValueError("a web page")), happ.EcoFlowAppError, "was not EcoFlow's service"),      # (not a login refused: tried again)
     (asyncio.TimeoutError(), happ.EcoFlowAppError, "no answer"),
     (aiohttp.ClientConnectionError("me@example.com"), happ.EcoFlowAppError, r"could not reach EcoFlow \(ClientConnectionError\)$"),
 ])

@@ -135,7 +135,7 @@ class EcoFlowAppSchedules:
                 self._tell()                           # (it may have been changed in the app: shown as it is now)
                 raise ValidationError(str(err)) from err
             except app.EcoFlowAppError as err:
-                self.error = str(err)
+                self.error, self.auth_failed = str(err), isinstance(err, app.EcoFlowAuthError)
                 self._tell()
                 raise ValidationError(str(err)) from err
             self.error = ""
