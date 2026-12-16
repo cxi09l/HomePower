@@ -377,7 +377,8 @@ from HomePower does not log the app out.
 
 - On the timelines it works as the Anker schedules above: one plan per battery, the app's tasks in place of HomePower's
   while HomePower only watches the battery. A battery is matched by the serial number it was added with.
-- *Schedules set in the EcoFlow app*, on the Schedules tab, has a card for every task (on or off) with **Edit**: switch a task on or
+- *Schedules set in the EcoFlow app*, on the Schedules tab, has a card for every task (on or off; a
+  one-off task with its date) with **Edit**: switch a task on or
   off, or change its start, its end, the level it charges to and its grid charging limit. Days, the kind of task (charge
   or discharge) and adding or deleting tasks stay in the app.
 - **Tasks must not overlap.** The batteries accept overlapping tasks without complaint, so HomePower checks first and
