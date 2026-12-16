@@ -1445,7 +1445,9 @@ sensors there.
 **Binary sensors (optional, #414):** Cheap rate now, Low-carbon power now, Solar surplus now, with the *Next cheap
 rate* sensor, while Settings > Advice and extras > *Good time to use power* is on.
 
-**Switches:** Pause control, Backup mode, Away mode.
+**Switches:** Pause control, Backup mode, Away mode. Each switch is your own setting; a storm warning or a planned power
+cut can hold backup mode on, and the away entity in Settings can hold away mode on, while the switch is off. Their
+attributes say what is really in force: `active` (on now), and for Backup mode `held_on_by` (`storm`, `outage`, or none).
 
 **The IHD tab's Glow account:** a device per smart meter with Usage (today), Cost (today), Export (today), Rate, Standing
 charge, Power (now), Meter reading, Tariff, Last reading and its meter point; a **Connectivity** binary sensor per Glow
