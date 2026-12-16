@@ -1,4 +1,4 @@
-"""The Anker app's schedules on the Plan screen (#554): the login, reading them at every start and every half hour, and what
+"""The Anker app's schedules on the Schedules and Plan tabs (#554): the login, reading them at every start and every half hour, and what
 the panel shows. Only read: what HomePower sends to a battery does not depend on any of this."""
 from __future__ import annotations
 
@@ -113,7 +113,7 @@ class AnkerMixin:
         return got if isinstance(got, dict) and got.get("username") and got.get("password") else None
 
     def anker_view(self) -> dict[str, Any] | None:
-        """For the Plan screen; None in a home with no Anker battery and no Anker login."""
+        """For the Schedules and Plan tabs; None in a home with no Anker battery and no Anker login."""
         conf, running = self._anker_conf(), self.anker
         if conf is None and not any(app.is_anker(d) for d in self.devices.values()):
             return None

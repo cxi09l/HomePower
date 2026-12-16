@@ -339,24 +339,25 @@ Schedules can be added and edited in the panel (Schedules tab) or with the Confi
 
 ### Schedules set in the Anker app
 
-Optional, for the **Solarbank 4 E5000 Pro** and the **X1**: the Plan tab can show the schedule you set in the Anker app as
-that battery's plan. Press **Add your Anker login** on the Plan tab and enter the email address and password you
-use in the Anker app (and the account's region).
+Optional, for the **Solarbank 4 E5000 Pro** and the **X1**: the Schedules tab can show the schedule you set in the Anker app,
+and the Plan tab then shows it as that battery's plan. Press **Add your Anker login** on the Schedules tab and enter the
+email address and password you use in the Anker app (and the account's region).
 
-- Each battery has **one** plan on the 24-hour timeline. While HomePower only watches the battery (or is paused), that is
+- On the Schedules tab every slot is a card with its times, power and days, and **Today** shows the day's slots for each
+  battery (the Overview's *Today's plan* too).
+- Each battery has **one** plan on the timelines. While HomePower only watches the battery (or is paused), that is
   the app's schedule, in place of HomePower's. While HomePower controls it, HomePower's instructions come first and the
   app's schedule fills the time between them, which is when the battery is back under its own control.
 - Each bar has the power set for it (*Charge 1000 W*; *max* where it is a limit, as in the EcoFlow app); a short one has the
   power alone. Hover over it for the rest.
-- *Schedules set in the Anker app*, under the timeline, opens the whole week.
 - It is read at every start of Home Assistant, every half hour (so a change made in the app turns up by itself) and when
   you press **Refresh Anker**.
 - What was last read is kept, and shown at once after a restart. If the first read then fails (the network may still be
   starting), it is tried again after 2 minutes, then every 5; until one works the last schedules stay, with when they were read.
 - It is **read only**. Nothing in the app or the battery is changed, and what HomePower sends to batteries does not depend
   on it: control works as before, with or without the login.
-- If the app has the battery in another mode (self-consumption, smart...), the week's list says the schedule is not in use
-  and the timeline shows HomePower's plan.
+- If the app has the battery in another mode (self-consumption, smart...), the Schedules tab says the schedule is not in
+  use and the timelines show HomePower's plan.
 - On the X1 a charge slot's power is what it takes from the grid: any solar is charged on top of it.
 - The login is kept in Home Assistant's storage and sent only to Anker, the password encrypted; it is not in HomePower's
   backup files or the debug file. Anker blocks a login for a day after repeated failures, so one that is refused is not
@@ -368,25 +369,27 @@ schedule too, but only the two models above have been checked.
 
 ### Schedules set in the EcoFlow app
 
-Optional, for the **STREAM 5000** (ES5000) and the **STREAM Ultra X**: the Plan tab can show the schedule (the *tasks*)
-you set in the EcoFlow app as that battery's plan, and change a task for you. Press **Add your EcoFlow app login** on the
-Plan tab and enter the email address and password you use in the EcoFlow app. The access and secret keys HomePower reads
+Optional, for the **STREAM 5000** (ES5000) and the **STREAM Ultra X**: the Schedules tab can show the schedule (the
+*tasks*) you set in the EcoFlow app, and change a task for you; the Plan tab then shows it as that battery's plan. Press
+**Add your EcoFlow app login** on the Schedules tab and enter the email address and password you use in the EcoFlow app. The access and secret keys HomePower reads
 EcoFlow batteries with (EcoFlow's developer API) do not give the schedules, so the app's own login is needed; logging in
 from HomePower does not log the app out.
 
-- On the timeline it works as the Anker schedules above: one plan per battery, the app's tasks in place of HomePower's
+- On the timelines it works as the Anker schedules above: one plan per battery, the app's tasks in place of HomePower's
   while HomePower only watches the battery. A battery is matched by the serial number it was added with.
-- *Schedules set in the EcoFlow app*, under the timeline, lists every task (on or off) with **Edit**: switch a task on or
+- *Schedules set in the EcoFlow app*, on the Schedules tab, has a card for every task (on or off) with **Edit**: switch a task on or
   off, or change its start, its end, the level it charges to and its grid charging limit. Days, the kind of task (charge
   or discharge) and adding or deleting tasks stay in the app.
 - **Tasks must not overlap.** The batteries accept overlapping tasks without complaint, so HomePower checks first and
   refuses a change that would make two tasks that are switched on overlap. A task cannot run on past midnight: end it at
   00:00 and start the next one then.
+- The battery is asked for its tasks again before a change is made, so one made in the app since is not undone; if the task
+  itself was changed there meanwhile, nothing is sent and the new version is shown.
 - A change is sent to the battery the way the EcoFlow app sends it, and HomePower waits for the battery to show it (the
   STREAM 5000 answers at once; the Ultra X shows it in its next full report, within about a minute) before saying it is
   done. The app shows the change too.
-- If the app has the battery in another mode than its scheduled one, the list says the tasks are not in use and the
-  timeline shows HomePower's plan.
+- If the app has the battery in another mode than its scheduled one, the Schedules tab says the tasks are not in use and
+  the timelines show HomePower's plan.
 - What HomePower itself sends to batteries does not depend on any of this. If HomePower controls a battery, its own
   instructions come first, as they would over a schedule you set in the app.
 - The login is kept in Home Assistant's storage and sent only to EcoFlow; it is not in HomePower's backup files or the

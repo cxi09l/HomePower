@@ -1,5 +1,5 @@
-"""The EcoFlow app's schedules on the Plan screen (#558): the app's login, reading the batteries' tasks at every start and
-every half hour, and changing one when asked from the Plan screen (checked first: tasks must not overlap). What HomePower
+"""The EcoFlow app's schedules on the Schedules and Plan tabs (#558): the app's login, reading the batteries' tasks at every start and
+every half hour, and changing one when asked from the Schedules tab (checked first: tasks must not overlap). What HomePower
 itself sends to a battery does not depend on any of this."""
 from __future__ import annotations
 
@@ -159,7 +159,7 @@ class EcoFlowAppMixin:
         return got if isinstance(got, dict) and got.get("username") and got.get("password") else None
 
     def ecoflow_app_view(self) -> dict[str, Any] | None:
-        """For the Plan screen; None in a home with no EcoFlow battery and no EcoFlow app login."""
+        """For the Schedules and Plan tabs; None in a home with no EcoFlow battery and no EcoFlow app login."""
         conf, running = self._ecoflow_app_conf(), self.ecoflow_app
         if conf is None and not any(app.is_ecoflow(d) for d in self.devices.values()):
             return None
@@ -212,7 +212,7 @@ class EcoFlowAppMixin:
         return self.ecoflow_app_view()
 
     async def set_ecoflow_task(self, raw: dict[str, Any]) -> dict[str, Any] | None:
-        """Change one of a battery's tasks, as set on the Plan screen: key (its battery), index, enabled, start, end, soc, limit_w."""
+        """Change one of a battery's tasks, as set on the Schedules tab: key (its battery), index, enabled, start, end, soc, limit_w."""
         reader, key = self._ecoflow_reader(), str(raw.get("key") or "")
         where = app.match(self.devices.values(), reader.batteries)
         n = where.get(key)

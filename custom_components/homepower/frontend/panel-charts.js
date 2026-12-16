@@ -315,9 +315,11 @@ export default (U) => {
     const now = this._haNow(), nowH = now.getHours() + now.getMinutes() / 60;
     const rows = ds.map((d) => {
       const zi = this.data.settings.zero_import_device === d.device_id;
-      const mine = this.data.schedules.filter((s) => s.enabled && (!s.device_ids.length || s.device_ids.includes(d.device_id))).sort((x, y) => x.priority - y.priority);
+      // the schedule set in the maker's app: in place of HomePower's while it only watches, else under it (as on the Plan tab)
+      const app = this._appPlan(d), own = app && this._ankerRuns(d) ? [] : this.data.schedules;
+      const mine = own.filter((s) => s.enabled && (!s.device_ids.length || s.device_ids.includes(d.device_id))).sort((x, y) => x.priority - y.priority);
       const segs = mine.flatMap((s) => this._segmentsToday(s).map(([a, b]) => `<div class="seg" title="${esc(s.id)}: ${s.start}–${s.end}" style="left:${(a / 24) * 100}%;width:${((b - a) / 24) * 100}%;background:${MODES[s.mode].color};color:${U.onFill(MODES[s.mode].color)}">${b - a > 2 ? esc(s.id) : ""}</div>`));
-      return `<div class="row"><div class="nm" title="${esc(d.name)}">${esc(d.name)}</div><div class="bar ${zi ? "zi" : ""}">${segs.join("")}<div class="now" style="left:${(nowH / 24) * 100}%"></div></div></div>`;
+      return `<div class="row"><div class="nm" title="${esc(d.name)}">${esc(d.name)}</div><div class="bar ${zi ? "zi" : ""}">${app ? this._appToday(app) : ""}${segs.join("")}<div class="now" style="left:${(nowH / 24) * 100}%"></div></div></div>`;
     }).join("");
     const ticks = `<div class="axis"><div></div><div><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div></div>`;
     const legend = `<div class="legend">${Object.entries(MODES).map(([k, m]) => `<span><i class="sw" style="background:${m.color}"></i>${m.label}</span>`).join("")}${this.data.settings.zero_import_device ? `<span><i class="sw" style="background:repeating-linear-gradient(45deg,#cbd5e1,#cbd5e1 3px,#93b4f5 3px,#93b4f5 6px)"></i>${_t("charts.zero_import_when_no_schedule_applies")}</span>` : ""}<span><i class="sw" style="background:var(--primary-text-color);width:3px"></i>${_t("charts.now")}</span></div>`;

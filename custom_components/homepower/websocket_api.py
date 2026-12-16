@@ -822,7 +822,7 @@ async def ws_preview(hass: HomeAssistant, msg: dict[str, Any]) -> Any:
 @websocket_api.async_response
 @_guard
 async def ws_anker_save(hass: HomeAssistant, msg: dict[str, Any]) -> Any:
-    """The Anker app's login, whose schedules the Plan screen shows (an empty password keeps the one kept) (#554)."""
+    """The Anker app's login, whose schedules the Schedules tab shows (an empty password keeps the one kept) (#554)."""
     return await _mgr(hass).save_anker({k: msg[k] for k in ("username", "password", "server")})
 
 
@@ -848,7 +848,7 @@ async def ws_anker_remove(hass: HomeAssistant, msg: dict[str, Any]) -> Any:
 @websocket_api.async_response
 @_guard
 async def ws_ecoflow_app_save(hass: HomeAssistant, msg: dict[str, Any]) -> Any:
-    """The EcoFlow app's login, whose schedules the Plan screen shows and changes (an empty password keeps the one kept) (#558)."""
+    """The EcoFlow app's login, whose schedules the Schedules tab shows and changes (an empty password keeps the one kept) (#558)."""
     return await _mgr(hass).save_ecoflow_app({k: msg[k] for k in ("username", "password")})
 
 

@@ -1,5 +1,5 @@
-// Plan tab: the EcoFlow app's schedules (#558): the offer to log in, the form (a refusal stays in it), the battery's row on
-// the 24-hour timeline (the app's tasks in place of HomePower's), the task list, changing a task (a refusal stays in the
+// The EcoFlow app's schedules (#558). Plan tab: the battery's row on the 24-hour timeline (the app's tasks in place of
+// HomePower's). Schedules tab: the offer to log in, the form (a refusal stays in it), a card for each task, changing a task (a refusal stays in the
 // form), Refresh, errors, removal.
 import fs from "fs";
 import { JSDOM } from "jsdom";
@@ -23,7 +23,7 @@ const offer = { login: false, username: "", error: "", auth_failed: false, read_
 const task = (index, kind, start, end, extra = {}) => ({ index, enabled: true, running: false, kind, days: [0, 1, 2, 3, 4, 5, 6], start, end,
   soc: kind === "charge" ? 100 : null, limit_w: kind === "charge" ? 1000 : null, home_w: 0, ...extra });
 const tasks = [task(1, "charge", "00:00", "07:30", { limit_w: 900 }), task(2, "discharge", "07:30", "16:00"), task(4, "charge", "18:00", "24:00", { enabled: false, soc: 80, limit_w: null, days: [5, 6] })];
-const bat = { key: d0.device_id, device_name: "STREAM 5000", family: "bkw", online: true, scheduled: true, custom: true, tasks, week: [],
+const bat = { key: d0.device_id, device_name: "STREAM 5000", family: "bkw", online: true, scheduled: true, custom: true, tasks, week: [{ days: [0, 1, 2, 3, 4, 5, 6], slots: [{ start: "00:00", end: "07:30", mode: "charge", power_w: 900, soc: 100 }, { start: "07:30", end: "16:00", mode: "discharge", power_w: 0, soc: null }] }],
   segments: [{ start: iso(-1), end: iso(8), mode: "discharge", power_w: 0, soc: null }, { start: iso(8), end: iso(15), mode: "charge", power_w: 900, soc: 100 }] };
 const read = { ...offer, login: true, username: "me@example.com", read_at: iso(0), batteries: { [d0.device_id]: bat },
   others: [{ ...bat, key: "#1", device_name: "Cabin <b>", scheduled: false, custom: false, online: false, segments: [], tasks: [task(1, "discharge", "10:00", "11:00", { days: [], home_w: 500 })] }] };
@@ -47,10 +47,12 @@ const click = async (s) => { const b = $(s); if (!b) throw new Error("no " + s);
 const row = () => { const r = $$(".tl .row")[0]; return { html: r.innerHTML, titles: [...r.querySelectorAll(".seg2")].map((s) => s.title), title: r.title }; };
 const set = (a) => { el.live = { ...el.live, ecoflow_app: clone(a) }; el._render(); };
 
-await click('[data-tab="plan"]');
+const tab = (t) => { $(`[data-tab="${t}"]`).click(); return new Promise((r) => setTimeout(r, 30)); };
+get.schedules = el.data.schedules = [];
+await tab("schedules");
 check(!/EcoFlow app/.test(text()), "no EcoFlow battery: nothing is offered");
 set(offer);
-check(/Add your EcoFlow app login/.test(text()) && !$('[data-act="eco-refresh"]') && /Mine/.test(row().html), "an EcoFlow battery and no login: offered; HomePower's plan shown");
+check(/Add your EcoFlow app login/.test(text()) && !$('[data-act="eco-refresh"]'), "an EcoFlow battery and no login: offered");
 
 // ---- the login form
 await click('[data-act="eco-login"]');
@@ -67,19 +69,24 @@ const save = sent.filter((m) => m.type === "homepower/ecoflow_app/save").pop();
 check(save.username === "me@example.com" && save.password === " s p " && !$("#eco-user"), "saved as typed; the form closes");
 
 // ---- shown
+await tab("plan");
 const r = row();
-check(/Discharge.*Charge.*max 900 W/.test($$('.tl .row')[0].textContent) && $('[data-act="eco-refresh"]').textContent.trim() === "Refresh EcoFlow", "the limit is on the bar");
+check(/Discharge.*Charge.*max 900 W/.test($$('.tl .row')[0].textContent) && !$('[data-act^="eco-"]'), "the limit is on the bar");
 check(!/Mine/.test(r.html) && r.titles.length === 2 && r.titles[1] === "EcoFlow app: Charge, up to 100%, up to 900 W from the grid" && r.titles[0] === "EcoFlow app: Discharge to the home", "the app's tasks in place of HomePower's");
 check(/schedule set in the EcoFlow app/.test(r.title), "monitor only: the row says the app's schedule is followed");
-check(/00:00–07:30/.test(text()) && /Sat, Sun|Saturday, Sunday/.test(text()) && /Off/.test(text()), "the task list: times, days, off");
-check(/Cabin <b>/.test(text()) && /not in its scheduled mode/.test(text()) && /\(offline\)/.test(text()) && /Some dates/.test(text()) && /Discharge at 500 W/.test(text()), "a battery not in HomePower, offline, not scheduled");
-check($('[data-act="eco-edit"][data-key="#1"]').disabled && !$(`[data-act="eco-edit"][data-key="${d0.device_id}"]`).disabled, "an offline battery's tasks cannot be changed");
 const words = $$("details").find((x) => x.querySelector("summary").textContent === "In words");
 check((words.textContent.match(/set in the EcoFlow app/g) || []).length === 2, "in words: the app's tasks");
 
+// ---- the Schedules tab: today's timeline and every task
+await tab("schedules");
+check($('[data-act="eco-refresh"]').textContent.trim() === "Refresh EcoFlow" && !/No schedules yet/.test(text()), "the buttons name the maker");
+check(row().titles.join() === "EcoFlow app: Charge, up to 100%, up to 900 W from the grid,EcoFlow app: Discharge to the home" && /max 900 W/.test($$(".tl .row")[0].textContent), "today's timeline has the app's tasks");
+check($$(".card.sch").length === 4 && $$(".card.sch.off").length === 1, "a card for each task, one switched off faded");
+check(/00:00 – 07:30/.test(text()) && $$(".card.sch")[2].querySelectorAll(".dayrow .on").length === 2 && /Off/.test(text()), "the task list: times, days, off");
+check(/Cabin <b>/.test(text()) && /not in its scheduled mode/.test(text()) && /\(offline\)/.test(text()) && /Some dates/.test(text()) && /Discharge\s+On · at 500 W/.test(text()), "a battery not in HomePower, offline, not scheduled");
+check($('[data-act="eco-edit"][data-key="#1"]').disabled && !$(`[data-act="eco-edit"][data-key="${d0.device_id}"]`).disabled, "an offline battery's tasks cannot be changed");
+
 // ---- a task changed
-const list = () => $$("details").find((x) => x.querySelector("summary").textContent === "Schedules set in the EcoFlow app");
-list().open = true;
 await click(`[data-act="eco-edit"][data-key="${d0.device_id}"][data-index="4"]`);
 check(!$("#eco-on").checked && $("#eco-start").value === "18:00" && $("#eco-end").value === "00:00" && $("#eco-soc").value === "80" && $("#eco-limit").value === "0", "the task's form: as the battery has it (24:00 as 00:00)");
 $("#eco-on").checked = true; $("#eco-end").value = "21:30"; $("#eco-limit").value = "1100.4";
@@ -90,7 +97,6 @@ refuse = null;
 await click('[data-act="eco-task-save"]');
 const t = sent.filter((m) => m.type === "homepower/ecoflow_app/task").pop();
 check(t.key === d0.device_id && t.index === 4 && t.enabled === true && t.start === "18:00" && t.end === "21:30" && t.soc === 80 && t.limit_w === 1100 && !$("#eco-on"), "sent as set; the form closes");
-check(list().open, "the list stays open after a change");
 await click(`[data-act="eco-edit"][data-key="${d0.device_id}"][data-index="2"]`);
 check(!$("#eco-soc") && !$("#eco-limit"), "a discharge has no level or limit to set");
 await click('[data-act="eco-task-save"]');
@@ -104,7 +110,8 @@ answer = { ...read, batteries: { [d0.device_id]: { ...bat, scheduled: false, cus
 $('[data-act="eco-refresh"]').click();
 check($('[data-act="eco-refresh"]').disabled, "Refresh: busy while it reads");
 await new Promise((r) => setTimeout(r, 30));
-check(/No tasks are set/.test(text()) && /Mine/.test(row().html), "Refresh: what is read now is shown; no tasks in use: HomePower's plan");
+check(/No tasks are set/.test(text()), "Refresh: what is read now is shown");
+await tab("plan"); check(/Mine/.test(row().html), "no tasks in use: HomePower's plan"); await tab("schedules");
 refuse = "no EcoFlow app login is kept";
 await click('[data-act="eco-refresh"]');
 check(alerted === refuse, "a failed Refresh says why");

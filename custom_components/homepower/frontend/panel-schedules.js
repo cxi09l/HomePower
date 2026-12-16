@@ -21,11 +21,13 @@ export default (U) => {
     const ss = this.data.schedules;
     const head = `<div class="bar-actions"><h2>${_t("schedules.schedules")}</h2><span><button class="btn" data-act="add-schedule" data-tpl="hold" title="${_t("schedules.keep_the_batteries_from_charging_or")}"><ha-icon icon="mdi:pause-circle"></ha-icon>${_t("schedules.hold_window")}</button> <button class="btn pri" data-act="add-schedule"><ha-icon icon="mdi:plus"></ha-icon>${_t("schedules.add_schedule")}</button></span></div>`;
     if (!this.data.devices.length) return head + `<div class="card empty"><ha-icon icon="mdi:home-battery-outline"></ha-icon><h3>${_t("schedules.add_a_battery_first")}</h3>${_t("schedules.schedules_tell_your_batteries_what_to")}<button class="btn pri" data-act="add-battery">${_t("schedules.add_battery")}</button></div>`;
-    const tl = ss.length ? `<div class="card" style="margin-bottom:16px"><h2><ha-icon icon="mdi:timeline-clock"></ha-icon>${_t("schedules.today")}</h2>${this._timeline()}</div>` : "";
+    const apps = this._appSchedules(), shown = ss.length || this.data.devices.some((d) => this._appPlan(d));      // (the makers' apps: panel-plan.js)
+    const tl = shown ? `<div class="card" style="margin-bottom:16px"><h2><ha-icon icon="mdi:timeline-clock"></ha-icon>${_t("schedules.today")}</h2>${this._timeline()}</div>` : "";
+    if (!ss.length && shown) return head + tl + apps;
     if (!ss.length) return head + `<div class="card empty"><ha-icon icon="mdi:calendar-clock"></ha-icon><h3>${_t("schedules.no_schedules_yet")}</h3>${_t("schedules.try_a_cheap_rate_overnight_charge")}
       <button class="btn pri" data-act="add-schedule" data-tpl="cheap">${_t("schedules.cheap_rate_overnight_charge")}</button>
       <button class="btn" data-act="add-schedule" data-tpl="evening">${_t("schedules.evening_discharge")}</button>
-      <button class="btn" data-act="add-schedule" data-tpl="hold">${_t("schedules.hold_window_one_day")}</button></div>`;
+      <button class="btn" data-act="add-schedule" data-tpl="hold">${_t("schedules.hold_window_one_day")}</button></div>${apps}`;
     const names = (s) => !s.device_ids.length ? _t("schedules.all_batteries") : s.device_ids.map((id) => (this.data.devices.find((d) => d.device_id === id) || {}).name || id).join(", ");
     const cards = ss.slice().sort((a, b) => a.start.localeCompare(b.start)).map((s) => {
       const m = MODES[s.mode];
@@ -48,7 +50,7 @@ export default (U) => {
         <div><button class="btn sm" data-act="edit-schedule" data-id="${esc(s.id)}"><ha-icon icon="mdi:pencil" style="--mdc-icon-size:16px"></ha-icon>${_t("schedules.edit")}</button></div></div>`;
     }).join("");
     return head + tl + `<div class="grid g-cards">${cards}</div>
-      <p class="sub" style="color:var(--secondary-text-color);font-size:13px;margin-top:16px">${_t("schedules.when_several_schedules_overlap_the_higher")}</p>`;
+      <p class="sub" style="color:var(--secondary-text-color);font-size:13px;margin-top:16px">${_t("schedules.when_several_schedules_overlap_the_higher")}</p>${apps}`;
   },
 
   _scheduleModal(s, isNew) {
