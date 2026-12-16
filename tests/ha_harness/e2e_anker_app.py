@@ -210,6 +210,11 @@ async def main():
     assert v["login"] is False and mgr.anker is None and "anker" not in mgr.ihd_conf
     mgr.devices.pop("e5000")
     assert mgr.anker_view() is None
+    # damaged in storage: no login, and a region of the wrong sort is the usual one; neither stops HomePower starting
+    mgr.ihd_conf["anker"] = {"username": "u", "password": [1]}
+    assert mgr._anker_conf() is None
+    assert M._client(hass, {"username": "u", "password": "p", "server": [1]}, print).base == app.SERVERS["eu"]
+    mgr.ihd_conf.pop("anker")
     print("removed  : the login is gone; with no Anker battery nothing is offered")
     print("ALL OK")
 

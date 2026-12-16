@@ -503,8 +503,8 @@ def test_the_aiomqtt_link(monkeypatch):
 def test_a_chatty_battery_does_not_stop_the_other_being_asked_again(quick):
     async def go():
         def answer(sn, m):
-            if sn == SN_ES:
-                return [out(SN_ES, es_report())]
+            if sn == SN_ES:            # (and something from another device in the account: left out)
+                return [out("OTHER0000000001", es_report()), out(SN_ES, es_report())]
             return [out(SN_UX, ux_report())] if sum(t.split("/")[3] == SN_UX for t, _ in link.sent) > 1 else None
 
         class Chatty(Link):

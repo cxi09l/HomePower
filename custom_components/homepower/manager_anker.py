@@ -23,7 +23,7 @@ TICK_S = 30
 def _client(hass: HomeAssistant, conf: dict[str, Any], on_auth: Callable[[dict[str, Any]], None]) -> AnkerCloud:
     from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-    server = conf["server"] if conf.get("server") in app.SERVERS else "eu"
+    server = conf["server"] if str(conf.get("server")) in app.SERVERS else "eu"
     return AnkerCloud(async_get_clientsession(hass), str(conf["username"]), str(conf["password"]), server=server,
                       country=hass.config.country or ("US" if server == "com" else "GB"),
                       offset_s=int((dt_util.now().utcoffset() or timedelta()).total_seconds()),
@@ -110,7 +110,7 @@ class AnkerMixin:
 
     def _anker_conf(self) -> dict[str, Any] | None:
         got = self.ihd_conf.get("anker")
-        return got if isinstance(got, dict) and got.get("username") and got.get("password") else None
+        return got if isinstance(got, dict) and all(got.get(k) and isinstance(got[k], str) for k in ("username", "password")) else None
 
     def anker_view(self) -> dict[str, Any] | None:
         """For the Schedules and Plan tabs; None in a home with no Anker battery and no Anker login."""

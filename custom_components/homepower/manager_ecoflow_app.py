@@ -156,7 +156,7 @@ class EcoFlowAppMixin:
 
     def _ecoflow_app_conf(self) -> dict[str, Any] | None:
         got = self.ihd_conf.get("ecoflow_app")
-        return got if isinstance(got, dict) and got.get("username") and got.get("password") else None
+        return got if isinstance(got, dict) and all(got.get(k) and isinstance(got[k], str) for k in ("username", "password")) else None
 
     def ecoflow_app_view(self) -> dict[str, Any] | None:
         """For the Schedules and Plan tabs; None in a home with no EcoFlow battery and no EcoFlow app login."""
