@@ -134,7 +134,7 @@ async def main():
         STATE["fail"], reader._read = app.AnkerError("no answer from Anker's cloud"), -1e18
         v = (await call("homepower/anker/refresh"))[1]
     assert v["error"] == "no answer from Anker's cloud" and v["batteries"]["e5000"]["custom"] and not v["auth_failed"]
-    assert reader._next <= time.monotonic() + app.RETRY_S
+    assert time.monotonic() + app.FIRST_RETRY_S < reader._next <= time.monotonic() + app.RETRY_S
     STATE["fail"], reader._read = None, -1e18
     assert (await call("homepower/anker/refresh"))[1]["error"] == ""
 
@@ -163,6 +163,30 @@ async def main():
     again = HomePowerManager(hass)
     await again.async_load()
     assert again.anker_view()["login"] and again.anker_view()["read_at"] is None       # (not read yet)
+    # the first read fails (still starting): the last schedules are shown, and it is tried again in 2 minutes, then every 5 (#557)
+    STATE["fail"] = app.AnkerError("could not reach Anker's cloud")
+    for wait in (app.FIRST_RETRY_S, app.RETRY_S):
+        if wait == app.FIRST_RETRY_S:
+            again.start_ihd("anker")
+            v = again.anker_view()
+            assert v["batteries"]["e5000"]["custom"] and v["read_at"], "shown before anything is read"
+        else:
+            again.anker._next = 0
+            again.anker._tick()
+        await asyncio.sleep(0.1)
+        v = again.anker_view()
+        assert v["error"] and v["read_at"] and v["batteries"]["e5000"]["segments"] and not v["auth_failed"]
+        assert wait - 10 < again.anker._next - time.monotonic() <= wait, wait
+    STATE["fail"], before = None, again.anker.read_at
+    again.anker._next = 0
+    again.anker._tick()
+    await asyncio.sleep(0.1)
+    assert again.anker_view()["error"] == "" and again.anker.read_at > before
+    await hass.async_block_till_done()
+    assert (await again._store.async_load())["ihd"]["anker"]["last"]["at"] == again.anker.read_at.isoformat()
+    again.stop_ihd("anker")
+    assert "Garage" not in json.dumps(await diagnostics.async_get_config_entry_diagnostics(hass, entry), default=str)
+    again.ihd_conf["anker"]["last"] = "damaged"
     ASKED.clear()
     again.start_ihd("anker")
     for _ in range(200):

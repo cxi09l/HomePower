@@ -16,6 +16,7 @@ from typing import Any, Iterable
 from .found import norm_serial
 
 POLL_S = 1800                # a change made in the app is picked up within this
+FIRST_RETRY_S = 120          # after the first read of a start failed: Home Assistant or the network may still be starting (#557)
 RETRY_S = 300                # after a failure
 REFRESH_MIN_S = 10           # Refresh pressed again sooner than this: the schedules just read are shown
 SERVERS = {"eu": "https://ankerpower-api-eu.anker.com", "com": "https://ankerpower-api.anker.com"}
@@ -80,6 +81,34 @@ class Site:
     @property
     def model(self) -> str:
         return next((MODEL_NAMES[m] for m, _ in self.devices if m in MODEL_NAMES), "")
+
+
+def pack(found: list[Site]) -> list[dict[str, Any]]:
+    """What was read, as it is saved: shown after a restart until it has been read again (#557)."""
+    return [{"site_id": s.site_id, "name": s.name, "devices": [list(d) for d in s.devices],
+             "plan": None if s.plan is None else {"mode": s.plan.mode, "days": [
+                 [[x.start_min, x.end_min, x.mode, x.power_w, x.soc] for x in day] for day in s.plan.days]}} for s in found]
+
+
+def unpack(raw: Any) -> list[Site]:
+    """pack() read back; nothing when what was saved is damaged."""
+    def slot(v: Any) -> Slot:
+        a, b, mode, w, soc = v
+        if not 0 <= int(a) < int(b) <= 1440:
+            raise ValueError(v)
+        return Slot(int(a), int(b), str(mode), int(w), None if soc is None else int(soc))
+
+    def plan(v: Any) -> Plan | None:
+        if v is None:
+            return None
+        days = [[slot(x) for x in day] for day in v["days"]]
+        if len(days) != 7:
+            raise ValueError("not a week")
+        return Plan(str(v["mode"]), days)
+    try:
+        return [Site(str(s["site_id"]), str(s["name"]), [(str(m), str(sn)) for m, sn in s["devices"]], plan(s["plan"])) for s in raw]
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return []
 
 
 def hhmm(minutes: int) -> str:

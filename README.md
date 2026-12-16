@@ -289,7 +289,7 @@ HomePower polls: the batteries do not push their readings to Home Assistant (the
 | EcoFlow (developer API) | Every **30 seconds** through EcoFlow's cloud (the cycles in between use the last reading). With the opt-in [live feed](#settings-reference) on, readings arrive over EcoFlow's MQTT feed within seconds instead; if it cannot connect, the 30-second polling carries on and the feed is tried again every 10 minutes. After a rate limit or a refused request EcoFlow is left alone for 5 minutes. |
 | EcoFlow (local Modbus) | Every 10 seconds, like Anker |
 | Grid reading, price, solar forecast, weather and other entities you chose | Read from Home Assistant's own state each cycle, so they are as fresh as the integration behind them. A grid reading older than 5 minutes is not steered by. |
-| Schedules set in the Anker app ([optional](#schedules-set-in-the-anker-app)) | At start, every 30 minutes, and on *Refresh*; 5 minutes after a failure |
+| Schedules set in the Anker app ([optional](#schedules-set-in-the-anker-app)) | At start, every 30 minutes, and on *Refresh*; after a failure, 5 minutes later (2 minutes for the first one after a start) |
 | Cheap-rate hours learned from a price sensor's history | Re-checked every 6 hours |
 | Energy, money and plan history | Saved every 5 minutes, and at shutdown |
 
@@ -348,6 +348,8 @@ use in the Anker app (and the account's region).
 - *Schedules set in the Anker app*, under the timeline, opens the whole week.
 - It is read at every start of Home Assistant, every half hour (so a change made in the app turns up by itself) and when
   you press **Refresh**.
+- What was last read is kept, and shown at once after a restart. If the first read then fails (the network may still be
+  starting), it is tried again after 2 minutes, then every 5; until one works the last schedules stay, with when they were read.
 - It is **read only**. Nothing in the app or the battery is changed, and what HomePower sends to batteries does not depend
   on it: control works as before, with or without the login.
 - If the app has the battery in another mode (self-consumption, smart...), the week's list says the schedule is not in use

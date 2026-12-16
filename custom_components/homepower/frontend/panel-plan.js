@@ -224,8 +224,9 @@ export default (U) => {
     };
     const list = this.data.devices.filter((d) => a.batteries[d.device_id]).map((d) => one(d.name, a.batteries[d.device_id], true)).join("")
       + a.others.map((b) => one([b.site_name, b.model].filter(Boolean).join(" · "), b, false)).join("");
-    const read = a.read_at ? _t("plan.anker_read_at", { p0: new Date(a.read_at).toLocaleString(U.loc(), this._tzOpt({ weekday: "short", hour: "2-digit", minute: "2-digit" })) }) : a.error ? "" : _t("plan.loading");
-    return `${a.error ? `<div class="err">${_t("plan.anker_title")}: ${esc(a.error)}</div>` : ""}
+    const when = a.read_at ? new Date(a.read_at).toLocaleString(U.loc(), this._tzOpt({ weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })) : "";
+    const read = when ? _t("plan.anker_read_at", { p0: when }) : a.error ? "" : _t("plan.loading");
+    return `${a.error ? `<div class="err">${_t("plan.anker_title")}: ${esc(a.error)}${a.read_at ? `. ${_t("plan.anker_still_showing", { p0: when })}` : ""}</div>` : ""}
       <details style="margin-top:10px"><summary>${_t("plan.anker_title")}</summary>${p(`${_t("plan.anker_lead")} ${read}`)}${list || (a.read_at ? p(_t("plan.anker_none_found")) : "")}</details>`;
   },
 

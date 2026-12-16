@@ -60,6 +60,18 @@ def test_days_modes_and_damaged_rows():
     assert app.sites(None) == [] and app.sites({"site_list": 3}) == []
 
 
+def test_kept_over_a_restart():
+    import json
+    found = [app.Site("s1", "Home", [("AE103", "SN")], app.solarbank_plan(E5000)), app.Site("s2", "House", [("A5102", "X")], app.x1_plan(X1)),
+             app.Site("s3", "Charger", [])]
+    saved = json.loads(json.dumps(app.pack(found)))
+    assert app.unpack(saved) == found
+    good = saved[0]
+    for bad in (None, 5, "x", [5], [{}], [{**good, "devices": [1]}], [{**good, "plan": {"mode": "custom", "days": [[]]}}],
+                [{**good, "plan": {"mode": "custom", "days": [[[60, 30, "charge", 1, None]]] * 7}}], [{**good, "plan": {"mode": "custom", "days": [[[0, 30]]] * 7}}]):
+        assert app.unpack(bad) == []
+
+
 def test_the_next_24_hours():
     now = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
     got = app.segments(app.solarbank_plan(E5000), now, 24, LONDON)

@@ -1483,6 +1483,7 @@ export default {
  "plan.anker_save": "Save",
  "plan.anker_self_consumption": "Self-consumption",
  "plan.anker_standby": "Standby",
+ "plan.anker_still_showing": "Showing what was read {p0}; it is tried again by itself within a few minutes, unless the login was refused.",
  "plan.anker_time": "Time",
  "plan.anker_title": "Schedules set in the Anker app",
  "plan.anker_unchanged": "unchanged",

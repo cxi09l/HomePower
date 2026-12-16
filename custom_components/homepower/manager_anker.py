@@ -17,7 +17,7 @@ from .core.serde import ValidationError
 from .drivers.anker_cloud import AnkerCloud
 
 _LOGGER = logging.getLogger(__name__)
-TICK_S = 60
+TICK_S = 30
 
 
 def _client(hass: HomeAssistant, conf: dict[str, Any], on_auth: Callable[[dict[str, Any]], None]) -> AnkerCloud:
@@ -36,19 +36,25 @@ class AnkerSchedules:
     def __init__(self, hass: HomeAssistant, conf: dict[str, Any]) -> None:
         self.hass, self.conf = hass, conf
         self.client = _client(hass, conf, self._keep_auth)
-        self.sites: list[app.Site] = []
-        self.read_at: datetime | None = None
+        # what was read before the restart, shown until it is read again (#557)
+        last = conf["last"] if isinstance(conf.get("last"), dict) else {}
+        self.sites: list[app.Site] = app.unpack(last.get("sites"))
+        self.read_at: datetime | None = dt_util.parse_datetime(str(last.get("at"))) if self.sites else None
         self.changed: Callable[[], None] | None = None
         self.keep: Callable[[], Coroutine[Any, Any, None]] | None = None          # saves the login's token
         self.error = ""
         self.auth_failed = False
         self._unsub: Callable[[], None] | None = None
         self._stopped = False
+        self._tried = False                       # has a read worked or failed since the start?
         self._lock = asyncio.Lock()
         self._next = self._read = -1e18           # monotonic times: of the next read, and of the last good one
 
     def _keep_auth(self, auth: dict[str, Any]) -> None:
         self.conf["auth"] = dict(auth)
+        self._save()
+
+    def _save(self) -> None:
         if self.keep is not None and not self._stopped:
             self.hass.async_create_task(self.keep())
 
@@ -76,13 +82,17 @@ class AnkerSchedules:
                 return
             try:
                 self.sites = await self.client.sites()
+                self._tried = True
                 self.error, self.read_at, self._read = "", dt_util.utcnow(), time.monotonic()
                 self._next = self._read + app.POLL_S
+                self.conf["last"] = {"at": self.read_at.isoformat(), "sites": app.pack(self.sites)}
+                self._save()
             except app.AnkerError as err:
                 self.auth_failed = isinstance(err, app.AnkerAuthError)     # (not tried again: Anker blocks repeated failures for a day)
                 if self.error != str(err):
                     _LOGGER.log(logging.WARNING if self.auth_failed else logging.INFO, "Anker app schedules: %s", err)
-                self.error, self._next = str(err), time.monotonic() + app.RETRY_S
+                first, self._tried = not self._tried, True
+                self.error, self._next = str(err), time.monotonic() + (app.FIRST_RETRY_S if first else app.RETRY_S)
         if self.changed is not None and not self._stopped:
             self.changed()
 

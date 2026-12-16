@@ -99,6 +99,10 @@ set({ ...read, read_at: null, batteries: {}, others: [], error: "no <answer>", a
 check(/no <answer>/.test(text()) && $('[data-act="anker-refresh"]').disabled, "a refused login: said, and Refresh waits for a new one");
 check(el._ankerMode("new").label === "new", "a slot of an unknown kind is shown as it came");
 
+set({ ...read, error: "could not reach it" });
+check(/could not reach it. Showing what was read/.test(text()) && rowOf(0).segs.length === 2, "a failed read: the last schedules stay, and the page says when they were read");
+set({ ...read, read_at: null, batteries: {}, others: [], error: "no <answer>", auth_failed: true });
+
 // ---- removed
 await click('[data-act="anker-login"]');
 check($("#anker-user").value === "me@example.com" && $("#anker-pass").placeholder === "unchanged" && $("#anker-server").value === "eu", "editing: the password kept unless typed");
