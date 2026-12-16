@@ -96,6 +96,18 @@ def friendly_error(err: Exception) -> str:
     return str(err)
 
 
+def _why_unreached(err: Exception) -> str:
+    """Why EcoFlow's cloud gave no usable answer, in plain words, not the exception's repr ("TimeoutError()", #543)."""
+    if isinstance(err, TimeoutError):            # (asyncio.TimeoutError is TimeoutError since Python 3.11)
+        return "no answer in 15 s (EcoFlow's servers busy or the internet connection slow)"
+    if isinstance(err, ValueError):              # (a JSON reply that does not decode)
+        return "its answer could not be read"
+    # (aiohttp's own errors too, whatever their name: no connection, the server hung up, a reply cut short)
+    if isinstance(err, OSError) or any(str(c.__module__).startswith("aiohttp") for c in type(err).__mro__):
+        return f"no connection to EcoFlow's servers (check the internet connection){f': {err}' if str(err) else ''}"
+    return str(err) or type(err).__name__
+
+
 def flatten(obj: Any, prefix: str = "") -> dict[str, str]:
     """Flatten nested params the way EcoFlow's signature expects (a.b=1, list[0]=x, true/false)."""
     out: dict[str, str] = {}
@@ -139,7 +151,7 @@ class EcoFlowApi:
                 status = resp.status
                 data = await resp.json(content_type=None)
         except Exception as err:  # noqa: BLE001 - network / JSON problems all mean "can't reach"
-            raise EcoFlowError(f"cannot reach EcoFlow: {err!r}") from err
+            raise EcoFlowError(f"cannot reach EcoFlow: {_why_unreached(err)}") from err
         if status == 429:
             limited = EcoFlowError("EcoFlow error 429: too many requests (rate limit)")
             limited.code = "429"
