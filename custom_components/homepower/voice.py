@@ -66,7 +66,10 @@ def reply(kind: str, coord: HomePowerCoordinator, state: str | None = None) -> s
         c = coord._combined(coord.shown_actuals())
         if c.get("soc") is None:
             return "HomePower cannot read the batteries right now."
-        return f"The batteries are at {round(c['soc'])} percent, {c['stored_kwh']:.1f} kilowatt hours."
+        # the level is of the batteries that read: the others are said, not left to look empty or full (#545)
+        off = max(0, int(c.get("total") or 0) - int(c.get("online") or 0))
+        return (f"The batteries are at {round(c['soc'])} percent, {c['stored_kwh']:.1f} kilowatt hours"
+                + (f"; {off} {'battery is' if off == 1 else 'batteries are'} not reading." if off else "."))
     if kind == RUNTIME:
         r = coord.readiness()
         if not r or r.get("hours") is None:

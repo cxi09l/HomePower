@@ -403,6 +403,10 @@ async def main():
     coord._combined = lambda a: {"soc": 64.4, "stored_kwh": 12.34}
     coord.readiness = lambda: None
     assert V.reply(V.LEVEL, coord) == "The batteries are at 64 percent, 12.3 kilowatt hours." and "does not know" in V.reply(V.RUNTIME, coord)
+    coord._combined = lambda a: {"soc": 64.4, "stored_kwh": 12.34, "online": 1, "total": 2}      # one of two not reading (#545)
+    assert V.reply(V.LEVEL, coord) == "The batteries are at 64 percent, 12.3 kilowatt hours; 1 battery is not reading."
+    coord._combined = lambda a: {"soc": 64.4, "stored_kwh": 12.34, "online": 1, "total": 3}
+    assert V.reply(V.LEVEL, coord).endswith("; 2 batteries are not reading.")
     coord._combined, coord.readiness = real_comb, real_ready
     # switched off while a storm warning or a planned power cut keeps backup mode on: the reply says it stays on (#297)
     real_by = coord.backup_by
