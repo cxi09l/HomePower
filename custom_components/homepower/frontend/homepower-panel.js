@@ -359,7 +359,7 @@ ${esc(where)}</pre></div>`;
       ${paused ? `<div style="background:#b45309;color:#fff;padding:10px 20px;font-weight:500">${_t("panel.homepower_is_paused_it_is_only")}</div>` : ""}
       <nav>${tabs.map(([k, i, l]) => `<button class="${this.tab === k ? "on" : ""}" data-tab="${k}"><ha-icon icon="${i}"></ha-icon>${l}</button>`).join("")}</nav>
       <main>${body}</main>`;
-    if (html === this._lastHtml) { if (this.tab === "flow") this._flowPatch(); return; }   // Flow: the figures change in place
+    if (html === this._lastHtml) { if (this.tab === "flow") this._flowFigures(); return; }   // Flow: the figures change in place
     this._lastHtml = html;
     // A header button (Pause, Backup, Away, Safe) redraws the page: keep what was typed into Settings and not yet saved.
     // (Not in the sub-tab just saved (_keepExcept): it shows what was saved, as the backend tidied it.)
@@ -385,7 +385,15 @@ ${esc(where)}</pre></div>`;
     for (const [id, v] of apTyped) { const e = app.querySelector("#" + id); if (e) { if (e.type === "checkbox") e.checked = v; else e.value = v; } }
     const mb = app.querySelector("ha-menu-button");
     if (mb) { mb.hass = this._hass; mb.narrow = this._narrow; }
-    if (this.tab === "flow") this._flowPatch();
+    if (this.tab === "flow") this._flowFigures();
+  }
+
+  // Flow's figures, put in place on every update: an error there is reported once and leaves the last figures, as a drawing
+  // error does (it must not escape into the update that brought the reading).
+  _flowFigures() {
+    try { this._flowPatch(); } catch (e) {
+      if (String(e) !== this._lastFlowError) { this._lastFlowError = String(e); console.error("HomePower: could not update the Flow figures", e); }
+    }
   }
 
   _color(i) { return SERIES[i % SERIES.length]; }
