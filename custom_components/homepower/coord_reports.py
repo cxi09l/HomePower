@@ -242,8 +242,14 @@ class ReportsMixin:
                 add(f"first:{did}", ok, f"{a.config.name}: first command allowed", "" if ok else
                     "Press 'Allow first command' on its card (or pass Test control). This battery's control has not been proven yet.", "tab", "overview")
         rates = self._rates()
-        add("prices", rates is not None, "Electricity prices known", "" if rates is not None else
-            "Pick a rates sensor or type your standard and cheap rate.", "tab", "settings")
+        # known ahead, not only now: a "price now" sensor (a Glow's rate) with no rates typed prices the half-hour now alone, and
+        # goals and the plan then have nothing to choose from (#584)
+        now = dt_util.now()
+        ahead = rates is not None and len(rates.slots_between(now, now + timedelta(hours=24))) > 1
+        add("prices", ahead, "Electricity prices known", "" if ahead else
+            "Pick a rates sensor or type your standard and cheap rate." if rates is None else
+            "Only the price right now is known, so HomePower cannot plan ahead: type your standard and cheap rate, or tick "
+            "'Work out the night/cheap period from the tariff's price history' to have them filled in from this sensor's history.", "tab", "settings")
         slots = bool(rates and rates.slots and len(rates.slots) > 2)
         exact = bool(s.offpeak_start and s.offpeak_end) or bool(s.offpeak_extra)
         add("tariff", exact or slots, "Cheap-rate hours confirmed", "" if exact or slots else

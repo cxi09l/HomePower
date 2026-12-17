@@ -250,8 +250,12 @@ async def main():
     assert len(pv["prices"]) == 1 and len(pv["cheap"]) == 32, (len(pv["prices"]), len(pv["cheap"]))     # 8 h a night, two nights
     from custom_components.homepower.core.plan_calendar import CHEAP, plan_events
     assert sum(1 for e in plan_events(pv, {}) if e.summary == CHEAP) in (2, 3)        # (a night now running is cut by the look-ahead)
+    chk = {i["key"]: i for i in coord.view()["setup"]}["prices"]                    # ...and the setup check says so
+    assert not chk["ok"] and "Only the price right now is known" in chk["detail"], chk
     coord.apply_settings({"rates_entity": "", "offpeak_start": "", "offpeak_end": ""})
     assert coord.preview_view(24)["cheap"] == []                                     # no window: none
+    chk = {i["key"]: i for i in coord.view()["setup"]}["prices"]
+    assert not chk["ok"] and chk["detail"].startswith("Pick a rates sensor"), chk    # nothing at all
 
     # --- reserve role is saved and reaches the engine; control test result is remembered
     await mgr.save_device({**mgr.devices["a"], "role": "reserve", "control_enabled": True})
