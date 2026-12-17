@@ -130,7 +130,7 @@ export default (U) => {
   _setupCard(always) {
     const items = this.live.setup || [], missing = items.filter((x) => !x.ok), shown = missing.filter((x) => !x.dismissed);
     if (!items.length || (!always && !shown.length)) return "";
-    const fix = (x) => !x.action ? "" : x.action === "set" ? `<button class="btn sm" data-act="setup-set" data-k="${esc(x.setting)}" data-v="${esc(x.value)}">${_t("plan.use_this")}</button>` : x.action === "test" ? `<button class="btn sm" data-act="setup-test" data-id="${esc(x.target)}">${_t("plan.test_now")}</button>` : `<button class="btn sm" data-tab="${esc(x.target)}">${_t("plan.fix")}</button>`;
+    const fix = (x) => !x.action ? "" : x.action === "set" ? `<button class="btn sm" data-act="setup-set" data-k="${esc(x.setting)}" data-v="${esc(x.value)}">${_t("plan.use_this")}</button>` : x.action === "test" ? `<button class="btn sm" data-act="setup-test" data-id="${esc(x.target)}">${_t("plan.test_now")}</button>` : x.target === "settings" ? `<button class="btn sm" data-act="open-setting" data-k="${esc(x.setting || "")}">${_t("plan.fix")}</button>` : `<button class="btn sm" data-tab="${esc(x.target)}">${_t("plan.fix")}</button>`;
     const btns = (x) => x.ok ? "<span></span>" : x.dismissed
       ? `<div class="r"><span class="chip">${_t("plan.setup_dismissed")}</span><button class="btn sm" data-act="setup-undismiss" data-id="${esc(x.key)}">${_t("plan.setup_show_again")}</button></div>`
       : `<div class="r">${fix(x)}<button class="btn sm" data-act="setup-dismiss" data-id="${esc(x.key)}" title="${_t("plan.setup_dismiss_title")}">${_t("plan.setup_dismiss")}</button></div>`;

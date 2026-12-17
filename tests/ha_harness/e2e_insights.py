@@ -174,6 +174,7 @@ async def main():
     item = {i["key"]: i for i in coord.view()["setup"]}["grid"]
     assert not item["ok"] and "nothing from sensor.not_there just now" in item["detail"] and item["target"] == "settings", item
     assert "(see the Settings tab)" in item["detail"], item                 # where that source is set up (#539)
+    assert item["setting"] == "grid_import_entity", item                    # Fix opens the sub-tab holding it (#591)
     assert coord.view()["grid_silent"] == ["sensor.not_there"]
     coord.apply_settings({"grid_import_entity": "sensor.my_grid", "grid_order": "battery,glow"})   # A is the house meter, offline
     coord._snap.devices["a"].actual = None
@@ -185,6 +186,7 @@ async def main():
     await coord._async_update_data()
     assert coord.last_grid is None and coord.grid_silent == ["A"], coord.grid_silent     # the sensor is not in the order: not named
     assert {i["key"]: i for i in coord.view()["setup"]}["grid"]["target"] == "inverters"
+    assert {i["key"]: i for i in coord.view()["setup"]}["grid"]["setting"] == ""          # (a setting is named only for Settings, #591)
     # every kind of source is named while silent: IHD-tab readers, a Glow display, an EcoFlow cloud figure (#539)
     from types import SimpleNamespace as _NS
     none = lambda *a, **k: None

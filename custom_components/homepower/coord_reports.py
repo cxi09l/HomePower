@@ -214,9 +214,10 @@ class ReportsMixin:
         s, items = self.settings, []
         dismissed: set[str] = getattr(self.manager, "setup_dismissed", set())     # hidden from Overview by the user (#243)
 
-        def add(key: str, ok: bool, title: str, detail: str = "", action: str = "", target: str = "") -> None:
+        def add(key: str, ok: bool, title: str, detail: str = "", action: str = "", target: str = "", setting: str = "") -> None:
+            # setting: for a fix in Settings, the setting it is about, so the panel opens the sub-tab holding it
             items.append({"key": key, "ok": bool(ok), "title": title, "detail": detail, "action": action, "target": target,
-                          "dismissed": key in dismissed})
+                          "setting": setting if target == "settings" else "", "dismissed": key in dismissed})
 
         add("batteries", bool(self.adapters), "At least one battery added", "" if self.adapters else "Add your first battery.", "tab", "inverters")
         for a in self.adapters:
@@ -249,24 +250,24 @@ class ReportsMixin:
         add("prices", ahead, "Electricity prices known", "" if ahead else
             "Pick a rates sensor or type your standard and cheap rate." if rates is None else
             "Only the price right now is known, so HomePower cannot plan ahead: type your standard and cheap rate, or tick "
-            "'Work out the night/cheap period from the tariff's price history' to have them filled in from this sensor's history.", "tab", "settings")
+            "'Work out the night/cheap period from the tariff's price history' to have them filled in from this sensor's history.", "tab", "settings", "rates_entity")
         slots = bool(rates and rates.slots and len(rates.slots) > 2)
         exact = bool(s.offpeak_start and s.offpeak_end) or bool(s.offpeak_extra)
         add("tariff", exact or slots, "Cheap-rate hours confirmed", "" if exact or slots else
-            ("They are only estimated from price history." if self._tariff else "Enter when your cheap rate starts and ends."), "tab", "settings")
+            ("They are only estimated from price history." if self._tariff else "Enter when your cheap rate starts and ends."), "tab", "settings", "offpeak_start")
         if any(self._has_solar(a.config) for a in self.adapters):
             fc = self._forecast_by_day(dt_util.now())
             ok = bool(fc)
             add("solar_forecast", ok, "Solar forecast available", "" if ok else
                 "Some batteries have solar panels. Add the Forecast.Solar or Solcast integration (Settings > Devices & services > "
                 "Add integration), or pick a forecast sensor in HomePower's Settings, so overnight charging leaves room for "
-                "the next day's solar. Until then solar is counted as zero.", "tab", "settings")
+                "the next day's solar. Until then solar is counted as zero.", "tab", "settings", "forecast_entity")
         big = self._big_loads()
         if big and not self.settings.ev_protect:
             add("big_loads", False, "Big loads covered by a load rule",
                 f"{', '.join(big)} looks like an EV charger or heat pump that no load rule covers, so a battery could be emptied into it. "
                 "In Settings > Protect loads, add a rule for it (for example: busy above 1000 W, block discharge), or tick 'Keep the "
-                "batteries out of EV chargers and heat pumps found automatically'.", "tab", "settings")
+                "batteries out of EV chargers and heat pumps found automatically'.", "tab", "settings", "ev_protect")
         silent = list(self.grid_silent)
         tab = getattr(self, "grid_silent_tab", "") or "settings"
         add("grid", self.last_grid is not None, "Grid meter reading available", "" if self.last_grid is not None else
@@ -274,17 +275,17 @@ class ReportsMixin:
              f"{_TAB_NAMES.get(tab, 'Settings')} tab)." if silent else
              "Needed for peak shaving, the export limit, solar-only charging and savings. Pick a grid sensor in Settings, add a smart "
              "meter on the grid connection (Meters tab), or say which battery measures the whole house (Inverters > a battery > Edit > Limits)."),
-            "tab", tab if silent else "settings")
+            "tab", tab if silent else "settings", "grid_import_entity")
         if self.last_grid is not None:
             age = self.grid_age_s
             fresh = age is None or age <= GRID_SLOW_AFTER_S
             add("grid_fresh", fresh, "Grid reading is live", "" if fresh else
                 f"The reading from {self.grid_source} is {age / 60:.0f} min old. Solar-only charging, zero-import, peak shaving and "
                 "the export limit need a live reading (over 5 minutes old, they wait): pick a faster grid sensor in Settings, or add a smart meter on the grid connection (Meters tab) and put it first in "
-                "Settings > Grid meter.", "tab", "settings")
+                "Settings > Grid meter.", "tab", "settings", "grid_order")
         for x in self._idle_settings():
             tab = "plan" if x.key.startswith("idle_goal") else "schedules" if x.key.startswith("idle_schedule") else "settings"
-            add(x.key, False, x.title, x.detail, "tab", tab)
+            add(x.key, False, x.title, x.detail, "tab", tab, x.setting)
         if s.setup_hints:       # what Home Assistant has that HomePower does not use, each offered as one setting (#260)
             try:
                 items += [{**h, "dismissed": h["key"] in dismissed} for h in self._setup_hints(dt_util.now())]

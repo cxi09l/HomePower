@@ -43,9 +43,9 @@ must("overview assembles", ov.includes("Home battery") && ov.includes("Scenes") 
 // ---- setup check, price chart, battery role, new settings
 p.live.setup = [{ key: "batteries", ok: true, title: "At least one battery added", detail: "", action: "tab", target: "inverters" },
   { key: "tested:a", ok: false, title: "A: control tested", detail: "Run Test control once.", action: "test", target: "a" },
-  { key: "tariff", ok: false, title: "Cheap-rate hours confirmed", detail: "Enter them.", action: "tab", target: "settings" }];
+  { key: "tariff", ok: false, title: "Cheap-rate hours confirmed", detail: "Enter them.", action: "tab", target: "settings", setting: "offpeak_start" }];
 const su = p._setupCard(false);
-must("setup card lists only what is missing", su.includes("1 of 3 done") && su.includes("setup-test") && su.includes('data-tab="settings"') && !su.includes("At least one battery"));
+must("setup card lists only what is missing", su.includes("1 of 3 done") && su.includes("setup-test") && su.includes('data-act="open-setting" data-k="offpeak_start"') && !su.includes("At least one battery"));
 must("setup card (full) lists everything", p._setupCard(true).includes("At least one battery"));
 must("setup card: each missing item can be dismissed", (su.match(/data-act="setup-dismiss"/g) || []).length === 2 && su.includes('data-id="tariff"'));
 p.live.setup[2].dismissed = true;                                    // (#243)

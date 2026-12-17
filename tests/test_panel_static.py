@@ -52,3 +52,19 @@ def test_services_yaml_parses_and_matches_the_translations():
     assert set(services) == set(strings), set(services) ^ set(strings)
     for name, spec in services.items():
         assert isinstance(spec.get("description"), str) and spec["name"], name
+
+
+def test_every_setting_a_setup_fix_names_is_a_field_in_settings():
+    """A setup check's Fix opens the Settings sub-tab holding the setting it names: each one named must be a field there,
+    or the button falls back to the first sub-tab."""
+    from core.idle import ENTITY_SETTINGS, PANEL_KEY
+
+    src = (FRONTEND / "panel-settings.js").read_text(encoding="utf8")
+    fields = set(re.findall(r'\bk: "(\w+)"', src)) | set(re.findall(r'\bnum\("(\w+)"', src))
+    root = FRONTEND.parent
+    idle = (root / "core" / "idle.py").read_text(encoding="utf8")
+    named = set(re.findall(r', "(\w+)"\)\)\n', idle)) | {PANEL_KEY.get(a, a) for a, _ in ENTITY_SETTINGS}
+    named |= set(re.findall(r'"settings", "(\w+)"\)', (root / "coord_reports.py").read_text(encoding="utf8")))
+    named |= set(re.findall(r'"(\w+)",\s*(?:cands|f"notify|price\)|"zone\.home")', (root / "coord_advice.py").read_text(encoding="utf8")))
+    assert len(named) > 20 and {"rates_entity", "offpeak_start", "export_price", "away_entity", "grid_import_entity"} <= named
+    assert named - fields == set()

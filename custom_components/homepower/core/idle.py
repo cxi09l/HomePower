@@ -20,6 +20,7 @@ ENTITY_SETTINGS = (
     ("appliance_energy_entities", "Appliance sensors"), ("bill_kwh_entity", "Bill check import sensor"),
     ("bill_cost_entity", "Bill check cost sensor"), ("heat_entities", "Heating and hot water entities"),
 )
+PANEL_KEY = {"grid_entity": "grid_import_entity"}      # a setting's name here -> its key in the panel's Settings, where they differ
 LIST_SETTINGS = ("event_entity", "heat_entities")      # a comma-separated list of entities: each is looked for on its own (as is a list)
 
 
@@ -28,6 +29,7 @@ class Idle:
     key: str
     title: str
     detail: str
+    setting: str = ""        # the setting to change (its key in the panel's Settings, where its Fix button goes)
 
 
 def _covers(ids: Iterable[str], all_ids: set[str]) -> set[str]:
@@ -59,65 +61,65 @@ def idle_settings(s: Any, *, all_ids: set[str], controllable: set[str], goals: I
     if eng.export_discharge and not has_export_price:
         out.append(Idle("idle_export", "Paid export has no export price",
                         "Discharge to the grid is on, but there is no export price or export price sensor, so it never finds a "
-                        "half-hour worth exporting in. Add one in Settings > Paid export, or switch it off."))
+                        "half-hour worth exporting in. Add one in Settings > Paid export, or switch it off.", "export_price"))
     if eng.peak_shaving and not eng.import_limit_w:
         out.append(Idle("idle_peak", "Peak shaving has no import limit",
-                        "Peak shaving keeps import under the house import limit, which is 0 (none). Set a limit in Settings > Limits."))
+                        "Peak shaving keeps import under the house import limit, which is 0 (none). Set a limit in Settings > Limits.", "import_limit_w"))
     if s.event_charge_pct and not s.event_entity:
         out.append(Idle("idle_event", "Charge before a grid event has no event entity",
                         "A level to reach before saving sessions is set, but no entity says when they run. Pick one in "
-                        "Settings > Grid events."))
+                        "Settings > Grid events.", "event_entity"))
     if s.divert_cheap and not s.divert_entity:
         out.append(Idle("idle_divert", "Solar surplus load has no switch",
-                        "Running the surplus load in cheap hours is on, but no switch is chosen. Pick one in Settings > Solar surplus."))
+                        "Running the surplus load in cheap hours is on, but no switch is chosen. Pick one in Settings > Solar surplus.", "divert_entity"))
     if s.divert_power_entity and not s.divert_entity:
         out.append(Idle("idle_divert_power", "Diverter power has no surplus load",
                         "A number to follow the spare solar is chosen, but no surplus load switch, so it is only ever kept at its "
-                        "lowest. Pick the load's switch in Settings > Solar surplus, or clear the number."))
+                        "lowest. Pick the load's switch in Settings > Solar surplus, or clear the number.", "divert_entity"))
     if s.idle_drain_notify and not s.losses_report:
         out.append(Idle("idle_drain", "The idle drain message has no losses report",
                         "A message when a battery's drain while idle rises is on, but it is worked out from the battery losses "
-                        "report, which is off. Switch that on in Settings > Advice and extras."))
+                        "report, which is off. Switch that on in Settings > Advice and extras.", "losses_report"))
     if s.full_charge_lift and not s.full_charge_days:
         out.append(Idle("idle_full_lift", "Letting the room for solar off has no full-charge reminder",
                         "It acts on a battery overdue a full charge, but no number of days is set for the reminder. Set one in "
-                        "Settings > Advice and extras."))
+                        "Settings > Advice and extras.", "full_charge_days"))
     routes = getattr(s, "notify_routes", None) or {}          # who gets which messages (#418): phones too
     if s.quiet_start and s.quiet_end and not s.notify_service and not s.pushover_on and not routes:
         out.append(Idle("idle_quiet", "Quiet hours have no phone to hold messages for",
                         "Quiet hours hold phone messages overnight, but alerts go to no phone (alerts in Home Assistant are "
-                        "never held). Pick one in Settings > Alerts, or set up Pushover."))
+                        "never held). Pick one in Settings > Alerts, or set up Pushover.", "notify_service"))
     if s.payback_before and not s.payback_cost:
         out.append(Idle("idle_payback", "Savings from before have no system cost",
                         "Payback weighs savings against what the system cost, which is not set. Type it in Settings > Advice "
-                        "and extras."))
+                        "and extras.", "payback_cost"))
     if getattr(s, "bill_cost_entity", "") and not getattr(s, "bill_kwh_entity", ""):
         out.append(Idle("idle_bill", "The bill check's cost sensor has no import sensor",
                         "The bill check compares the supplier's cost day by day with the import it measured, so the cost sensor "
-                        "alone is never used. Pick the supplier's import sensor too in Settings > Advice and extras."))
+                        "alone is never used. Pick the supplier's import sensor too in Settings > Advice and extras.", "bill_kwh_entity"))
     if getattr(s, "heat_entities", None) and not getattr(s, "heat_boost_c", 0) and not getattr(s, "heat_cut_c", 0):
         out.append(Idle("idle_heat", "Heating and hot water as storage changes nothing",
                         "Water heaters or thermostats are chosen, but both the rise in cheap hours and the drop in the dearest "
-                        "hours are 0 degrees. Set either in Settings > Heating and hot water as storage."))
+                        "hours are 0 degrees. Set either in Settings > Heating and hot water as storage.", "heat_boost_c"))
     zid = eng.zero_import_device
     if zid and zid not in controllable:
         out.append(Idle("idle_zero", "The zero-import battery cannot be controlled",
                         "The battery chosen to keep import at 0 W is monitor-only or has been removed. Allow its control, or "
-                        "pick another in Settings > Zero-import battery."))
+                        "pick another in Settings > Zero-import battery.", "zero_import_device"))
     if s.weather_boost and not (s.weather_entity or s.forecast_temp_entity or s.weather_online):
         out.append(Idle("idle_weather", "Cold-weather target has no forecast",
                         "It needs tomorrow's temperature: pick a weather entity or a temperature sensor in Settings > Cold "
-                        "weather, or allow Open-Meteo."))
+                        "weather, or allow Open-Meteo.", "weather_entity"))
     svc = s.notify_service
     if svc and not service_exists(svc):
         out.append(Idle("idle_notify", "The notify service does not exist",
                         f"'{svc}' is not a service in Home Assistant, so no alert reaches the phone (they still show in Home "
-                        "Assistant). Pick another in Settings > Alerts."))
+                        "Assistant). Pick another in Settings > Alerts.", "notify_service"))
     gone = sorted({t for ts in routes.values() for t in ts if t != "pushover" and not service_exists(t)})
     if gone:
         out.append(Idle("idle_routes", "A notify service in who gets which messages does not exist",
                         f"{', '.join(gone)} {'is' if len(gone) == 1 else 'are'} not a service in Home Assistant, so those messages do "
-                        "not reach that phone (they still show in Home Assistant). Correct it in Settings > Alerts."))
+                        "not reach that phone (they still show in Home Assistant). Correct it in Settings > Alerts.", "notify_routes"))
     for attr, label in ENTITY_SETTINGS:
         val = getattr(s, attr, "") or ""
         if isinstance(val, (list, tuple)):
@@ -128,5 +130,5 @@ def idle_settings(s: Any, *, all_ids: set[str], controllable: set[str], goals: I
         if ent := ", ".join(e for e in names if not exists(e)):
             out.append(Idle(f"idle_entity:{attr}", f"{label} not found",
                             f"'{ent}' is not in Home Assistant (renamed or removed), so this setting does nothing. Pick it "
-                            "again in Settings."))
+                            "again in Settings.", PANEL_KEY.get(attr, attr)))
     return out

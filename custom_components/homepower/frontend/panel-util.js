@@ -160,6 +160,7 @@ button.btn:hover,a.btn:hover{background:var(--secondary-background-color)}
 button.btn.pri{background:var(--primary-color);color:var(--text-primary-color,#fff);border-color:transparent}
 button.btn.danger{color:var(--hp-err)}
 button.btn.sm{padding:4px 10px;font-size:13px}
+.card.flash{outline:3px solid var(--primary-color);outline-offset:2px;transition:outline-color 1s}
 button.helpq{background:none;border:0;padding:0 2px;margin:0;cursor:pointer;color:var(--secondary-text-color);vertical-align:middle;--mdc-icon-size:18px;line-height:1}
 button.helpq.light{color:inherit}
 button.helpq:hover{color:var(--primary-color)}

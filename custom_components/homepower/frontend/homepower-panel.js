@@ -768,6 +768,7 @@ ${esc(where)}</pre></div>`;
         return this._render();
       }
       case "goto-tariff": this.tab = "settings"; this._settingsSub("prices"); this._render(); return this._tabLoad();
+      case "open-setting": return this._openSetting(t.dataset.k);
       case "tariff-preset": {
         const r = this.shadowRoot;
         r.getElementById("st-offpeak_start").value = t.dataset.a; r.getElementById("st-offpeak_end").value = t.dataset.b;

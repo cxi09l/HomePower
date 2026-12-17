@@ -33,6 +33,10 @@ def test_switched_on_features_without_inputs():
                "idle_drain_notify": True, "full_charge_lift": True, "quiet_start": "22:00", "quiet_end": "07:00", "payback_before": 300})
     assert set(out) == {"idle_export", "idle_peak", "idle_event", "idle_divert", "idle_zero", "idle_weather", "idle_divert_power",
                         "idle_drain", "idle_full_lift", "idle_quiet", "idle_payback"}
+    # each names the setting its Fix opens (the Settings sub-tab holding it, #591)
+    assert {k: x.setting for k, x in out.items()} == {"idle_export": "export_price", "idle_peak": "import_limit_w", "idle_event": "event_entity",
+        "idle_divert": "divert_entity", "idle_zero": "zero_import_device", "idle_weather": "weather_entity", "idle_divert_power": "divert_entity",
+        "idle_drain": "losses_report", "idle_full_lift": "full_charge_days", "idle_quiet": "notify_service", "idle_payback": "payback_cost"}
     ok = run({"export_discharge": True, "peak_shaving": True, "import_limit_w": 5000, "event_charge_pct": 80, "event_entity": "binary_sensor.e",
               "divert_cheap": True, "divert_entity": "switch.x", "divert_power_entity": "number.d", "zero_import_device": "a",
               "idle_drain_notify": True, "losses_report": True, "full_charge_lift": True, "full_charge_days": 30, "weather_boost": True, "weather_online": True,
@@ -46,6 +50,8 @@ def test_missing_entities_and_notify_service():
     out = run({"rates_entity": "sensor.gone", "storm_entity": "binary_sensor.here", "notify_service": "notify.old"}, missing=("sensor.gone",))
     assert set(out) == {"idle_entity:rates_entity", "idle_notify"}
     assert "sensor.gone" in out["idle_entity:rates_entity"].detail and "notify.old" in out["idle_notify"].detail
+    assert out["idle_entity:rates_entity"].setting == "rates_entity" and out["idle_notify"].setting == "notify_service"
+    assert run({"grid_import_entity": "sensor.g"}, missing=("sensor.g",))["idle_entity:grid_entity"].setting == "grid_import_entity"   # the panel's name
     assert run({"notify_service": "notify.phone"}) == {}
 
 

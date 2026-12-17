@@ -1,3 +1,4 @@
+// (Also: the setup check's Fix opening the Settings sub-tab that holds its setting, #591.)
 // The Help tab: common questions that open to their answers, a search box that hides what does not match (without a
 // redraw), each answer's button leading to its tab (and Settings sub-tab), and the "?" links on other tabs (an offline
 // battery, the paused banner, Why idle, the fixed-address tip in a form) opening their entry.
@@ -88,4 +89,23 @@ if (ip) ip.click(); await new Promise((r) => setTimeout(r, 20));
 check(el.tab === "help" && !el._modal && R.getElementById("modal").innerHTML === "" && el._helpOpen.has("fixed-ip"), "the tip's ? in a form closes the form and opens Help");
 el._helpShow("fixed-ip");
 check(el.tab === "help" && !!R.querySelector('[data-faq="fixed-ip"] .faq-a'), "help at an entry from code");
+// Fix on a Settings item opens the sub-tab holding the setting it names, scrolled to it and marked (#591); one naming no
+// setting opens Settings as it was; one for another tab goes there
+const fixFor = async (setting, target = "settings") => {
+  el.tab = "overview"; el._setSub = "grid";
+  el.live = { ...el.live, setup: [{ key: "x", ok: false, title: "Something to fix", detail: "", action: "tab", target, setting, dismissed: false }] };
+  el._lastHtml = null; el._render();
+  el.shadowRoot.querySelector('.chk .btn:not([data-act="setup-dismiss"])').click(); await new Promise((r) => setTimeout(r, 80));
+  const pane = el.shadowRoot.querySelector(".setpane:not([hidden])");
+  return { tab: el.tab, sub: pane && pane.dataset.sub, flash: !!el.shadowRoot.querySelector(`.card.flash #st-${setting}`) };
+};
+for (const [k, sub] of [["offpeak_start", "prices"], ["forecast_entity", "solar"], ["ev_protect", "backup"], ["notify_service", "alerts"], ["losses_report", "extras"], ["grid_import_entity", "grid"]]) {
+  const r = await fixFor(k);
+  check(r.tab === "settings" && r.sub === sub && r.flash, `Fix for ${k}: Settings > ${sub}, marked (${JSON.stringify(r)})`);
+}
+const none = await fixFor("");
+check(none.tab === "settings" && none.sub === "grid", "Fix naming no setting: Settings as it was");
+const other = await fixFor("", "inverters");
+check(other.tab === "inverters", "Fix for another tab goes there");
+el.tab = "overview";
 process.exit(failures ? 1 : 0);
