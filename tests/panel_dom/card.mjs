@@ -53,4 +53,6 @@ must("all batteries: the flow is labelled now; a stale battery says so (through 
 el.hass = { states: { "sensor.homepower_home_battery": { ...sensor, last_updated: "t10", attributes: { ...sensor.attributes, soc: null, stored_kwh: null, flow_w: null,
   batteries: [{ name: "Shed", soc: null, power_w: null, online: false }] } } } };
 must("no battery reading: the flow is a dash, not Idle 0 W", /<b>–<\/b><span>now \(no battery reading\)<\/span>/.test(el.shadowRoot.innerHTML) && !/Idle/.test(el.shadowRoot.innerHTML), el.shadowRoot.innerHTML.slice(0, 1500));
+const entry = (w.customCards || []).find((c) => c.type === "homepower-card");
+must("listed in the card picker, with a preview", !!entry && entry.preview === true && !!entry.name, JSON.stringify(entry));
 process.exit(failures ? 1 : 0);

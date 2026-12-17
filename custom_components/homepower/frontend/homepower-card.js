@@ -127,5 +127,6 @@ HomePowerCard.ready = TEXTS;          // its texts have arrived (it draws itself
 if (!customElements.get("homepower-card")) customElements.define("homepower-card", HomePowerCard);
 window.customCards = window.customCards || [];
 if (!window.customCards.some((c) => c.type === "homepower-card")) {
-  window.customCards.push({ type: "homepower-card", name: pre("HomePower battery"), description: pre("All your batteries as one: charge, flow, and how long it will last.") });
+  // preview: the card picker draws it from the live sensor (a home with no HomePower sensor yet sees the card's own message)
+  window.customCards.push({ type: "homepower-card", name: pre("HomePower battery"), preview: true, description: pre("All your batteries as one: charge, flow, and how long it will last.") });
 }
