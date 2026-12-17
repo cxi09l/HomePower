@@ -194,7 +194,7 @@ def test_settings_cheap_windows_parse_and_reject():
     assert parse_windows("") == []
     # written as people write them: a dot in the time, "to", 24:00 for the end of the day
     assert parse_windows("13.00-16.00; 22:00 to 24:00, 01:00 TO 02:30") == [(time(13), time(16)), (time(22), time(0)), (time(1), time(2, 30))]
-    for bad in ("13:00", "13:00-13:00", "x-y", "25:00-26:00"):
+    for bad in ("13:00", "13:00-13:00", "x-y", "25:00-26:00", "-05:30"):
         try:
             clean({"offpeak_extra": bad})
             assert False, bad
