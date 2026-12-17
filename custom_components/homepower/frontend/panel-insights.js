@@ -60,7 +60,7 @@ export default (U) => {
     const ms = this.live.monthly || [], cur = esc(this.live.currency || "");
     if (!ms.length) return "";
     const pct = (v) => (v == null ? "–" : `${v}%`);
-    const rows = ms.map((m) => `<tr><td>${esc(fmtDay(m.month))}${m.days < 28 ? ` <span class="sub">(${m.days === 1 ? _t("insights.days_n_one") : _t("insights.days_n", { p0: m.days })})</span>` : ""}</td><td>${cur}${m.saved.toFixed(2)}${m.co2_kg != null ? ` <span class="sub">${_t("insights.month_co2", { kg: m.co2_kg })}</span>` : ""}</td><td>${m.charged_kwh} / ${m.discharged_kwh}</td><td>${m.cycles == null ? "–" : m.cycles}</td><td>${m.import_kwh} / ${m.export_kwh}</td><td>${pct(m.cheap_pct)}</td><td>${m.pv_kwh}</td><td>${pct(m.self_use_pct)}</td></tr>`).join("");
+    const rows = ms.map((m) => `<tr><td>${esc(fmtDay(m.month))}${m.days < 28 ? ` <span class="sub">(${m.days === 1 ? _t("insights.days_n_one") : _t("insights.days_n", { p0: m.days })})</span>` : ""}</td><td>${U.fmtMoney(cur, m.saved)}${m.co2_kg != null ? ` <span class="sub">${_t("insights.month_co2", { kg: m.co2_kg })}</span>` : ""}</td><td>${m.charged_kwh} / ${m.discharged_kwh}</td><td>${m.cycles == null ? "–" : m.cycles}</td><td>${m.import_kwh} / ${m.export_kwh}</td><td>${pct(m.cheap_pct)}</td><td>${m.pv_kwh}</td><td>${pct(m.self_use_pct)}</td></tr>`).join("");
     const keys = ["month", "days", "saved", "value", "bought", "charged_kwh", "discharged_kwh", "cycles", "pv_kwh", "import_kwh", "export_kwh", "self_use_pct", "cheap_pct", ...(ms.some((m) => m.co2_kg != null) ? ["co2_kg"] : [])];
     return `<div class="card" style="margin-top:16px"><h2><ha-icon icon="mdi:calendar-month"></ha-icon>${_t("insights.month_by_month")}</h2>
       <div class="tblw"><table class="tbl"><tr><th>${_t("insights.month")}</th><th>${_t("insights.saved")}</th><th>${_t("insights.battery_in_out_kwh")}</th><th>${_t("insights.full_cycles")}</th><th>${_t("insights.grid_in_out_kwh")}</th><th>${_t("insights.at_the_cheap_rate")}</th><th>${_t("insights.solar_kwh")}</th><th>${_t("insights.solar_used_at_home")}</th></tr>${rows}</table></div>
@@ -69,7 +69,7 @@ export default (U) => {
 
   // Optional advice (Settings > Advice and extras, core/advice.py): each card only when its setting is on.
   _adviceCards() {
-    const A = this.live.advice || {}, cur = esc(this.live.currency || ""), money = (v) => (v == null ? "–" : `${cur}${(+v).toFixed(2)}`);
+    const A = this.live.advice || {}, cur = esc(this.live.currency || ""), money = (v) => (v == null ? "–" : U.fmtMoney(cur, v));
     const card = (icon, title, body, foot) => `<div class="card" style="margin-top:16px"><h2><ha-icon icon="${icon}"></ha-icon>${title}</h2>${body}${foot ? `<p class="sub" style="font-size:12px;color:var(--secondary-text-color)">${foot}</p>` : ""}</div>`;
     const name = (did) => esc((this.data.devices.find((d) => d.device_id === did) || {}).name || did);
     let out = "";
@@ -345,7 +345,7 @@ export default (U) => {
     let res = "";
     if (w.error) res = `<div class="err">${esc(w.error)}</div>`;
     else if (w.result) {
-      const r = w.result, d = r.alt.cost - r.base.cost, row = (l, x) => `<tr><td>${l}</td><td>${cur}${x.cost.toFixed(2)}</td><td>${x.import_kwh} kWh</td><td>${x.export_kwh} kWh</td></tr>`;
+      const r = w.result, d = r.alt.cost - r.base.cost, row = (l, x) => `<tr><td>${l}</td><td>${U.fmtMoney(cur, x.cost)}</td><td>${x.import_kwh} kWh</td><td>${x.export_kwh} kWh</td></tr>`;
       res = `<div class="tblw"><table class="tbl"><tr><th></th><th>${r.days === 1 ? _t("insights.cost_over_days_one") : _t("insights.cost_over_days", { days: r.days })}</th><th>${_t("insights.imported")}</th><th>${_t("insights.exported")}</th></tr>
         ${row(_t("insights.now_reserve_cheap_top_up", { br: w.in.br, bc: w.in.bc }), r.base)}${row(_t("insights.what_if_reserve_cheap_top_up", { ar: w.in.ar, ac: w.in.ac }) + (w.in.ak ? `, ${_t("insights.whatif_plus_kwh", { kwh: w.in.ak })}` : "") + ((w.in.as ?? 100) !== 100 ? `, ${_t("insights.whatif_solar_pct", { pct: w.in.as })}` : ""), r.alt)}</table></div>
         <p style="margin:8px 0"><b>${d < -0.004 ? _t("insights.the_what_if_would_have_saved", { cur, p0: (-d).toFixed(2) }) : d > 0.004 ? _t("insights.the_what_if_would_have_cost", { cur, p0: d.toFixed(2) }) : _t("insights.no_difference")}</b> ${_t("insights.over_those_days_on_for_kwh", { days: r.days, p0: esc(r.tariff), capacity_kwh: r.capacity_kwh, max_kw: r.max_kw })}</p>`;
@@ -422,7 +422,7 @@ export default (U) => {
     return `<h3 style="margin:14px 0 4px;font-size:14px">${_t("insights.month_by_month")}</h3>
       ${f ? `<div class="banner warn">${_t("insights.has_been_cheaper_than_for_the", { p0: esc(f.tariff), p1: esc(f.current), months: f.months, cur, p2: f.saved.toFixed(2) })}</div>` : ""}
       ${this._colPlot({ n: months.length, lo: nt.lo, hi: nt.hi, ticks: nt.ticks, height: 180, aria: _t("insights.cost_of_each_tariff_by_month"), body,
-        fmtY: (tv) => `${cur}${Number.isInteger(tv) ? tv : tv.toFixed(2)}`, xlabs: months.map((mo, i) => ({ i, text: mo.slice(2) + (i === months.length - 1 ? "*" : "") })) })}
+        fmtY: (tv) => (Number.isInteger(tv) ? `${tv < 0 ? "−" : ""}${cur}${Math.abs(tv)}` : U.fmtMoney(cur, tv)), xlabs: months.map((mo, i) => ({ i, text: mo.slice(2) + (i === months.length - 1 ? "*" : "") })) })}
       <div class="legend">${this._legend("month", names.map((n, j) => ({ key: n, name: n, color: SERIES[j % SERIES.length] })))}</div>
       <p class="sub" style="font-size:12px;color:var(--secondary-text-color)">${_t("insights.the_month_is_still_in_progress")}</p>`;
   },
@@ -433,7 +433,7 @@ export default (U) => {
     if (t.error) return `<div class="card" style="margin-top:16px"><h2><ha-icon icon="mdi:scale-balance"></ha-icon>${_t("insights.tariff_comparison")}</h2><div class="err">${esc(t.error)}</div></div>`;
     if (!t.tariffs.length) return `<div class="card" style="margin-top:16px"><h2><ha-icon icon="mdi:scale-balance"></ha-icon>${_t("insights.tariff_comparison")}</h2><p class="sub" style="color:var(--secondary-text-color)">${_t("insights.list_other_tariffs_in_settings_compare")}</p></div>`;
     const best = t.tariffs[0].total;
-    const rows = t.tariffs.map((x, i) => `<tr><td>${esc(x.name)}${i === 0 ? ` <span class="chip">${_t("insights.cheapest")}</span>` : ""}</td><td>${cur}${x.import_cost.toFixed(2)}</td><td>${x.export_earned ? "-" + cur + x.export_earned.toFixed(2) : "–"}</td><td>${x.standing ? cur + x.standing.toFixed(2) : "–"}</td><td><b>${cur}${x.total.toFixed(2)}</b></td><td>${i === 0 ? "" : "+" + cur + (x.total - best).toFixed(2)}</td></tr>`).join("");
+    const rows = t.tariffs.map((x, i) => `<tr><td>${esc(x.name)}${i === 0 ? ` <span class="chip">${_t("insights.cheapest")}</span>` : ""}</td><td>${cur}${x.import_cost.toFixed(2)}</td><td>${x.export_earned ? "-" + cur + x.export_earned.toFixed(2) : "–"}</td><td>${x.standing ? cur + x.standing.toFixed(2) : "–"}</td><td><b>${U.fmtMoney(cur, x.total)}</b></td><td>${i === 0 ? "" : "+" + cur + (x.total - best).toFixed(2)}</td></tr>`).join("");
     return `<div class="card" style="margin-top:16px"><h2><ha-icon icon="mdi:scale-balance"></ha-icon>${_t("insights.tariff_comparison_last_day", { days: t.days, p0: t.days === 1 ? "" : "s" })}</h2>
       <div class="tblw"><table class="tbl"><tr><th>${_t("insights.tariff")}</th><th>${_t("insights.import")}</th><th>${_t("insights.export")}</th><th>${_t("insights.standing")}</th><th>${_t("insights.total")}</th><th>${_t("insights.vs_cheapest")}</th></tr>${rows}</table></div>
       ${this._monthChart(t.monthly, cur)}${this._tariffCsv(t)}
@@ -476,7 +476,8 @@ export default (U) => {
     const both = c.days.filter((r) => r.day !== today && r.forecast != null && r.actual != null && r.forecast > 0);
     const sumF = both.reduce((a, r) => a + r.forecast, 0), sumA = both.reduce((a, r) => a + r.actual, 0);
     const verdict = both.length >= 3 && sumF > 0
-      ? `<p style="margin:4px 0">${_t(both.length === 1 ? "insights.over_the_last_days_with_both_one" : "insights.over_the_last_days_with_both", { length: both.length, p0: Math.round((100 * sumA) / sumF), p1: esc(src) })}</p>` : "";
+      ? `<p style="margin:4px 0">${both.length === 1 ? _t("insights.over_the_last_days_with_both_one", { p0: Math.round((100 * sumA) / sumF), p1: esc(src) })
+        : _t("insights.over_the_last_days_with_both", { length: both.length, p0: Math.round((100 * sumA) / sumF), p1: esc(src) })}</p>` : "";
     const yday = c.days.length > 1 ? c.days[c.days.length - 2].day : null;
     const dayBtn = (d, label) => (d ? `<button class="btn sm ${c.day === d ? "pri" : ""}" data-act="solar-day" data-day="${esc(d)}">${label}</button>` : "");
     const md = (s) => { const [, m, dd] = String(s).split("-"); return `${+dd}/${+m}`; };
@@ -519,8 +520,8 @@ export default (U) => {
     const tile = (l, v, sub) => `<div class="card tile"><div class="lbl">${l}</div><div class="val">${v}</div><div class="sub">${sub}</div></div>`;
     return `<div class="bar-actions"><h2>${_t("insights.insights")}</h2></div>
       <div class="grid g-tiles">
-        ${tile(_t("insights.saved_today"), `${cur}${(+(L.savings && L.savings.today) || 0).toFixed(2)}`, _t("insights.estimate_avoided_import_minus_grid_charging"))}
-        ${tile(_t("insights.saved_this_month"), `${cur}${(+(L.savings && L.savings.month) || 0).toFixed(2)}`, L.price_now != null ? _t("insights.estimate_since_the_1st") : _t("insights.needs_prices_set_in_settings"))}
+        ${tile(_t("insights.saved_today"), U.fmtMoney(cur, L.savings && L.savings.today), _t("insights.estimate_avoided_import_minus_grid_charging"))}
+        ${tile(_t("insights.saved_this_month"), U.fmtMoney(cur, L.savings && L.savings.month), L.price_now != null ? _t("insights.estimate_since_the_1st") : _t("insights.needs_prices_set_in_settings"))}
         ${tile(_t("insights.grid_imported"), `${kwh("grid_in")} kWh`, _t("insights.exported_kwh", { p0: kwh("grid_out") }))}
         ${tile(_t("insights.solar"), `${kwh("pv_in")} kWh`, E.pv_used_in != null && E.pv_since_used ? _t("insights.what_the_panels_gave_since_homepower", { p0: kwh("pv_used_in"), p1: kwh("pv_since_used") }) : _t("insights.as_reported_by_your_batteries"))}
         ${L.daily && L.daily.self_consumption != null ? tile(_t("insights.solar_used_at_home_today"), `${L.daily.self_consumption}%`, _t("insights.not_exported_to_the_grid")) : ""}

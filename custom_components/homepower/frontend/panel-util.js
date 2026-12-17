@@ -35,6 +35,8 @@ const SERIES = ["#4c8bf5", "#e8710a", "#9334e6", "#12a4af", "#d93f6b", "#7a8b1f"
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmtW = (w) => (w == null ? "–" : Math.abs(w) >= 1000 ? `${(w / 1000).toFixed(2)} kW` : `${Math.round(w)} W`);
 const fmtKwh = (wh) => `${(wh / 1000).toFixed(1)} kWh`;
+// Money, to the penny: a minus sign before the currency (−£0.25, not £-0.25), and never "-0.00" for a tiny loss.
+const fmtMoney = (cur, v) => { const r = Math.round((+v || 0) * 100) / 100; return `${r < 0 ? "−" : ""}${cur}${Math.abs(r).toFixed(2)}`; };
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
 
 const CSS = `
@@ -271,4 +273,4 @@ const setLocale = (hass) => {
 };
 const loc = () => LOC;
 
-export { MODES, SERIES, DAYS, esc, fmtW, fmtKwh, fmtDay, fmtDM, fmtDMT, fmtWeek, slug, CSS, INK, onFill, t as _t, en, setTexts, langFor, LANGS, setLocale, loc };
+export { MODES, SERIES, DAYS, esc, fmtW, fmtKwh, fmtMoney, fmtDay, fmtDM, fmtDMT, fmtWeek, slug, CSS, INK, onFill, t as _t, en, setTexts, langFor, LANGS, setLocale, loc };
