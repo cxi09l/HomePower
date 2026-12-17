@@ -82,6 +82,12 @@ Today at a glance, and each schedule.
 
 ![The Schedules tab: today at a glance, and each schedule](https://raw.githubusercontent.com/raymondjstone/HomePower/develop/docs/images/schedules.png)
 
+Below HomePower's own schedules, the ones set in the makers' apps, when you add the app's login: the
+[Anker app's](#schedules-set-in-the-anker-app) slots, and the [EcoFlow app's](#schedules-set-in-the-ecoflow-app) tasks,
+each with Edit. A battery HomePower only watches follows its app's schedule, and the Plan tab shows it as that battery's plan.
+
+![Schedules set in the Anker app and in the EcoFlow app, on the Schedules tab](https://raw.githubusercontent.com/raymondjstone/HomePower/develop/docs/images/app-schedules.png)
+
 ### Inverters
 
 Two parts: inverters **with a battery** (and solar, if they have panels) and inverters with **solar only** (plug-in solar,
@@ -131,6 +137,16 @@ Each battery's connection and what HomePower last asked of it, register tools, a
 did, and buttons to report an issue or download a debug file.
 
 ![The Diagnostics tab: each battery's connection, register tools and the port scan](https://raw.githubusercontent.com/raymondjstone/HomePower/develop/docs/images/diagnostics.png)
+
+### Help
+
+Common questions with their answers in plain words, and a search box: why a battery is not charging, a device that keeps
+going offline, giving devices a fixed IP address, monitor-only, solar that does not show, sharing an inverter with another
+program, tariffs, and how to report a problem. Each answer has a button to the tab where it is acted on. The **?** next to
+an offline battery, the paused banner, *Why idle* and the fixed-address tip opens the matching question. The Help tab is
+the **?** at the right-hand end of the tab bar.
+
+![The Help tab: common questions, one open with its answer](https://raw.githubusercontent.com/raymondjstone/HomePower/develop/docs/images/help.png)
 
 ## Use cases
 
@@ -1389,6 +1405,7 @@ does not take in time is tried again: the next minute, or at the next start). Wi
 | Insights | Savings today and this month, energy totals, solar forecast against measured solar (by day and by hour), solar self-consumption and cheap-rate share, what exporting pays now, solar strings (Anker X1, EcoFlow), battery health (weekly round-trip efficiency), **Energy check** (each battery's own lifetime counters against what HomePower counted, day by day, and its own round-trip figure: X1, Solarbank, EcoFlow over the cloud), **Readings** (how much of each day each battery could be read, its dropouts and the longest), **Energy dashboard** (which HomePower sensor goes in each slot of Home Assistant's Energy dashboard, whether it is there, and a warning when the same energy is in it twice), long-term history charts. On any chart with a clickable legend, click an item to hide that series and again to show it (also on the Overview power chart). Hover over (or touch) a line chart to see the time and each line's value there; a bar shows its own value |
 | Settings | Everything in the [settings reference](#settings-reference) |
 | Diagnostics | Setup check, **Which grid reading is right?** (every reading that should be your house's grid power, side by side over the last hour, against the Glow display when there is one, with what to change for one that is off), per-battery status and last command, Test control, the raw readings received, event log, copy debug info, hardware report, **Report an issue** (opens GitHub with your HomePower and Home Assistant versions and battery types filled in, for you to complete and send) |
+| Help (**?**) | Common questions and their answers, with a search box and a button to the tab where each is acted on; the **?** beside an offline battery, the paused banner, *Why idle* and the fixed-address tip opens the matching one |
 
 **Settings > Devices & Services > HomePower > Configure** offers the essentials as native Home Assistant forms, with no
 panel needed: add and remove batteries, allow control, add / change / remove schedules, add and remove goals, the
@@ -1625,6 +1642,8 @@ actions:
 | **No grid reading** | Pick the meter in Settings; see [Grid reading](#grid-reading). Solar-only charging, peak shaving and the export limit need it |
 | **Goals never charge** | HomePower needs prices: a rates sensor or your own rates and cheap hours. See [Tariff and prices](#tariff-and-prices) |
 | The panel is **blank or old** after an update | Restart Home Assistant, then refresh the browser |
+
+The panel's **Help** tab (the **?** at the end of the tab bar) answers the questions asked most often.
 
 Still stuck? **Diagnostics > Report an issue** opens a GitHub issue with your versions and battery types filled in, and
 **Download debug file** gives a file to attach to it.

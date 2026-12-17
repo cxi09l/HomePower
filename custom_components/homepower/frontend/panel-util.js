@@ -48,8 +48,9 @@ header{display:flex;align-items:center;gap:12px;padding:12px 20px;background:var
 header h1{font-size:20px;font-weight:500;margin:0;flex:1;display:flex;align-items:center;gap:8px}
 header ha-menu-button,header ha-icon-button{color:inherit}
 nav{display:flex;gap:4px;padding:0 16px;background:var(--card-background-color);border-bottom:1px solid var(--divider-color);overflow-x:auto}
-nav button{background:none;border:0;border-bottom:3px solid transparent;color:var(--secondary-text-color);padding:14px 16px;font:inherit;font-weight:500;cursor:pointer;display:flex;gap:6px;align-items:center;white-space:nowrap}
+nav button{background:none;border:0;border-bottom:3px solid transparent;color:var(--secondary-text-color);padding:14px 12px;font:inherit;font-weight:500;cursor:pointer;display:flex;gap:6px;align-items:center;white-space:nowrap}
 nav button.on{color:var(--primary-color);border-color:var(--primary-color)}
+nav button.navhelp{margin-left:auto}
 .subtabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 16px}.subtabs button{background:none;border:1px solid var(--divider-color,#d0d0d0);border-radius:18px;color:var(--secondary-text-color,#555);padding:6px 14px;font:inherit;font-size:13px;font-weight:500;cursor:pointer;display:flex;gap:6px;align-items:center;white-space:nowrap}.subtabs button ha-icon{--mdc-icon-size:18px}.subtabs button.on{color:var(--primary-color,#03a9f4);border-color:var(--primary-color,#03a9f4);background:color-mix(in srgb,var(--primary-color,#03a9f4) 12%,transparent)}.setpane[hidden]{display:none}
 main{padding:16px 24px;margin:0 auto}
 .grid{display:grid;gap:16px}
@@ -160,6 +161,16 @@ button.btn:hover,a.btn:hover{background:var(--secondary-background-color)}
 button.btn.pri{background:var(--primary-color);color:var(--text-primary-color,#fff);border-color:transparent}
 button.btn.danger{color:var(--hp-err)}
 button.btn.sm{padding:4px 10px;font-size:13px}
+button.helpq{background:none;border:0;padding:0 2px;margin:0;cursor:pointer;color:var(--secondary-text-color);vertical-align:middle;--mdc-icon-size:18px;line-height:1}
+button.helpq.light{color:inherit}
+button.helpq:hover{color:var(--primary-color)}
+button.helpq.light:hover{color:inherit;opacity:.8}
+.faq{margin-bottom:8px;padding:0}
+.faq-q{display:flex;gap:10px;align-items:center;width:100%;text-align:left;font:inherit;font-weight:500;background:none;border:0;color:var(--primary-text-color);padding:14px 16px;cursor:pointer}
+.faq-q span{flex:1}
+.faq-q .chev{color:var(--secondary-text-color)}
+.faq-a{padding:0 16px 14px 50px;color:var(--primary-text-color)}
+.faq-a p{margin:0 0 10px;line-height:1.5}
 .bar-actions{display:flex;justify-content:space-between;align-items:center;margin:0 0 14px;gap:10px;flex-wrap:wrap}
 .bar-actions h2{margin:0;font-size:18px}
 .bar-actions h3{margin:0;font-size:16px}
@@ -261,7 +272,9 @@ const fmtWeek = (s) => {
 };
 // ...the day and month only: "2026-12-01" -> "01-12"
 // Under every box where an IP address is typed: a device the router gives a new address to is lost until it is found again (#536)
-const fixedIpHint = () => { const _t = t; return `<span class="hint fixed-ip">${_t("util.fixed_ip_hint")}</span>`; };   // (_t: as the i18n check finds keys)
+// A small "?" that opens the Help tab at one entry (panel-help.js). light: on a coloured banner.
+const helpLink = (id, light) => { const _t = t; return `<button class="helpq${light ? " light" : ""}" data-act="help" data-id="${id}" title="${_t("util.what_does_this_mean")}" aria-label="${_t("util.what_does_this_mean")}"><ha-icon icon="mdi:help-circle-outline"></ha-icon></button>`; };
+const fixedIpHint = () => { const _t = t; return `<span class="hint fixed-ip">${_t("util.fixed_ip_hint")} ${helpLink("fixed-ip")}</span>`; };   // (_t: as the i18n check finds keys)
 const fmtDM = (s) => { const v = String(s ?? ""), m = v.match(/^\d{4}-(\d{2})-(\d{2})$/); return m ? `${m[2]}-${m[1]}` : v; };
 
 // The locale dates and times are written in: never month first unless the user chose that in their Home Assistant profile
@@ -275,4 +288,4 @@ const setLocale = (hass) => {
 };
 const loc = () => LOC;
 
-export { MODES, SERIES, DAYS, esc, fixedIpHint, fmtW, fmtKwh, fmtMoney, fmtDay, fmtDM, fmtDMT, fmtWeek, slug, CSS, INK, onFill, t as _t, en, setTexts, langFor, LANGS, setLocale, loc };
+export { MODES, SERIES, DAYS, esc, fixedIpHint, helpLink, fmtW, fmtKwh, fmtMoney, fmtDay, fmtDM, fmtDMT, fmtWeek, slug, CSS, INK, onFill, t as _t, en, setTexts, langFor, LANGS, setLocale, loc };

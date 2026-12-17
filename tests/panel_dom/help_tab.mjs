@@ -1,0 +1,91 @@
+// The Help tab: common questions that open to their answers, a search box that hides what does not match (without a
+// redraw), each answer's button leading to its tab (and Settings sub-tab), and the "?" links on other tabs (an offline
+// battery, the paused banner, Why idle, the fixed-address tip in a form) opening their entry.
+import fs from "fs";
+import { JSDOM } from "jsdom";
+import path from "path";
+import { fileURLToPath, pathToFileURL } from "url";
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const PANEL = pathToFileURL(path.join(HERE, "..", "..", "custom_components", "homepower", "frontend", "homepower-panel.js")).href;
+const payload = JSON.parse(fs.readFileSync(path.join(HERE, "payload.json"), "utf8"));
+const w = new JSDOM("<body></body>", { url: "http://localhost/" }).window;
+for (const k of ["HTMLElement", "customElements", "document", "MouseEvent", "Event"]) globalThis[k] = w[k];
+Object.defineProperty(globalThis, "localStorage", { value: w.localStorage, configurable: true });
+Object.defineProperty(globalThis, "navigator", { value: {}, configurable: true });
+await import(`${PANEL}?v=h`); await customElements.get("homepower-panel").ready;
+const el = document.createElement("homepower-panel"); document.body.appendChild(el);
+const clone = (x) => JSON.parse(JSON.stringify(x));
+el.hass = { states: {}, language: "en", connection: { subscribeMessage: () => Promise.resolve(() => {}) },
+  callWS: async (m) => m.type === "homepower/get" ? clone(payload.get) : m.type === "homepower/diagnostics" ? clone(payload.diag) : {} };
+await new Promise((r) => setTimeout(r, 200));
+
+let failures = 0;
+const check = (ok, what) => { console.log(ok ? "ok  " : "FAIL", what); if (!ok) failures++; };
+const R = el.shadowRoot;
+const shown = () => [...R.querySelectorAll("[data-faq]")].filter((c) => !c.hidden).map((c) => c.dataset.faq);
+
+// the tab is there, last, and lists every question closed
+const tabs = [...R.querySelectorAll("nav [data-tab]")].map((b) => b.dataset.tab);
+const hb = R.querySelector('nav [data-tab="help"]');
+check(tabs[tabs.length - 1] === "help" && hb.title === "Help" && hb.getAttribute("aria-label") === "Help" && !hb.textContent.trim(), "a Help tab, last: its icon, named Help");
+R.querySelector('nav [data-tab="help"]').click(); await new Promise((r) => setTimeout(r, 30));
+const all = el._helpEntries().map((e) => e[0]);
+check(all.length >= 12 && JSON.stringify(shown()) === JSON.stringify(all), `every question listed (${all.length})`);
+check(!R.querySelector(".faq-a") && /Why isn't my battery charging/.test(R.textContent), "questions shown closed");
+
+// opening one shows its answer and its button; opening it again closes it
+R.querySelector('[data-act="faq"][data-id="fixed-ip"]').click();
+check(/DHCP reservation/.test(R.querySelector('[data-faq="fixed-ip"]').textContent) && R.querySelectorAll(".faq-a").length === 1, "an entry opens to its answer");
+check(R.querySelector('[data-act="faq"][data-id="fixed-ip"]').getAttribute("aria-expanded") === "true", "and says it is open");
+R.querySelector('[data-act="faq"][data-id="fixed-ip"]').click();
+check(!R.querySelector(".faq-a"), "and closes again");
+
+// search: every word must be in the question or answer, case ignored; nothing matching says so; no redraw while typing
+const box = R.getElementById("help-q");
+box.value = "MODBUS connection"; box.dispatchEvent(new w.Event("input", { bubbles: true }));
+check(shown().includes("offline") && shown().includes("other-integration") && !shown().includes("dismiss-fix"), `search finds by words in the answers: ${shown()}`);
+check(R.getElementById("help-q") === box && R.getElementById("help-none").hidden, "the box is not redrawn while typing; no 'nothing matches'");
+box.value = "zebra crossing"; box.dispatchEvent(new w.Event("input", { bubbles: true }));
+check(shown().length === 0 && !R.getElementById("help-none").hidden, "nothing matching: said so");
+box.value = "dismiss"; box.dispatchEvent(new w.Event("input", { bubbles: true }));
+el._lastHtml = null; el._render();
+check(JSON.stringify(shown()) === JSON.stringify(["dismiss-fix"]) && R.getElementById("help-q").value === "dismiss", "a redraw keeps the search and what it hides");
+R.getElementById("help-q").value = ""; R.getElementById("help-q").dispatchEvent(new w.Event("input", { bubbles: true }));
+check(shown().length === all.length, "clearing the search shows them all");
+
+// each answer's button goes to a tab that exists (and a Settings sub-tab that exists)
+for (const [id, , , , go] of el._helpEntries()) {
+  if (!go) continue;
+  el.tab = "help"; el._helpOpen = new Set([id]); el._render();
+  R.querySelector(`[data-faq="${id}"] [data-act="help-go"]`).click(); await new Promise((r) => setTimeout(r, 20));
+  const ok = el.tab === go[0] && tabs.includes(go[0]) && (!go[1] || (R.querySelector(`.setpane[data-sub="${go[1]}"]`) && !R.querySelector(`.setpane[data-sub="${go[1]}"]`).hidden));
+  check(ok, `${id}: its button opens ${go[0]}${go[1] ? " > " + go[1] : ""}`);
+}
+el.tab = "help"; el._helpOpen = new Set(); el._render();
+R.querySelector('#help-none ~ .card [data-act="help-go"]').click(); await new Promise((r) => setTimeout(r, 20));
+check(el.tab === "diagnostics", "Not answered here: opens Diagnostics");
+
+// the "?" links: an offline battery, the paused banner, Why idle, and the fixed-address tip in a form
+const bid = payload.get.devices[0].device_id;
+el.data = { ...clone(payload.get), paused: true };
+el.live = { ...clone(el.live || payload.get.live), devices: { ...((el.live || {}).devices || {}), [bid]: { online: false, waiting: false, stale: false } } };
+el.tab = "inverters"; el._lastHtml = null; el._render();
+const off = R.querySelector('[data-act="help"][data-id="offline"]');
+check(!!off && !!R.querySelector('[data-act="help"][data-id="pause"]'), "an offline battery and the paused banner have a ? link");
+off.click(); await new Promise((r) => setTimeout(r, 20));
+check(el.tab === "help" && JSON.stringify([...el._helpOpen]) === '["offline"]' && /only one Modbus connection/.test(R.querySelector('[data-faq="offline"]').textContent), "the ? opens Help at that entry");
+el.data = { ...el.data, paused: false };
+check(!el._linkChip({ online: true }).includes('data-act="help"'), "an online battery has no ? link");
+el.live = { ...el.live, devices: { ...el.live.devices, [bid]: { online: true, why: "No cheap rate known", last_error: null } } };
+el.data = { ...el.data, devices: el.data.devices.map((d) => d.device_id === bid ? { ...d, control_enabled: true } : d) };
+el.tab = "overview"; el._lastHtml = null; el._render();
+check(!!R.querySelector('[data-act="help"][data-id="not-charging"]'), "Why idle has a ? link to 'not charging'");
+el.tab = "inverters"; el._render();
+R.querySelector('[data-act="add-battery"]').click(); await new Promise((r) => setTimeout(r, 50));
+const ip = R.querySelector('#modal [data-act="help"][data-id="fixed-ip"]');
+check(!!ip, "the fixed-address tip in the Add battery form has a ? link");
+if (ip) ip.click(); await new Promise((r) => setTimeout(r, 20));
+check(el.tab === "help" && !el._modal && R.getElementById("modal").innerHTML === "" && el._helpOpen.has("fixed-ip"), "the tip's ? in a form closes the form and opens Help");
+el._helpShow("fixed-ip");
+check(el.tab === "help" && !!R.querySelector('[data-faq="fixed-ip"] .faq-a'), "help at an entry from code");
+process.exit(failures ? 1 : 0);

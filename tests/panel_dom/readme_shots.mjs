@@ -32,6 +32,29 @@ lv.startup = "";
 lv.events = [["events", "Schedule Cheap night charge finished"], ["garage", "Handed back to the battery's own control"], ["utility", "Handed back to the battery's own control"]]
   .map(([a, b], i) => [new Date(NOW - (3 - i) * 0.9 * H).toISOString(), a, b]);
 
+// the schedules set in the makers' apps (#554, #558): the garage battery an Anker whose app schedule HomePower reads; the
+// utility battery an EcoFlow STREAM Ultra X, only watched, so its app's tasks are its plan on the timelines
+const hm = (h) => new Date(NOW + h * H).toISOString();
+const MID = new Date(NOW); MID.setHours(0, 0, 0, 0);
+const segsOf = (slots) => [-1, 0, 1].flatMap((day) => slots.filter((sl) => sl.mode !== "idle").map((sl) => {
+  const at = (t) => { const [x, y] = t.split(":").map(Number); return MID.getTime() + day * 24 * H + (x + y / 60) * H; };
+  return { start: new Date(at(sl.start)).toISOString(), end: new Date(at(sl.end)).toISOString(), mode: sl.mode, power_w: sl.power_w, soc: sl.soc, e: at(sl.end), s: at(sl.start) };
+})).filter((x) => x.e > NOW - 2 * H && x.s < NOW + 26 * H).map(({ e, s, ...x }) => x);
+const util = g.devices.find((d) => d.device_id === "utility");
+Object.assign(util, { kind: "ecoflow_stream_ultra_x", control_enabled: false });
+const ankerSlots = [{ start: "00:00", end: "05:30", mode: "charge", power_w: 2400, soc: 95 }, { start: "05:30", end: "16:00", mode: "idle", power_w: 0, soc: null },
+  { start: "16:00", end: "19:00", mode: "discharge", power_w: 1200, soc: null }, { start: "19:00", end: "24:00", mode: "idle", power_w: 0, soc: null }];
+lv.anker_app = { login: true, username: "me@example.com", server: "eu", error: "", auth_failed: false, read_at: hm(-0.2), others: [],
+  batteries: { garage: { site_name: "Home", model: "E5000 Pro", x1: false, mode: "custom", custom: true, week: [{ days: [0, 1, 2, 3, 4, 5, 6], slots: ankerSlots }],
+    segments: segsOf(ankerSlots) } } };
+const task = (index, kind, start, end, extra = {}) => ({ index, enabled: true, running: false, kind, days: [0, 1, 2, 3, 4, 5, 6], start, end,
+  soc: kind === "charge" ? 100 : null, limit_w: kind === "charge" ? 1500 : null, home_w: 0, ...extra });
+lv.ecoflow_app = { login: true, username: "me@example.com", error: "", auth_failed: false, read_at: hm(-0.2), others: [],
+  batteries: { utility: { key: "utility", device_name: "STREAM Ultra X", family: "bkw", online: true, scheduled: true, custom: true,
+    tasks: [task(1, "charge", "00:30", "05:00"), task(2, "discharge", "16:00", "19:00"), task(3, "charge", "13:00", "15:00", { enabled: false, soc: 80, limit_w: 800, days: [5, 6] })],
+    week: [{ days: [0, 1, 2, 3, 4, 5, 6], slots: [{ start: "00:30", end: "05:00", mode: "charge", power_w: 1500, soc: 100 }, { start: "16:00", end: "19:00", mode: "discharge", power_w: 0, soc: null }] }],
+    segments: segsOf([{ start: "00:30", end: "05:00", mode: "charge", power_w: 1500, soc: 100 }, { start: "16:00", end: "19:00", mode: "discharge", power_w: 0, soc: null }]) } } };
+
 // what the battery was told and what it did over the last 24 hours
 const shape = (hoursAgo) => (hoursAgo > 9 && hoursAgo < 15 ? 1900 : hoursAgo > 15 && hoursAgo < 18 ? -1500 : null);
 lv.plan_actual = Object.fromEntries(ids.map((id, d) => [id, { match_pct: 93 - d * 4, rows: Array.from({ length: 48 }, (_, i) => {
@@ -136,6 +159,19 @@ await shot("sockets", "sockets.png", 900);
 await shot("ihd", "ihd.png", 1000);
 await shot("settings", "settings.png", 1100);
 await shot("diagnostics", "diagnostics.png", 1100);
+
+// the schedules read from the makers' apps: the part of the Schedules tab below HomePower's own
+await page.evaluate(async () => { const p = window.__panel; p.tab = "schedules"; await p._tabLoad(); p._render(); });
+await page.setViewportSize({ width: 1300, height: 2400 }); await page.waitForTimeout(250);
+const clip = await page.evaluate(() => {
+  const R = window.__panel.shadowRoot, hs = [...R.querySelectorAll(".bar-actions h3")].filter((h) => /set in the (Anker|EcoFlow) app/.test(h.textContent));
+  const top = hs[0].parentElement.getBoundingClientRect().top, main = R.querySelector("main").getBoundingClientRect();
+  return { x: 0, y: Math.floor(top - 8), width: 1300, height: Math.ceil(main.bottom - top + 8) };
+});
+await page.screenshot({ path: path.join(OUT, "app-schedules.png"), clip });
+// Help: one question open
+await page.evaluate(() => { const p = window.__panel; p._helpShow("offline"); window.scrollTo(0, 0); });
+await shot("help", "help.png", 1000);
 
 await browser.close(); server.close();
 if (errors.length) { console.log(errors.join("\n")); process.exit(1); }
