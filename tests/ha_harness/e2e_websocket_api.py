@@ -280,6 +280,15 @@ async def main():
     assert "Last 7 days" in dig and "1 grid outage" in dig, dig
     rd = coord.readiness()
     assert rd is None or (rd["usable_kwh"] > 0 and rd["basis"]), rd
+    # the assumption is said while a battery counted is not marked as powering the house in a power cut (#609)
+    if rd is not None:
+        assert rd["assumes_house"] is True, rd
+        marked = [a for a in coord.adapters if not a.config.extra.get("backup_powers_house")]
+        for a in marked:
+            a.config.extra["backup_powers_house"] = True
+        assert coord.readiness()["assumes_house"] is False
+        for a in marked:
+            a.config.extra.pop("backup_powers_house")
     # with no usual use learnt yet: the house's use now (the same figure as the Flow's House), never one battery's own load
     real_exp, real_hl = coord.profile.expected_wh, coord._house_load
     coord.profile.expected_wh = lambda *_a, **_k: None

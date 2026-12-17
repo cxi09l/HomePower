@@ -83,7 +83,8 @@ def reply(kind: str, coord: HomePowerCoordinator, state: str | None = None) -> s
         more = "more than " if r.get("capped") else ""
         who = "battery" if len(coord.adapters) == 1 else "batteries"
         return (f"If the grid went down now, the {who} would last about {more}{_n(r['hours'], 'hour')} at {r['basis']}, "
-                f"from {_n(r['usable_kwh'], 'kilowatt hour')}, ignoring solar.")
+                f"from {_n(r['usable_kwh'], 'kilowatt hour')}, ignoring solar"
+                + (", if they can power the house in a power cut." if r.get("assumes_house") else "."))
     if kind == BACKUP:
         if state == "on":
             return "Backup mode is on."

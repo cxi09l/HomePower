@@ -362,7 +362,11 @@ async def messages(h):
 
     # the cover left, said with a grid-outage alert
     coord.readiness = lambda: {"hours": 72.0, "capped": True, "basis": "usual use"}
-    assert "more than 72 h" in coord._cover_text()
+    assert "more than 72 h" in coord._cover_text() and coord._cover_text().endswith("ignoring solar.")
+    # a plug-in battery counted: the figure says what it assumes (#609)
+    coord.readiness = lambda: {"hours": 3.0, "capped": False, "basis": "usual use", "assumes_house": True}
+    assert coord._cover_text().endswith("ignoring solar, assuming the batteries can power the house in a power cut "
+                                        "(a plug-in battery powers only its backup sockets)."), coord._cover_text()
     coord.readiness = lambda: None
     assert coord._cover_text() == ""
     try:

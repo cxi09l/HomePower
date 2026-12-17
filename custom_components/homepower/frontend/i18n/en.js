@@ -1272,6 +1272,7 @@ export default {
  "overview.clear_override": "Clear override",
  "overview.collecting_live_data": "Collecting live data…",
  "overview.command_results": "Command results ({length})",
+ "overview.cover_assumes_house": "This assumes the batteries can power the house in a power cut. A plug-in battery powers only its own backup (EPS) sockets then: tick \"Its backup (EPS) sockets power the house\" on a battery whose backup sockets do, and this note goes once every battery is ticked.",
  "overview.delete": "Delete",
  "overview.device_s_own_control": "Device's own control",
  "overview.discharging": "Discharging",

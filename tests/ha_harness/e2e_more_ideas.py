@@ -399,6 +399,8 @@ async def main():
     assert V.reply(V.RUNTIME, coord) == "If the grid went down now, the battery would last about 1 hour at usual use, from 1 kilowatt hour, ignoring solar."
     coord.readiness = lambda: {"hours": 2.5, "capped": False, "basis": "usual use", "usable_kwh": 3.0}
     assert "about 2.5 hours at usual use, from 3 kilowatt hours" in V.reply(V.RUNTIME, coord)
+    coord.readiness = lambda: {"hours": 2.5, "capped": False, "basis": "usual use", "usable_kwh": 3.0, "assumes_house": True}
+    assert V.reply(V.RUNTIME, coord).endswith("ignoring solar, if they can power the house in a power cut."), V.reply(V.RUNTIME, coord)
     coord._combined = lambda a: {"soc": 64.4, "stored_kwh": 12.34}
     coord.readiness = lambda: None
     assert V.reply(V.LEVEL, coord) == "The batteries are at 64 percent, 12.3 kilowatt hours." and "does not know" in V.reply(V.RUNTIME, coord)

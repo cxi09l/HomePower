@@ -16,6 +16,9 @@ from .core.alarm_help import explain
 from .core.octopus_live import REGION_NAMES as OCTOPUS_REGIONS
 from .core.device_details import pack_fields
 from .core.models import Actual, battery_pv_used
+
+# said with the cover figure while a battery counted is not marked as powering the house in a power cut (#609)
+ASSUMES_HOUSE = "assuming the batteries can power the house in a power cut (a plug-in battery powers only its backup sockets)"
 from .core.preview import find_conflicts, preview as build_preview
 from .core.report import ecoflow_report, hw_report_due
 from .core.sanity import explain_idle
@@ -152,12 +155,14 @@ class ReportsMixin:
         """How long the batteries could run the house if the grid went down now: the usable energy (above each battery's
         minimum) against the usual household load for the coming hours, or the current load if that is not learned yet.
         Ignores solar, so it is the cautious figure."""
-        now, wh, n = dt_util.now(), 0.0, 0
+        now, wh, n, plug = dt_util.now(), 0.0, 0, False
         for a in self.adapters:
             act = self.shown_actual(a.config.device_id)       # a battery read a moment ago still counts
             if act and act.online and act.soc is not None:
                 wh += max(0.0, min(100.0, act.soc) - a.config.caps.min_soc) / 100 * a.config.caps.capacity_wh     # (as the total does)
                 n += 1
+                # in a power cut a plug-in battery powers only its own backup sockets unless they power the house (#609)
+                plug = plug or not a.config.extra.get("backup_powers_house")
         if not n:
             return None
         hours: float | None
@@ -182,13 +187,14 @@ class ReportsMixin:
             hours = wh / now_w if now_w and now_w > 0 else None
         # (rounded as Overview's total usable is shown, to 0.01 then 0.1, so the two figures side by side agree)
         return {"usable_kwh": round(round(wh / 1000, 2), 1), "hours": None if hours is None else round(min(hours, 72.0), 1),
-                "capped": bool(hours is not None and hours >= 72), "basis": basis}
+                "capped": bool(hours is not None and hours >= 72), "basis": basis, "assumes_house": plug}
 
     def _cover_text(self) -> str:
         r = self.readiness()
         if not r or r["hours"] is None:
             return ""
-        return f" About {'more than ' if r['capped'] else ''}{r['hours']:g} h of cover left at {r['basis']}, ignoring solar."
+        return (f" About {'more than ' if r['capped'] else ''}{r['hours']:g} h of cover left at {r['basis']}, ignoring solar"
+                + (f", {ASSUMES_HOUSE}." if r.get("assumes_house") else "."))
 
     def whatif(self, days: int, base: dict[str, Any], alt: dict[str, Any]) -> dict[str, Any]:
         """Replay the recorded house load and solar with two different sets of battery settings (core/whatif.py)."""
