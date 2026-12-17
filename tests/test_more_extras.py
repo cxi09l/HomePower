@@ -410,6 +410,8 @@ def test_year():
     r = a.year("2026", "£")
     assert r["saved"] == 8.0 and r["months"] == 3 and r["co2_kg"] == 2.5 and r["cycles"] == 1.7 and r["self_use_pct"] == 86
     assert r["best"] == {"month": "2026-03", "saved": 4.0} and r["worst"] == {"month": "2026-02", "saved": 1.0}
+    from core.monthly import money
+    assert (money(-3.2, "£"), money(-0.004, "£"), money(12.345, "€")) == ("-£3.20", "£0.00", "€12.35")      # (#576)
     assert "Best month March 2026" in r["text"] and "weakest " in r["text"] and "2026-0" not in r["text"] and "avoided about 2.5 kg of CO2" in r["text"] and "Solar: 7 kWh" in r["text"]
     assert a.year("2025", "£") is None
     a.months["2026-01"]["pv_used_kwh"] = 4                 # clipped solar left out, as each month's own share is
