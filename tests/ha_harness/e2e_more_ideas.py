@@ -396,7 +396,7 @@ async def main():
     coord.readiness = lambda: {"hours": 5.0, "capped": True, "basis": "usual use", "usable_kwh": 3.0}
     assert V.reply(V.LEVEL, coord) == "HomePower cannot read the batteries right now." and "more than 5" in V.reply(V.RUNTIME, coord)
     coord.readiness = lambda: {"hours": 1.0, "capped": False, "basis": "usual use", "usable_kwh": 1.0}      # (one, not "1 hours")
-    assert V.reply(V.RUNTIME, coord) == "If the grid went down now, the batteries would last about 1 hour at usual use, from 1 kilowatt hour, ignoring solar."
+    assert V.reply(V.RUNTIME, coord) == "If the grid went down now, the battery would last about 1 hour at usual use, from 1 kilowatt hour, ignoring solar."
     coord.readiness = lambda: {"hours": 2.5, "capped": False, "basis": "usual use", "usable_kwh": 3.0}
     assert "about 2.5 hours at usual use, from 3 kilowatt hours" in V.reply(V.RUNTIME, coord)
     coord._combined = lambda a: {"soc": 64.4, "stored_kwh": 12.34}
@@ -406,6 +406,12 @@ async def main():
     assert V.reply(V.LEVEL, coord) == "The batteries are at 64 percent, 12.3 kilowatt hours; 1 battery is not reading."
     coord._combined = lambda a: {"soc": 64.4, "stored_kwh": 12.34, "online": 1, "total": 3}
     assert V.reply(V.LEVEL, coord).endswith("; 2 batteries are not reading.")
+    coord._combined = lambda a: {"soc": 64.4, "stored_kwh": 12.34, "online": 1, "total": 1}      # one battery: said so
+    assert V.reply(V.LEVEL, coord) == "The battery is at 64 percent, 12.3 kilowatt hours.", V.reply(V.LEVEL, coord)
+    real_ad, coord.readiness = coord.adapters, (lambda: {"hours": 2.5, "capped": False, "basis": "usual use", "usable_kwh": 3.0})
+    coord.adapters = coord.adapters * 2                                  # (one battery here; two say "batteries")
+    assert V.reply(V.RUNTIME, coord).startswith("If the grid went down now, the batteries would last"), V.reply(V.RUNTIME, coord)
+    coord.adapters = real_ad
     coord._combined, coord.readiness = real_comb, real_ready
     # switched off while a storm warning or a planned power cut keeps backup mode on: the reply says it stays on (#297)
     real_by = coord.backup_by

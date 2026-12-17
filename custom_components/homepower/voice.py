@@ -73,14 +73,16 @@ def reply(kind: str, coord: HomePowerCoordinator, state: str | None = None) -> s
             return "HomePower cannot read the batteries right now."
         # the level is of the batteries that read: the others are said, not left to look empty or full (#545)
         off = max(0, int(c.get("total") or 0) - int(c.get("online") or 0))
-        return (f"The batteries are at {round(c['soc'])} percent, {c['stored_kwh']:.1f} kilowatt hours"
+        who = "The battery is" if int(c.get("total") or 0) == 1 else "The batteries are"
+        return (f"{who} at {round(c['soc'])} percent, {c['stored_kwh']:.1f} kilowatt hours"
                 + (f"; {off} {'battery is' if off == 1 else 'batteries are'} not reading." if off else "."))
     if kind == RUNTIME:
         r = coord.readiness()
         if not r or r.get("hours") is None:
             return "HomePower does not know yet how long the batteries would last."
         more = "more than " if r.get("capped") else ""
-        return (f"If the grid went down now, the batteries would last about {more}{_n(r['hours'], 'hour')} at {r['basis']}, "
+        who = "battery" if len(coord.adapters) == 1 else "batteries"
+        return (f"If the grid went down now, the {who} would last about {more}{_n(r['hours'], 'hour')} at {r['basis']}, "
                 f"from {_n(r['usable_kwh'], 'kilowatt hour')}, ignoring solar.")
     if kind == BACKUP:
         if state == "on":
