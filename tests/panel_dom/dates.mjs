@@ -60,4 +60,7 @@ must("a tiny loss is £0.00, not £-0.00", U.fmtMoney("£", -0.004) === "£0.00"
 el.live = { ...el.live, savings: { today: -0.31, month: -2 }, currency: "£" }; el.tab = "overview"; el._lastHtml = null; el._render();
 must("Overview's saving today below zero: −£0.31", el.shadowRoot.textContent.includes("−£0.31") && el.shadowRoot.textContent.includes("This month −£2.00") && !el.shadowRoot.textContent.includes("£-"),
   (el.shadowRoot.textContent.match(/.{20}£.{20}/g) || []).join(" | "));
+el.live = { ...el.live, savings: { today: -0.004, month: 1 } }; el._lastHtml = null; el._render();
+const pig = [...el.shadowRoot.querySelectorAll(".tile")].find((t) => t.textContent.includes("£0.00"));
+must("a loss under half a penny: £0.00, not in the colour of a loss", pig && !pig.innerHTML.includes(U.INK.err), pig && pig.innerHTML.slice(0, 300));
 process.exit(failures ? 1 : 0);
