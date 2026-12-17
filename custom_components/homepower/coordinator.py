@@ -635,6 +635,8 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
                 self._startup_check(actuals)
             except Exception:  # noqa: BLE001 - a report must never stop control
                 _LOGGER.debug("startup check failed", exc_info=True)
+        else:
+            self._startup_follow(actuals)
         if not self.paused:
             await self._keepalive(mono, adapters)
         self.last_grid = grid
@@ -760,9 +762,24 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
         restored = {"saved hand-back settings": len(m.ecoflow_orig), "learned charge rates": len(self.rate_learner.rates),
                     "command results": sum(len(v) for v in self.traces.results.values()),
                     "days of plan history": len(self.plan_log.days), "batteries held from before": len(m.forced)}
-        down = [a.config.name for a in self.adapters if not (actuals.get(a.config.device_id) and actuals[a.config.device_id].online)]
-        self.startup_note = startup_summary(restored, down)
+        self._startup_restored = restored
+        self._startup_down = [a.config.device_id for a in self.adapters if not (actuals.get(a.config.device_id) and actuals[a.config.device_id].online)]
+        self._startup_later: list[str] = []
+        self.startup_note = self._startup_text()
         self._log("events", self.startup_note)
+
+    def _startup_text(self) -> str:
+        names = {a.config.device_id: a.config.name for a in self.adapters}
+        return startup_summary(self._startup_restored, [names.get(d, d) for d in self._startup_down], [names.get(d, d) for d in self._startup_later])
+
+    def _startup_follow(self, actuals: dict[str, Actual]) -> None:
+        """A battery the start could not reach that answers now: the note says so (it is shown on Diagnostics until the next
+        start; the activity log keeps the line as it was)."""
+        back = [d for d in getattr(self, "_startup_down", []) if (act := actuals.get(d)) is not None and act.online]
+        if back:
+            self._startup_down = [d for d in self._startup_down if d not in back]
+            self._startup_later += back
+            self.startup_note = self._startup_text()
 
     def _effective_config(self, cfg: DeviceConfig) -> DeviceConfig:
         """The battery's config with the charge rate it has really shown (batteries that pick their own rate)."""

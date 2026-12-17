@@ -201,6 +201,10 @@ def test_startup_note_says_what_was_restored_and_what_is_unreachable():
     c.adapters = [FakeAdapter(eco_cfg(), None)]
     c._startup_check({"e": Actual(online=False)})
     assert "1 saved hand-back settings" in c.startup_note and "Could not reach: Eco" in c.startup_note
+    c._startup_follow({"e": Actual(online=False)})
+    assert "Could not reach: Eco" in c.startup_note and "since" not in c.startup_note
+    c._startup_follow({"e": Actual(online=True, soc=50)})                  # it answers a moment later: said, no longer unreachable
+    assert "Could not reach" not in c.startup_note and c.startup_note.endswith("Eco did not answer at the start but has since.")
 
 
 def test_release_all_when_paused_only_with_force():
