@@ -273,6 +273,28 @@ async def main():
     coord.async_update_listeners()
     d = dreg.async_get(house_dev.id)
     assert (d.model, d.serial_number, d.sw_version) == ("A17X8", "AZV8E0A1234567890000", "1.2.3.4"), (d.model, d.serial_number, d.sw_version)
+    # a battery's device page: its firmware once read, and a firmware update followed (#579)
+    import dataclasses
+    from custom_components.homepower.core.models import Actual
+    from custom_components.homepower.entity import battery_identifier
+    bdev = dreg.async_get_or_create(config_entry_id="e1", identifiers={battery_identifier("e1", did)}, name="HomePower battery")
+    st = coord._snap.devices[did]
+    for version in ("v1.5.6", "v1.6.0"):
+        st.actual = dataclasses.replace(st.actual or Actual(online=True, soc=50), online=True, firmware=version)
+        coord.async_update_listeners()
+        assert dreg.async_get(bdev.id).sw_version == version, (dreg.async_get(bdev.id).sw_version, version)
+    st.actual = dataclasses.replace(st.actual, firmware=None)          # a reading without it: the last one stays
+    coord.async_update_listeners()
+    assert dreg.async_get(bdev.id).sw_version == "v1.6.0"
+    from custom_components.homepower import sensor as sensor_mod
+    real_find = sensor_mod.find_device
+    sensor_mod.find_device = lambda *a: (_ for _ in ()).throw(RuntimeError("registry busy"))
+    st.actual = dataclasses.replace(st.actual, firmware="v1.7.0")
+    coord.async_update_listeners()                                        # a failure only leaves the device as it was
+    sensor_mod.find_device = real_find
+    assert dreg.async_get(bdev.id).sw_version == "v1.6.0"
+    coord.async_update_listeners()
+    assert dreg.async_get(bdev.id).sw_version == "v1.7.0"                # ...and is put right on the next update
     conn_before = mgr._meter_srcs["house"][1].client
     await must("homepower/meter/save", meter={**mgr.meters["house"], "channels": [{"key": "ct1", "role": "grid"}, {"key": "ct2", "role": "none"}]})
     assert mgr._meter_srcs["house"][1].client is conn_before        # an edit keeps the meter's one connection

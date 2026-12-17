@@ -47,6 +47,26 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
         except Exception:  # noqa: BLE001 - only a name: it must never stop the sensors updating
             _LOGGER.debug("could not rename the device of %s", did, exc_info=True)
 
+    described_bats: dict[str, tuple[str | None, str | None]] = {}
+
+    def _describe_battery(a: Any) -> None:
+        """The battery's device page shows its firmware (and serial number) as the vendors' own integrations do, once read;
+        a firmware update is followed."""
+        did = a.config.device_id
+        act = coord.shown_actual(did)
+        firmware = str(act.firmware) if act is not None and act.firmware else None
+        serial = str((a.config.extra.get("connection") or {}).get("serial") or "") or None
+        if not (firmware or serial) or described_bats.get(did) == (firmware, serial):
+            return
+        try:
+            registry = dr.async_get(hass)
+            if device := find_device(registry, battery_identifier(entry.entry_id, did), entry.entry_id):
+                registry.async_update_device(device.id, sw_version=firmware or device.sw_version,
+                                             serial_number=serial or device.serial_number)
+                described_bats[did] = (firmware, serial)
+        except Exception:  # noqa: BLE001 - only how the device is described
+            _LOGGER.debug("could not describe the device of %s", did, exc_info=True)
+
     def _sync_meters() -> None:
         """Each smart meter is a device of its own with its grid, solar and house power (an Anker meter: each clamp set's too;
         its circuits' energy are sockets' sensors). A
@@ -212,6 +232,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
             if did in known and names.get(did) not in (None, n):
                 _rename(did, n)
             names[did] = n
+            if did in known:
+                _describe_battery(a)
         new = [a.config for a in coord.adapters if a.config.device_id not in known]
         known.update(c.device_id for c in new)
         ents = []
