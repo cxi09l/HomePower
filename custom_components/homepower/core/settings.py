@@ -143,8 +143,10 @@ def parse_windows(v: str, same_ok: bool = False) -> list[tuple[time, time]]:
         if len(bits) != 2:
             raise SettingsError(f"'{part}' is not a time range (HH:MM-HH:MM)")
         a, b = _t(bits[0].strip()), _t(bits[1].strip())
-        if a is None or b is None or (a == b and not same_ok):
+        if a is None or b is None:
             raise SettingsError(f"'{part}' is not a time range (HH:MM-HH:MM)")
+        if a == b and not same_ok:
+            raise SettingsError(f"'{part}' starts and ends at the same time: give the hours it covers, such as 00:30-05:30")
         out.append((a, b))
     return out
 

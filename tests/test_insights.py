@@ -200,6 +200,11 @@ def test_settings_cheap_windows_parse_and_reject():
             assert False, bad
         except SettingsError:
             pass
+    try:
+        parse_windows("13:00-13:00")
+        assert False
+    except SettingsError as err:
+        assert "starts and ends at the same time" in str(err), err
     s = build(clean({"offpeak_extra": "13:00-16:00", "save_for_peak": True, "daily_summary_time": "07:45", "divert_entity": "switch.immersion"}))
     assert s.offpeak_extra == [(time(13), time(16))] and s.engine.save_for_peak and s.daily_summary_time == time(7, 45)
 
