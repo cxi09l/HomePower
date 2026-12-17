@@ -97,6 +97,7 @@ check(sent.some((m) => m.type === "homepower/ihd/n3rgy/remove") && !!$('[data-ac
 // ---- Tibber Pulse: the address needed; saved with the node; the card; at a glance
 await click('[data-act="add-tb"]');
 check($("#tb-pass").placeholder === "AD56-54BA" && $("#tb-node").value === "1", "the form: password like the label, node 1");
+check(/fixed IP address in your router/.test($("#tb-host").parentElement.textContent), "a fixed address in the router is suggested (#536)");
 await click('[data-act="save-tb"]');
 check(/Enter the bridge's address/.test($("#m-err").textContent), "an address is needed");
 $("#tb-host").value = " tibber-bridge "; $("#tb-pass").value = "AD56-54BA"; $("#tb-node").value = "40";

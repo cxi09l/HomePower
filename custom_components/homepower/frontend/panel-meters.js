@@ -2,7 +2,7 @@
    Smart meters: devices that measure the grid connection, solar from another inverter, the house's use or circuits, read but
    never controlled. A circuit is shown on the Sockets tab and the Flow chart as a socket is. */
 export default (U) => {
-  const { esc, fmtW, slug, _t, en } = U;
+  const { esc, fmtW, slug, _t, en, fixedIpHint } = U;
   const ROLE_LABEL = { grid: _t("meters.grid_connection_importing"), solar: _t("meters.solar_another_inverter"), house: _t("meters.house_use_all_of_it_after"),
     circuit: _t("meters.a_circuit_shown_as_a_socket"), none: _t("meters.not_used") };
   const NETWORK = ["anker_meter", "ez1", "opendtu", "zendure_solar"];      // meters read at an address on the network (core/meters.NETWORK_DRIVERS)
@@ -170,7 +170,7 @@ export default (U) => {
       this._meterChannels = k.channels.map((c) => ({ key: c.key, label: (given[c.key] || {}).label || c.label, role: (given[c.key] || c).role, invert: !!(given[c.key] || {}).invert }));
       const field = (f) => f.type === "password"
         ? `<div class="f"><label>${esc(f.label)}</label><input type="password" id="mc-${f.k}" autocomplete="new-password" value="" placeholder="${conn.secret_saved ? _t("meters.saved_leave_empty_to_keep_it") : ""}"></div>`
-        : `<div class="f"><label>${esc(f.label)}</label><input type="${f.type === "number" ? "number" : "text"}" id="mc-${f.k}" value="${esc(conn[f.k] ?? f.default ?? "")}"></div>`;
+        : `<div class="f"><label>${esc(f.label)}</label><input type="${f.type === "number" ? "number" : "text"}" id="mc-${f.k}" value="${esc(conn[f.k] ?? f.default ?? "")}">${f.k === "host" ? fixedIpHint() : ""}</div>`;
       box.innerHTML = `<div class="three">${k.connection.map(field).join("")}</div>
         ${this._meterChannels.map((c, i) => this._channelRow(i, c, esc(c.label), k.channels.every((x) => x.role === "solar") ? ["solar", "none"] : null)).join("")}
         ${k.driver === "anker_meter" ? hint(_t("meters.ct1_is_normally_the_grid_connection")) : ""}`;

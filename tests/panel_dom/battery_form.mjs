@@ -34,6 +34,8 @@ kind.value = "ecoflow_stream_5000_local";
 kind.dispatchEvent(new w.Event("change", { bubbles: true, composed: true }));
 await wait(50);
 must("form shows host, port and reverse-sign fields", ["c-host", "c-port", "c-reverse_sign"].every((i) => root.getElementById(i)), [...root.querySelectorAll("#b-conn [id]")].map((e) => e.id).join(","));
+must("a fixed address in the router is suggested under the address (#536)", root.getElementById("c-host").parentElement.querySelector(".fixed-ip") && /fixed IP address in your router/.test(root.getElementById("c-host").parentElement.textContent));
+must("only under the address box", root.querySelectorAll("#b-conn .fixed-ip").length === 1);
 must("setup help mentions where the switch is", /Third-party control/.test(root.getElementById("b-conn").textContent));
 root.getElementById("b-name").value = "Cellar ES5000";
 root.getElementById("c-host").value = "10.0.0.213";

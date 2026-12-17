@@ -1,6 +1,6 @@
 /* HomePower panel: part of homepower-panel.js (loaded by it; methods are added to the panel class). */
 export default (U) => {
-  const { MODES, SERIES, DAYS, esc, fmtW, fmtKwh, slug, CSS, _t, en } = U;
+  const { MODES, SERIES, DAYS, esc, fmtW, fmtKwh, slug, CSS, _t, en, fixedIpHint } = U;
   return {
   // ---- inverters tab (#499): inverters with a battery, then solar-only ones (plug-in solar) ---------------------------
   _inverters() {
@@ -155,13 +155,13 @@ export default (U) => {
     if (prof.driver === "anker_modbus") {
       box.innerHTML = `${help}
         <div class="f"><button class="btn" data-act="scan-anker"><ha-icon icon="mdi:radar" style="--mdc-icon-size:16px"></ha-icon>${_t("batteries.scan_my_network")}</button><div id="b-scan"></div></div>
-        <div class="three"><div class="f" style="grid-column:span 2"><label>${_t("batteries.battery_ip_address")}</label><input type="text" id="c-host" value="${esc(conn.host || "")}" placeholder="192.168.1.50"></div>
+        <div class="three"><div class="f" style="grid-column:span 2"><label>${_t("batteries.battery_ip_address")}</label><input type="text" id="c-host" value="${esc(conn.host || "")}" placeholder="192.168.1.50">${fixedIpHint()}</div>
           <div class="f"><label>${_t("batteries.port")}</label><input type="number" id="c-port" value="${conn.port || 502}"></div></div>
         <input type="hidden" id="c-unit_id" value="${conn.unit_id || 1}">
         <button class="btn" data-act="test-battery"><ha-icon icon="mdi:lan-check" style="--mdc-icon-size:16px"></ha-icon>${_t("batteries.test_connection")}</button>`;
     } else if (prof.driver === "ecoflow_modbus") {
       box.innerHTML = `${help}
-        <div class="three"><div class="f" style="grid-column:span 2"><label>${_t("batteries.battery_ip_address")}</label><input type="text" id="c-host" value="${esc(conn.host || "")}" placeholder="192.168.1.50"></div>
+        <div class="three"><div class="f" style="grid-column:span 2"><label>${_t("batteries.battery_ip_address")}</label><input type="text" id="c-host" value="${esc(conn.host || "")}" placeholder="192.168.1.50">${fixedIpHint()}</div>
           <div class="f"><label>${_t("batteries.port")}</label><input type="number" id="c-port" value="${conn.port || 502}"></div></div>
         <input type="hidden" id="c-unit_id" value="${conn.unit_id || 1}">
         <div class="f"><label><input type="checkbox" id="c-reverse_sign" ${conn.reverse_sign ? "checked" : ""}> ${_t("batteries.reverse_the_charge_discharge_sign")}</label><span class="hint">${_t("batteries.only_if_test_control_charges_when")}</span></div>
@@ -173,7 +173,7 @@ export default (U) => {
         if (f.type === "select") return `<div class="f">${lab}<select id="c-${f.k}">${f.options.map((o) => `<option value="${esc(o.value)}" ${String(o.value) === String(val) ? "selected" : ""}>${esc(o.label)}</option>`).join("")}</select></div>`;
         if (f.type === "bool") return `<div class="f"><label><input type="checkbox" id="c-${f.k}" ${conn[f.k] ? "checked" : ""}> ${esc(f.label)}</label></div>`;
         if (f.type === "password") return `<div class="f">${lab}<input type="password" id="c-${f.k}" value="" placeholder="${conn.secret_saved ? _t("batteries.saved_leave_blank_to_keep") : ""}" autocomplete="new-password"></div>`;
-        return `<div class="f">${lab}<input type="${f.type === "number" ? "number" : "text"}" id="c-${f.k}" value="${esc(String(val))}"${f.k === "host" ? ' placeholder="192.168.1.50"' : ""}></div>`;
+        return `<div class="f">${lab}<input type="${f.type === "number" ? "number" : "text"}" id="c-${f.k}" value="${esc(String(val))}"${f.k === "host" ? ' placeholder="192.168.1.50"' : ""}>${f.k === "host" ? fixedIpHint() : ""}</div>`;
       };
       box.innerHTML = `${help}
         <div class="two">${spec.connection.map(field).join("")}</div>
@@ -190,7 +190,7 @@ export default (U) => {
     } else if (prof.driver === "modbus_generic") {
       const mp = conn.map || prof.preset_map || {};
       box.innerHTML = `${help}
-        <div class="three"><div class="f" style="grid-column:span 2"><label>${_t("batteries.device_ip_address")}</label><input type="text" id="c-host" value="${esc(conn.host || "")}" placeholder="192.168.1.60"></div>
+        <div class="three"><div class="f" style="grid-column:span 2"><label>${_t("batteries.device_ip_address")}</label><input type="text" id="c-host" value="${esc(conn.host || "")}" placeholder="192.168.1.60">${fixedIpHint()}</div>
           <div class="f"><label>${_t("batteries.port")}</label><input type="number" id="c-port" value="${conn.port || 502}"></div></div>
         <div class="f"><label>${_t("batteries.modbus_unit_id")}</label><input type="number" id="c-unit_id" value="${conn.unit_id ?? prof.default_unit ?? 1}"></div>
         <div class="f"><label>${_t("batteries.register_map_json")}</label><textarea id="c-map" rows="9" style="font-family:monospace;font-size:12px;width:100%;padding:8px;border-radius:8px;border:1px solid var(--divider-color);background:var(--secondary-background-color);color:var(--primary-text-color)">${esc(JSON.stringify(mp, null, 2))}</textarea>

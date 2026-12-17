@@ -191,6 +191,67 @@ async def main():
         assert len(tasks) == 1
         mgr.discover_anker = lambda skip=frozenset(): (_ for _ in ()).throw(OSError("network down"))
         await tasks.pop()                          # a scan that fails is logged, never raised
+        mgr.discover_anker = discover
+        # a battery at an IP address not answering: a scan sooner, once it has been silent ten minutes, at most once an hour (#536)
+        check = next(fn for fn, every in timers if every == autodiscover.CHECK_EVERY)
+        real_mono, busy = autodiscover.time.monotonic, autodiscover.scan_once
+        clock, scans = [10_000_000.0], []
+        autodiscover.time.monotonic = lambda: clock[0]
+        async def counted(*a):
+            scans.append((clock[0], list(a[3]) if len(a) > 3 else []))
+            return []
+        autodiscover.scan_once = counted
+        snap = mgr.coordinator._snap.devices
+        was_link = {d: st.link for d, st in snap.items()}
+        for st in snap.values():
+            st.link = "online"
+        snap["a"].link = "offline"
+        check(None)
+        assert not tasks, "silent from now: not yet"
+        clock[0] += autodiscover.DOWN_SCAN_AFTER_S
+        check(None)
+        assert len(tasks) == 1, tasks
+        await tasks.pop()
+        assert scans == [(clock[0], ["a"])], scans
+        clock[0] += 600
+        check(None)
+        assert not tasks, "a scan less than an hour ago: not again yet"
+        clock[0] += autodiscover.DOWN_SCAN_GAP_S
+        gate = asyncio.Event()
+        async def slow(*a):
+            await gate.wait()
+            return []
+        autodiscover.scan_once = slow
+        check(None)
+        running = asyncio.ensure_future(tasks.pop())
+        await asyncio.sleep(0)
+        clock[0] += autodiscover.DOWN_SCAN_GAP_S
+        check(None)
+        assert not tasks, "a scan is running: no second one"
+        timers[0][0](None)                         # the 12-hourly one at the same moment does not run either
+        await tasks.pop()
+        gate.set(); await running
+        autodiscover.scan_once = counted
+        clock[0] += autodiscover.DOWN_SCAN_GAP_S
+        fake_entry.options["auto_discover"] = False
+        check(None)
+        assert not tasks, "switched off: no scan"
+        fake_entry.options["auto_discover"] = True
+        # answering again: forgotten, so a later silence is timed afresh; one with no address, or gone, is never counted
+        since = {}
+        assert autodiscover.silent_long(mgr, clock[0], since) == [] and "a" in since
+        snap["a"].link = "online"
+        since["gone"] = 0.0
+        assert autodiscover.silent_long(mgr, clock[0] + 9e9, since) == [] and since == {}
+        snap["a"].link = "stale"
+        real_conn = mgr.devices["a"]["connection"]
+        mgr.devices["a"]["connection"] = {}
+        assert autodiscover.silent_long(mgr, 0, since) == [] and autodiscover.silent_long(mgr, 9e9, since) == []
+        mgr.devices["a"]["connection"] = real_conn
+        assert autodiscover.silent_long(SimpleNamespace(coordinator=None, devices={}), 0, {}) == []
+        for d, link in was_link.items():
+            snap[d].link = link
+        autodiscover.time.monotonic, autodiscover.scan_once = real_mono, busy
         fake_entry.options["auto_discover"] = False
         autodiscover.async_start(hass, fake_entry, mgr)
         asked.clear()
@@ -199,7 +260,7 @@ async def main():
         assert not asked
     finally:
         autodiscover.async_track_time_interval, autodiscover.FIRST_SCAN_AFTER_S = real_track, real_first
-    print("scan     : first scan, 12-hourly, off, and a failure contained")
+    print("scan     : first scan, 12-hourly, sooner for a silent battery, off, and a failure contained")
 
     # ---- a battery confirmed before HomePower was set up that cannot be added when it starts: said so, HomePower still starts
     notes, updated = [], {}
@@ -220,6 +281,82 @@ async def main():
 
     assert entry.state is ConfigEntryState.LOADED
     await h.stop()
+    # ---- a battery other than Anker's that the router moved: found again by its serial on its old network (#536)
+    saved_devs, probes = [], []
+    fm = SimpleNamespace(devices={
+        "ez": {"device_id": "ez", "driver": "apsystems_ezhi", "connection": {"host": "192.168.7.20", "serial": "EZ123"}},
+        "mb": {"device_id": "mb", "driver": "ecoflow_modbus", "connection": {"host": "192.168.7.30", "port": "x"}},
+        "hn": {"device_id": "hn", "driver": "zendure", "connection": {"host": "solarflow.lan", "serial": "Z1"}},
+        "ak": {"device_id": "ak", "driver": "anker_modbus", "connection": {"host": "192.168.7.40", "serial": "A1"}},
+        "cl": {"device_id": "cl", "driver": "ecoflow_stream", "connection": {"sn": "S"}},
+        "new": {"device_id": "new", "driver": "apsystems_ezhi", "connection": {"host": "192.168.7.50"}},
+        "bad": {"device_id": "bad", "driver": "apsystems_ezhi", "connection": {"host": "192.168.7.60"}},
+        "nos": {"device_id": "nos", "driver": "local_http", "connection": {"host": "192.168.7.70"}},
+        "off": {"device_id": "off", "driver": "zendure", "connection": {"host": "192.168.7.80"}},
+    })
+    answers = {"192.168.7.21": {"serial": "OTHER"}, "192.168.7.22": "fail", "192.168.7.23": {"serial": "ez123"},
+               "192.168.7.50": {"serial": "new9"}, "192.168.7.60": {"serial": "bad1"}, "192.168.7.70": {"serial": None}}
+    async def fprobe(raw):
+        host = raw["connection"]["host"]
+        probes.append((raw["device_id"], host))
+        got = answers.get(host, "fail")
+        if got == "fail":
+            raise ValidationError("could not read the battery")
+        return got
+    async def fsave(raw, new=False):
+        if raw["device_id"] == "bad":
+            raise ValidationError("refused")
+        saved_devs.append(raw)
+        fm.devices[raw["device_id"]] = raw
+        return raw
+    fm.probe, fm.save_device = fprobe, fsave
+    real_open = autodiscover._port_open
+    autodiscover._port_open = lambda h, port, timeout=1.0: asyncio.sleep(0, result=h in answers and port == 80)
+    try:
+        # learnt while it answers (not Anker's, not one with no address, not one silent now, not one whose driver has none)
+        await autodiscover.learn_device_serials(fm, ["mb"])
+        assert fm.devices["new"]["connection"]["serial"] == "NEW9", fm.devices["new"]
+        assert not any("serial" in fm.devices[d]["connection"] for d in ("bad", "nos", "off")), "refused, none read, not answering"
+        assert {d for d, _h in probes} == {"new", "bad", "nos", "off"}, probes
+        probes.clear(); saved_devs.clear()
+        # moved: the other devices on its port are asked, and it goes to the one with its serial; the skipped one is not asked
+        assert await autodiscover.follow_moved(fm, "ez", {"192.168.7.21"}) == "192.168.7.23"
+        assert [h for _d, h in probes] == ["192.168.7.22", "192.168.7.23"] and all(d == "ez-moved" for d, _h in probes), probes
+        assert fm.devices["ez"]["connection"] == {"host": "192.168.7.23", "serial": "EZ123"}, fm.devices["ez"]
+        # nothing with its serial: left where it was
+        fm.devices["ez"]["connection"]["host"] = "192.168.7.20"; answers.pop("192.168.7.23")
+        assert await autodiscover.follow_moved(fm, "ez", set()) is None and fm.devices["ez"]["connection"]["host"] == "192.168.7.20"
+        # never: no serial, a port that is not a number, a host name, Anker's (the scan's), no address, unknown
+        for did in ("mb", "hn", "ak", "cl", "nope"):
+            assert await autodiscover.follow_moved(fm, did, set()) is None, did
+        fm.devices["mb"]["connection"]["serial"] = "M1"
+        assert await autodiscover.follow_moved(fm, "mb", set()) is None, "a port that is not a number"
+        fm.devices["mb"]["connection"]["port"] = None
+        assert autodiscover._port_of(fm.devices["mb"]) == 502 and autodiscover._port_of(fm.devices["ez"]) == 80
+        # in a scan: each silent battery is looked for, and one that fails does not stop the next
+        followed = []
+        real_follow = autodiscover.follow_moved
+        async def follow(m, did, skip):
+            followed.append(did)
+            if did == "x":
+                raise OSError("network down")
+        autodiscover.follow_moved = follow
+        real_disc = mgr.discover_anker
+        mgr.discover_anker = lambda skip=frozenset(): asyncio.sleep(0, result=[])
+        try:
+            await autodiscover.scan_once(hass, SimpleNamespace(options={"auto_discover": True}), mgr, ["x", "y"])
+        finally:
+            autodiscover.follow_moved, mgr.discover_anker = real_follow, real_disc
+        assert followed == ["x", "y"], followed
+    finally:
+        autodiscover._port_open = real_open
+    # a port really open, and one that is not
+    srv = await asyncio.start_server(lambda r, w: w.close(), "127.0.0.1", 0)
+    port = srv.sockets[0].getsockname()[1]
+    assert await autodiscover._port_open("127.0.0.1", port)
+    srv.close(); await srv.wait_closed()
+    assert not await autodiscover._port_open("127.0.0.1", port, 0.5)
+    print("moved    : a battery found again by its serial, learnt first, nothing moved on less")
     print("E2E DISCOVERY EDGES OK")
 
 

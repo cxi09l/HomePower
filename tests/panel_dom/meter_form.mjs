@@ -50,6 +50,7 @@ must("the Meters tab has the smart meters", /Smart meters/.test(root.textContent
 click('[data-act="add-meter"]'); await wait(50);
 change("mt-kind", "anker_smart_meter_gen2"); await wait(50);
 must("Anker: address, port and unit fields", ["mc-host", "mc-port", "mc-unit_id"].every((i) => root.getElementById(i)));
+must("Anker: a fixed address in the router is suggested under the address, not the port (#536)", root.getElementById("mc-host").parentElement.querySelector(".fixed-ip") && !root.getElementById("mc-port").parentElement.querySelector(".fixed-ip"));
 must("Anker: CT1 is the grid and CT2 the solar to start with", root.getElementById("mt-role-0").value === "grid" && root.getElementById("mt-role-1").value === "solar");
 root.getElementById("mc-host").value = "192.168.1.40";
 root.getElementById("mt-role-1").value = "none";

@@ -272,8 +272,20 @@ that battery from being offered again. If HomePower is not set up yet, adding a 
 battery.
 
 **A battery that moves to another IP address** (a new DHCP lease) is recognised by its serial number, and its address is
-updated by itself the next time it is found; nothing has to be re-entered. Batteries added before this kept no serial:
-HomePower reads it once over its own connection to the battery, so later moves are recognised too.
+updated by itself the next time it is found; nothing has to be re-entered. Any battery reached at an IP address that has
+not answered for ten minutes is looked for at once (at most once an hour) rather than at the next twice-daily scan: an
+Anker battery by the scan, any other by asking the devices on its old network, on its own port, for their serial number.
+It is moved only to an address where the same serial number answers. HomePower learns each battery's serial number while
+it answers (over its own connection), so batteries added before serials were kept are followed too. A battery whose
+driver reads no serial number (a generic Modbus or local-API battery, a Powerwall, a HomeWizard battery) cannot be told
+apart from another device, so it is never moved: its new address is typed in Batteries > Edit.
+
+**Give each device a fixed IP address.** Every battery, meter, plug-in solar inverter or bridge HomePower reaches at an IP
+address is best given a fixed one in your router (a *DHCP reservation* or *static lease*, in the router's settings, usually
+under LAN or DHCP). Then the router never hands it a new address, and HomePower never loses touch with it. Without one, a
+device the router moves goes unread until it is found again (by its serial number, within the hour, as above; a device
+that reports no serial number needs its new address typed in). The panel
+shows this tip under every address box, and in the alert when a battery at an address stops answering.
 
 Switch it all off with Settings > Finding batteries > *Find batteries automatically*: then nothing is scanned and nothing
 is offered.

@@ -95,16 +95,17 @@ class AlertsMixin:
     def _offline_hint(self, a: DeviceAdapter) -> str | None:
         """Why this battery may not answer (core/sanity.offline_hint), with any other integration set up at its address."""
         from .core.sanity import shared_address
-        host = ""
+        host, serial = "", False
         try:
-            host = str(((self.manager.devices.get(a.config.device_id) or {}).get("connection") or {}).get("host") or "")
+            conn = (self.manager.devices.get(a.config.device_id) or {}).get("connection") or {}
+            host, serial = str(conn.get("host") or ""), bool(conn.get("serial"))
             entries = [(str(ce.title or ce.domain), dict(ce.data)) for ce in self.hass.config_entries.async_entries()
                        # (a disabled or ignored entry does not connect: it cannot be knocking the battery off, #538)
                        if ce.domain != DOMAIN and not getattr(ce, "disabled_by", None) and getattr(ce, "source", "") != "ignore"]
             shared = shared_address(entries, host)
         except Exception:  # noqa: BLE001 - a hint only
             shared = []
-        return offline_hint(a.config.kind, shared, host)
+        return offline_hint(a.config.kind, shared, host, serial)
 
     def _weekly_digest(self, now: datetime) -> str:
         """One message a week: savings, grid use, outages and how the batteries are doing."""

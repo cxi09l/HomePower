@@ -666,6 +666,7 @@ async def main():
     coord._notify = real_notify
     # another integration set up at the X1's address: named in why it may not answer (it takes one Modbus client, #536)
     from types import SimpleNamespace as _NS
+    from custom_components.homepower.core.sanity import FIXED_IP_HINT
     real_entries = hass.config_entries.async_entries
     x1_ad = next(x for x in coord.adapters if x.config.device_id == "x1")
     hass.config_entries.async_entries = lambda *a, **k: [_NS(domain="anker_x1", title="Anker X1", data={"host": "127.0.0.1", "port": 502}),
@@ -677,8 +678,9 @@ async def main():
     assert "Old Modbus" not in h and "Ignored" not in h, h                   # disabled or ignored: not connecting (#538)
     coord._snap.devices["x1"].actual = None
     assert coord.devices_view()["x1"]["offline_hint"] == h, coord.devices_view()["x1"]     # on its card too, while it is not read
+    assert h.endswith(FIXED_IP_HINT), h                                       # at an IP address: a fixed one suggested (#536)
     hass.config_entries.async_entries = lambda *a, **k: 1 / 0               # (the hint is never worth a failure)
-    assert coord._offline_hint(x1_ad) is None
+    assert "also reads" not in coord._offline_hint(x1_ad) and coord._offline_hint(x1_ad).endswith(FIXED_IP_HINT)
     hass.config_entries.async_entries = real_entries
     others = set(mgr.meters) - {"x1meter"}
     from homeassistant.helpers import entity_registry as er

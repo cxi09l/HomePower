@@ -156,15 +156,27 @@ SOLARBANK_CLOUD_HINT = ("The Solarbank 4 and Max AC stop answering on your netwo
                         "firmware defect and is rolling out a fix; it is not a HomePower setting.")
 
 
-def offline_hint(kind: str | None, shared_with: list[str] | None = None, host: str = "") -> str | None:
+def offline_hint(kind: str | None, shared_with: list[str] | None = None, host: str = "", serial: bool = False) -> str | None:
     """Why a battery of this kind may be unreachable even though it is working, when that is known; else None. shared_with:
-    the other integrations set up at the same address (an Anker battery takes one Modbus connection at a time, #536)."""
+    the other integrations set up at the same address (an Anker battery takes one Modbus connection at a time, #536). serial:
+    HomePower knows the battery's serial number, so it can find the battery at a new address by itself."""
     out = [SOLARBANK_CLOUD_HINT] if kind in _CLOUD_DEPENDENT else []
     if shared_with and str(kind or "").startswith("anker"):
         out.insert(0, f"{' and '.join(shared_with)} also {'reads' if len(shared_with) == 1 else 'read'} this battery at {host or 'its address'}: "
                       "an Anker battery answers one Modbus connection at a time, so they keep knocking each other off. Remove it from one "
                       "of them (HomePower reads everything it needs itself).")
+    if host:                # reached at an IP address: the router may have given it a new one (#536)
+        out.append("If the router has given it a new IP address, "
+                   + ("HomePower finds it there by its serial number once it has been silent ten minutes (Settings > Find batteries "
+                      "automatically). " if serial or str(kind or "").startswith("anker") else
+                      "type the new address in Batteries (Edit): this battery has not told HomePower its serial number, so it cannot be "
+                      "recognised at another address. ")
+                   + FIXED_IP_HINT)
     return " ".join(out) or None
+
+
+FIXED_IP_HINT = ("Giving it a fixed IP address in your router (a DHCP reservation, in the router's settings) keeps it at the same "
+                 "address, so this cannot happen.")
 
 
 def _bare_host(v: Any) -> str:

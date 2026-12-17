@@ -1707,10 +1707,18 @@ def test_offline_explanation_for_the_solarbanks_whose_modbus_depends_on_anker_cl
     assert shared_address(more, "battery.lan") == ["Named"] and shared_address(more, "FE80::1") == ["V6", "V6 bare"]
     h = offline_hint("anker_x1", ["Anker X1"], "192.168.1.50")
     assert h.startswith("Anker X1 also reads this battery at 192.168.1.50: an Anker battery answers one Modbus connection") and "Remove it" in h, h
+    # at an IP address: the router may have moved it; a fixed address in the router is suggested (#536)
+    from core.sanity import FIXED_IP_HINT
+    found = ("If the router has given it a new IP address, HomePower finds it there by its serial number once it has been silent ten "
+             "minutes (Settings > Find batteries automatically). " + FIXED_IP_HINT)
+    assert h.endswith(found), h
+    assert offline_hint("anker_x1", [], "h") == found == offline_hint("apsystems_ezhi", [], "h", serial=True)
+    typed = offline_hint("apsystems_ezhi", [], "h")
+    assert typed.startswith("If the router has given it a new IP address, type the new address in Batteries (Edit)") and typed.endswith(FIXED_IP_HINT), typed
     assert "also read this battery" in offline_hint("anker_x1", ["A", "B"], "h")
     both = offline_hint("anker_e5000_pro", ["Solix"], "h")
-    assert both.startswith("Solix also reads") and both.endswith(SOLARBANK_CLOUD_HINT), both
-    assert offline_hint("ecoflow_stream_ultra_x", ["EcoFlow"], "h") is None and offline_hint("anker_x1", [], "h") is None
+    assert both.startswith("Solix also reads") and SOLARBANK_CLOUD_HINT in both and both.endswith(FIXED_IP_HINT), both
+    assert "also read" not in offline_hint("ecoflow_stream_ultra_x", ["EcoFlow"], "h") and offline_hint("ecoflow_stream_ultra_x", ["EcoFlow"]) is None
     base = dict(control_enabled=True, paused=False, dry_run=False, off_grid=False, protected=False, last_error=None, guard_held=False, unconfirmed=0)
     off = explain_idle(online=False, hint=SOLARBANK_CLOUD_HINT, **base)
     assert off.startswith("Offline: HomePower cannot read it.") and "Anker's cloud" in off and "Anker app" in off

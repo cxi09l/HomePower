@@ -260,6 +260,8 @@ const fmtWeek = (s) => {
   return `${String(mon.getUTCDate()).padStart(2, "0")}-${String(mon.getUTCMonth() + 1).padStart(2, "0")}`;
 };
 // ...the day and month only: "2026-12-01" -> "01-12"
+// Under every box where an IP address is typed: a device the router gives a new address to is lost until it is found again (#536)
+const fixedIpHint = () => `<span class="hint fixed-ip">${t("util.fixed_ip_hint")}</span>`;
 const fmtDM = (s) => { const v = String(s ?? ""), m = v.match(/^\d{4}-(\d{2})-(\d{2})$/); return m ? `${m[2]}-${m[1]}` : v; };
 
 // The locale dates and times are written in: never month first unless the user chose that in their Home Assistant profile
@@ -273,4 +275,4 @@ const setLocale = (hass) => {
 };
 const loc = () => LOC;
 
-export { MODES, SERIES, DAYS, esc, fmtW, fmtKwh, fmtMoney, fmtDay, fmtDM, fmtDMT, fmtWeek, slug, CSS, INK, onFill, t as _t, en, setTexts, langFor, LANGS, setLocale, loc };
+export { MODES, SERIES, DAYS, esc, fixedIpHint, fmtW, fmtKwh, fmtMoney, fmtDay, fmtDM, fmtDMT, fmtWeek, slug, CSS, INK, onFill, t as _t, en, setTexts, langFor, LANGS, setLocale, loc };
