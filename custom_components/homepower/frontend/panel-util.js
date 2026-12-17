@@ -261,7 +261,7 @@ const fmtWeek = (s) => {
 };
 // ...the day and month only: "2026-12-01" -> "01-12"
 // Under every box where an IP address is typed: a device the router gives a new address to is lost until it is found again (#536)
-const fixedIpHint = () => `<span class="hint fixed-ip">${t("util.fixed_ip_hint")}</span>`;
+const fixedIpHint = () => { const _t = t; return `<span class="hint fixed-ip">${_t("util.fixed_ip_hint")}</span>`; };   // (_t: as the i18n check finds keys)
 const fmtDM = (s) => { const v = String(s ?? ""), m = v.match(/^\d{4}-(\d{2})-(\d{2})$/); return m ? `${m[2]}-${m[1]}` : v; };
 
 // The locale dates and times are written in: never month first unless the user chose that in their Home Assistant profile
