@@ -240,6 +240,9 @@ def clean(raw: dict[str, Any]) -> dict[str, Any]:
         raise SettingsError("full_charge_days must be 0-365 days")
     if "voltage_high" in out and not 200 <= out["voltage_high"] <= 300:
         raise SettingsError("voltage_high must be 200-300 V")
+    if out.get("weather_entity") and not out["weather_entity"].startswith("weather."):
+        # read through the weather.get_forecasts action, which only a weather entity has: anything else silently gave nothing
+        raise SettingsError("tomorrow's forecast comes from a weather entity (weather.*); a temperature sensor goes in the box below it")
     if out.get("voltage_entity") and not out["voltage_entity"].startswith("sensor."):
         raise SettingsError("the grid voltage comes from a sensor (sensor.*)")
     if out.get("divert_power_entity") and out["divert_power_entity"].split(".", 1)[0] not in ("number", "input_number"):

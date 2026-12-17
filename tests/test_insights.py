@@ -200,6 +200,12 @@ def test_settings_cheap_windows_parse_and_reject():
             assert False, bad
         except SettingsError:
             pass
+    assert clean({"weather_entity": "weather.home"})["weather_entity"] == "weather.home"
+    try:
+        clean({"weather_entity": "sensor.outside_temperature"})
+        assert False
+    except SettingsError as err:
+        assert "weather entity (weather.*)" in str(err), err
     assert clean({"cooldown_s": "3600"})["cooldown_s"] == 3600
     try:
         clean({"cooldown_s": "1e6"})
