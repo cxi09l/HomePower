@@ -362,7 +362,7 @@ ${esc(where)}</pre></div>`;
       ${this._updateStrip()}
       ${paused ? `<div style="background:#b45309;color:#fff;padding:10px 20px;font-weight:500">${_t("panel.homepower_is_paused_it_is_only")} ${U.helpLink("pause", true)}</div>` : ""}
       <nav>${tabs.map(([k, i, l]) => k === "help"      // Help: its icon alone, at the end, so twelve tabs still fit a laptop's width
-        ? `<button class="${this.tab === k ? "on" : ""} navhelp" data-tab="${k}" title="${l}" aria-label="${l}"><ha-icon icon="${i}"></ha-icon></button>`
+        ? `<button class="${this.tab === k ? "on" : ""}" style="margin-left:auto" data-tab="${k}" title="${l}" aria-label="${l}"><ha-icon icon="${i}"></ha-icon></button>`
         : `<button class="${this.tab === k ? "on" : ""}" data-tab="${k}"><ha-icon icon="${i}"></ha-icon>${l}</button>`).join("")}</nav>
       <main>${body}</main>`;
     if (html === this._lastHtml) { if (this.tab === "flow") this._flowFigures(); return; }   // Flow: the figures change in place
