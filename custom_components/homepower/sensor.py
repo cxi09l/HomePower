@@ -1041,10 +1041,13 @@ class HomeBattery(_Base):
 
 
 class DailyShare(_Base):
-    """Today's solar self-consumption or cheap-rate share of imports, in percent."""
+    """Today's solar self-consumption or cheap-rate share of imports, in percent. A measurement, so Home Assistant keeps its
+    long-term statistics: the share over months, not only the last days of history."""
 
     _attr_device_class = None
+    _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_native_unit_of_measurement = PERCENTAGE
+
     def __init__(self, coord: HomePowerCoordinator, entry: ConfigEntry, key: str) -> None:
         super().__init__(coord, entry)
         self._key = key
