@@ -733,6 +733,8 @@ class SocketEnergy(_Base):
     _attr_native_unit_of_measurement = UnitOfEnergy.KILO_WATT_HOUR
     _attr_suggested_display_precision = 2
     _attr_translation_key = "socket_energy"
+    # its power changes with every reading (the socket's own sensor has it): recorded, each update wrote a new attributes row
+    _unrecorded_attributes = frozenset({MATCH_ALL})
 
     def __init__(self, coord: HomePowerCoordinator, entry: ConfigEntry, sock: dict[str, Any]) -> None:
         super().__init__(coord, entry)
