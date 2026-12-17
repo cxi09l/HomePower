@@ -5,7 +5,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "tests")]
 
 import asyncio, json, tempfile
-from datetime import datetime, time, timedelta
+from datetime import time, timedelta
 from types import SimpleNamespace
 import conftest  # noqa: F401
 import _harness  # noqa: F401 - Python 3.12+ server shutdown (see _harness.py)
@@ -16,11 +16,7 @@ from homeassistant.util import dt as dt_util
 from custom_components.homepower.manager import HomePowerManager
 from custom_components.homepower.coordinator import HomePowerCoordinator
 from custom_components.homepower import websocket_api as H
-from custom_components.homepower import coord_advice as CA
-from custom_components.homepower.core.advice import HouseNights
-from custom_components.homepower.core.models import Actual
-from custom_components.homepower.core.rates import RateTable, Slot
-from custom_components.homepower.sensor import UnmeteredLoad
+from custom_components.homepower.core.rates import RateTable
 
 
 async def main():
@@ -143,7 +139,6 @@ async def main():
 
     # ---- Pushover (#294) and more phone buttons (#289)
     import homeassistant.helpers.aiohttp_client as AC
-    from homeassistant.core import callback
     from custom_components.homepower import diagnostics as D
     from custom_components.homepower.core.pushover import MASK
     KEY = "k" * 30

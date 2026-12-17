@@ -5,7 +5,7 @@ import os, sys
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "tests")]
 import asyncio, json, tempfile
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from types import MappingProxyType, SimpleNamespace
 import conftest  # noqa
 import _harness  # noqa: F401 - Python 3.12+ server shutdown (see _harness.py)

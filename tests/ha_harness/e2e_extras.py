@@ -7,9 +7,9 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "tests")]
 
 import asyncio, json, tempfile
-from datetime import datetime, time, timedelta
+from datetime import time, timedelta
 from types import SimpleNamespace
-from types import MappingProxyType, SimpleNamespace
+from types import MappingProxyType
 import conftest  # noqa: F401
 import _harness  # noqa: F401 - Python 3.12+ server shutdown (see _harness.py)
 from test_drivers import FakeAnker
