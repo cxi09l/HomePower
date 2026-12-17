@@ -54,12 +54,14 @@ def plan_events(preview: dict[str, Any], names: dict[str, str]) -> list[PlanEven
             a, b = _dt(sg.get("start")), _dt(sg.get("end"))
             if mode is None or a is None or b is None:
                 continue
-            spans.append((a, b, (mode, sg.get("power_w"), sg.get("source") or "")))
-        for a, b, (mode, w, src) in _merge(spans):
+            spans.append((a, b, (mode, sg.get("power_w"), sg.get("shared_w"), str(sg.get("via") or ""), str(sg.get("source") or ""))))
+        for a, b, (mode, w, shared, via, src) in _merge(spans):
             name = names.get(did, did)
-            power = f" at {w} W" if isinstance(w, int) and w > 0 else ""
-            how = {"solar": " from solar", "both": " from solar and the grid"}.get(src, "")
-            out.append(PlanEvent(a, b, f"{name}: {mode}", f"{name} is planned to {mode}{power}{how}", f"{did}-{mode}-{a.isoformat()}"))
+            power = (f" at {w} W" if isinstance(w, int) and w > 0
+                     else f" (its share of {shared} W)" if isinstance(shared, int) and shared > 0 else "")
+            how = {"solar": " from spare solar only", "both": " from solar and the grid"}.get(via, "")     # (a charge's energy)
+            why = (f" (schedule {src[9:]})" if src.startswith("schedule ") else " (for a goal)" if src == "goal plan" else "")
+            out.append(PlanEvent(a, b, f"{name}: {mode}", f"{name} is planned to {mode}{power}{how}{why}", f"{did}-{mode}-{a.isoformat()}"))
     evs = [(a, b, True) for x in preview.get("events") or [] if (a := _dt(x.get("start"))) is not None and (b := _dt(x.get("end"))) is not None]
     for a, b, _k in _merge(evs):
         out.append(PlanEvent(a, b, EVENT, "A grid event (saving session): the batteries cover the house", f"event-{a.isoformat()}"))

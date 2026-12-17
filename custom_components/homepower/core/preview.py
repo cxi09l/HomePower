@@ -19,6 +19,7 @@ class Segment:
     power_w: int | None
     source: str
     shared_w: int | None = None    # a total the schedule shares between its batteries (each one's part depends on charge then)
+    via: str = ""                  # a charge schedule's energy: "grid", "solar" (spare solar only) or "both"
 
 
 def _steps(start: datetime, hours: int, step_min: int) -> Iterator[tuple[datetime, datetime]]:
@@ -44,18 +45,19 @@ def preview(
     for t, nxt in _steps(start, hours, step_min):
         for did in device_ids:
             e = resolve_entry(schedules, did, t, condition_ok, away)
-            key: tuple[str, int | None, str, int | None] | None
+            key: tuple[str, int | None, str, int | None, str] | None
             if e is not None:
                 shared = e.total_power_w if e.desired.mode in (Mode.CHARGE, Mode.DISCHARGE) else None
-                key = (e.desired.mode.value, None if shared else e.desired.power_w, f"schedule {e.id}", shared or None)
+                via = e.source if e.desired.mode is Mode.CHARGE else ""
+                key = (e.desired.mode.value, None if shared else e.desired.power_w, f"schedule {e.id}", shared or None, via)
             else:
                 # two goals on one battery may plan the same half-hour: it is sent the larger, not both added up (#313)
                 p = max((a.power_w for a in (allocs or []) if a.device_id == did and a.start <= t < a.end), default=0)
-                key = (Mode.CHARGE.value, p, "goal plan", None) if p else None
+                key = (Mode.CHARGE.value, p, "goal plan", None, "grid") if p else None
             segs = out[did]
             if key is None:
                 continue
-            if segs and segs[-1].end == t and (segs[-1].mode, segs[-1].power_w, segs[-1].source, segs[-1].shared_w) == key:
+            if segs and segs[-1].end == t and (segs[-1].mode, segs[-1].power_w, segs[-1].source, segs[-1].shared_w, segs[-1].via) == key:
                 segs[-1].end = nxt
             else:
                 segs.append(Segment(t, nxt, *key))

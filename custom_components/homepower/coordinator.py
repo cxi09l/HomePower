@@ -327,9 +327,13 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
             raise ValueError(f"no battery can be told to {desired.mode.value} (each is monitor-only or cannot take that mode)")
         until = later(dt_util.now(), timedelta(minutes=minutes))           # real minutes, whatever the clocks do
         for a in self.adapters:
-            if not device_ids or a.config.device_id in device_ids:
-                self.overrides[a.config.device_id] = (desired, until)
-                self._log(a.config.device_id, f"manual override {desired.mode.value} for {minutes} min")
+            if device_ids:
+                if a.config.device_id not in device_ids:
+                    continue
+            elif not (a.config.extra.get("control_enabled", True) and desired.mode in a.config.caps.supported_modes):
+                continue        # "all batteries": not one that is monitor-only or cannot take the mode (it would show as forced)
+            self.overrides[a.config.device_id] = (desired, until)
+            self._log(a.config.device_id, f"manual override {desired.mode.value} for {minutes} min")
 
     def dump_overrides(self) -> dict[str, Any]:
         return {did: {"mode": d.mode.value, "power_w": d.power_w, "target_soc": d.target_soc, "until": until.isoformat()}

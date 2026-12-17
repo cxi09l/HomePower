@@ -789,8 +789,9 @@ def test_an_override_naming_a_monitor_only_battery_is_refused_not_silently_ignor
         c.set_override(["a", "b"], Desired(Mode.HOLD), 10)
     assert c.overrides == {}                                   # nothing half applied
     c.set_override(None, Desired(Mode.HOLD), 10)               # "all batteries" still works: the monitor-only one is just not sent anything
+    assert set(c.overrides) == {"a"}                           # ...nor shown as forced (Overview's "Manual until" chip)
     c.set_override(["a"], Desired(Mode.HOLD), 10)
-    assert set(c.overrides) == {"a", "b"}
+    assert set(c.overrides) == {"a"}
     c.overrides = {}
     c.manager.safe = True
     with pytest.raises(ValueError, match="Safe mode is on"):
@@ -812,7 +813,7 @@ def test_an_override_naming_a_battery_that_cannot_take_that_mode_is_refused():
     assert c.overrides == {}
     c.set_override(["b"], Desired(Mode.HOLD), 10)              # one it can take
     c.set_override(None, Desired(Mode.DISCHARGE, 1000), 10)    # "all batteries": the one that cannot is left to its own control
-    assert set(c.overrides) == {"a", "b"}
+    assert {k: v[0].mode for k, v in c.overrides.items()} == {"a": Mode.DISCHARGE, "b": Mode.HOLD}   # (its own hold kept)
     c.overrides = {}
     c.adapters = c.adapters[1:]                                # only the one that cannot: "all batteries" would do nothing
     with pytest.raises(ValueError, match="no battery can be told to discharge"):

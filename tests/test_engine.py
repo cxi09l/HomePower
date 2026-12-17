@@ -799,3 +799,13 @@ def test_a_grid_reading_too_old_to_steer_by_is_not_chased():
     eg = Settings(import_limit_w=None, export_limit_w=3000)
     assert "a" not in compute(world([dev(soc=50, power=0)], settings=eg, grid_w=-5000, grid_fresh=False)).wants
     assert compute(world([dev(soc=50, power=0)], settings=eg, grid_w=-5000)).wants["a"].mode is Mode.CHARGE
+
+
+def test_preview_says_where_a_charge_takes_its_energy():
+    """A charge schedule's energy (grid, spare solar only, or both) goes with its segment, so the plan calendar can say it."""
+    assert preview([sched(source="solar")], ["a"], NOW, hours=24)["a"][0].via == "solar"
+    assert preview([sched(source="both")], ["a"], NOW, hours=24)["a"][0].via == "both"
+    assert preview([sched(mode=Mode.DISCHARGE)], ["a"], NOW, hours=24)["a"][0].via == ""
+    from core.planner import Alloc
+    one = Alloc("a", NOW, NOW + timedelta(hours=1), 1500, 0.1)
+    assert preview([], ["a"], NOW, hours=1, allocs=[one])["a"][0].via == "grid"           # a goal's charging: from the grid
