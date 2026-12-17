@@ -42,3 +42,12 @@ def test_between_and_current():
     assert current(ev, T + timedelta(minutes=10)).summary == "a: charge"          # the soonest to end of those running
     assert current(ev, T + timedelta(hours=2.2)).summary == EVENT                  # nothing running: the next one
     assert current(ev, T + timedelta(hours=9)) is None
+
+
+def test_cheap_window_without_prices():
+    # a "price now" sensor: one priced half-hour, but the cheap window's half-hours are known (#584); both run together
+    pv = {"prices": [{"start": iso(0), "end": iso(1), "cheap": True}],
+          "cheap": [{"start": iso(i), "end": iso(i + 1)} for i in range(0, 16)] + [{"start": "bad", "end": iso(1)}]}
+    ev = [(e.summary, e.start, e.end) for e in plan_events(pv, {})]
+    assert ev == [(CHEAP, T, T + timedelta(hours=8))], ev
+    assert plan_events({"cheap": None}, {}) == []

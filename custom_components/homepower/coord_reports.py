@@ -92,6 +92,7 @@ class ReportsMixin:
         _log_failure: Any
         _price_now: Any
         _price_slots: Any
+        _cheap_spans: Any
         _rates: Any
         octopus_lines: Any
         _unit: Any
@@ -372,6 +373,7 @@ class ReportsMixin:
                       "power_w": p.power_w, "price": p.price} for p in self.last_result.allocs],
             "notes": self.last_result.notes,
             "prices": self._price_slots(now, hours),
+            "cheap": self._cheap_spans(now, hours),       # the cheap window's half-hours, priced or not (the plan calendar's)
             # 'holds': whether 'keep stored energy for dearer hours' is on, i.e. whether the half-hours left out are really kept
             "day_plan": ({**self.day_plan.as_dict(), "holds": bool(self.settings.engine.hold_for_dearer)}
                          if getattr(self, "day_plan", None) else None),

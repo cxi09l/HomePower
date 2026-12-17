@@ -42,8 +42,9 @@ def _merge(spans: list[tuple[datetime, datetime, Any]]) -> list[tuple[datetime, 
 def plan_events(preview: dict[str, Any], names: dict[str, str]) -> list[PlanEvent]:
     """The events in the look-ahead, sorted by start."""
     out: list[PlanEvent] = []
-    cheap = [(a, b, True) for x in preview.get("prices") or [] if x.get("cheap")
-             and (a := _dt(x.get("start"))) is not None and (b := _dt(x.get("end"))) is not None]
+    # cheap half-hours from the prices, and from the cheap window where no price is known (a "price now" sensor, #584)
+    cheap = [(a, b, True) for x in [*(x for x in preview.get("prices") or [] if x.get("cheap")), *(preview.get("cheap") or [])]
+             if (a := _dt(x.get("start"))) is not None and (b := _dt(x.get("end"))) is not None]
     for a, b, _k in _merge(cheap):
         out.append(PlanEvent(a, b, CHEAP, "The cheap rate", f"cheap-{a.isoformat()}"))
     for did, segs in (preview.get("segments") or {}).items():

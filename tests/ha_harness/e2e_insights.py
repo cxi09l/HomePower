@@ -240,6 +240,18 @@ async def main():
     cheap = sum(1 for x in pv["prices"] if x["cheap"])
     assert len(pv["prices"]) == 48 and cheap == 16, (len(pv["prices"]), cheap)          # 3 h + 3 h + 2 h of half-hours
     json.dumps(pv)
+    assert len(pv["cheap"]) == 16 and {x["start"] for x in pv["cheap"]} == {x["start"] for x in pv["prices"] if x["cheap"]}, pv["cheap"]
+    # a "price now" sensor (a Glow's rate) and the cheap window typed in, no prices typed: only the half-hour now has a price,
+    # but the cheap window's half-hours are still listed, for the plan calendar (#584)
+    hass.states.async_set("sensor.rate_now", "0.28", {"unit_of_measurement": "GBP/kWh"})
+    coord.apply_settings({"price_peak": None, "price_offpeak": None, "offpeak_start": "23:30", "offpeak_end": "07:30", "offpeak_extra": "",
+                          "rates_entity": "sensor.rate_now"})
+    pv = coord.preview_view(48)
+    assert len(pv["prices"]) == 1 and len(pv["cheap"]) == 32, (len(pv["prices"]), len(pv["cheap"]))     # 8 h a night, two nights
+    from custom_components.homepower.core.plan_calendar import CHEAP, plan_events
+    assert sum(1 for e in plan_events(pv, {}) if e.summary == CHEAP) in (2, 3)        # (a night now running is cut by the look-ahead)
+    coord.apply_settings({"rates_entity": "", "offpeak_start": "", "offpeak_end": ""})
+    assert coord.preview_view(24)["cheap"] == []                                     # no window: none
 
     # --- reserve role is saved and reaches the engine; control test result is remembered
     await mgr.save_device({**mgr.devices["a"], "role": "reserve", "control_enabled": True})

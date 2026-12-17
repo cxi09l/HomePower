@@ -480,6 +480,21 @@ class PricesMixin:
         ahead = [x.price for x in rates.slots_between(now, now + timedelta(hours=24))]
         return min(ahead) if ahead else rates.offpeak
 
+    def _cheap_spans(self, now: datetime, hours: int) -> list[dict[str, str]]:
+        """The cheap window's half-hours over the next `hours`, from the windows alone: with a "price now" sensor (a Glow's
+        rate) and no typed prices only the half-hour now has a price, and the plan calendar's cheap periods came from the
+        prices (#584). Stepped as real instants from a local half-hour, so a clock change keeps them on the local half-hours."""
+        rates = self._rates()
+        if rates is None or not rates.windows:
+            return []
+        t = now.replace(minute=(now.minute // 30) * 30, second=0, microsecond=0).astimezone(dt_util.UTC)
+        hi, out = t + timedelta(hours=hours), []
+        while t < hi:
+            if rates.in_cheap_window(t.astimezone(now.tzinfo).time()):
+                out.append({"start": t.isoformat(), "end": (t + SLOT).isoformat()})
+            t += SLOT
+        return out
+
     def _price_slots(self, now: datetime, hours: int) -> list[dict[str, Any]]:
         rates = self._rates()
         if rates is None:
