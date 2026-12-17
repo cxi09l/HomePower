@@ -200,6 +200,12 @@ def test_settings_cheap_windows_parse_and_reject():
             assert False, bad
         except SettingsError:
             pass
+    assert clean({"cooldown_s": "3600"})["cooldown_s"] == 3600
+    try:
+        clean({"cooldown_s": "1e6"})
+        assert False
+    except SettingsError as err:
+        assert "cooldown_s must be 0-3600" in str(err), err
     try:
         parse_windows("13:00-13:00")
         assert False
