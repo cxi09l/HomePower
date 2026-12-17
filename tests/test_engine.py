@@ -809,3 +809,16 @@ def test_preview_says_where_a_charge_takes_its_energy():
     from core.planner import Alloc
     one = Alloc("a", NOW, NOW + timedelta(hours=1), 1500, 0.1)
     assert preview([], ["a"], NOW, hours=1, allocs=[one])["a"][0].via == "grid"           # a goal's charging: from the grid
+
+
+def test_a_goal_it_cannot_reach_names_the_battery_not_its_id():
+    d = dev("a1b2", soc=10, cap=50000, mc=1000)
+    d = DevIn(DeviceConfig("a1b2", "Garage", "x", d.config.caps, extra={}), d.actual, controllable=True)
+    r = compute(world([d], goals=[Goal("night", frozenset(), 100, time(1))], rates=cheap_night_rates(),
+                      now=datetime(2026, 11, 10, 23, 30, tzinfo=UTC)))
+    notes = [n for n in r.notes if "cannot fully reach" in n]
+    assert notes == ["goal 'night': cannot fully reach 100% by 01:00 on Garage"], r.notes
+    d = dev("a1b2", modes={Mode.AUTO, Mode.CHARGE})
+    d = DevIn(DeviceConfig("a1b2", "Garage", "x", d.config.caps, extra={}), d.actual, controllable=True)
+    r = compute(world([d], schedules=[sched(mode=Mode.DISCHARGE, start=time(0), end=time(23, 59))]))
+    assert "Garage: discharge is not supported by this battery; left alone" in r.notes, r.notes
