@@ -161,6 +161,7 @@ button.btn.pri{background:var(--primary-color);color:var(--text-primary-color,#f
 button.btn.danger{color:var(--hp-err)}
 button.btn.sm{padding:4px 10px;font-size:13px}
 .card.flash{outline:3px solid var(--primary-color);outline-offset:2px;transition:outline-color 1s}
+details.fixed-ip-more{font-size:12px;color:var(--secondary-text-color)}details.fixed-ip-more summary{cursor:pointer;color:var(--primary-color)}
 button.helpq{background:none;border:0;padding:0 2px;margin:0;cursor:pointer;color:var(--secondary-text-color);vertical-align:middle;--mdc-icon-size:18px;line-height:1}
 button.helpq.light{color:inherit}
 button.helpq:hover{color:var(--primary-color)}
@@ -274,7 +275,9 @@ const fmtWeek = (s) => {
 // Under every box where an IP address is typed: a device the router gives a new address to is lost until it is found again (#536)
 // A small "?" that opens the Help tab at one entry (panel-help.js). light: on a coloured banner.
 const helpLink = (id, light) => { const _t = t; return `<button class="helpq${light ? " light" : ""}" data-act="help" data-id="${id}" title="${_t("util.what_does_this_mean")}" aria-label="${_t("util.what_does_this_mean")}"><ha-icon icon="mdi:help-circle-outline"></ha-icon></button>`; };
-const fixedIpHint = () => { const _t = t; return `<span class="hint fixed-ip">${_t("util.fixed_ip_hint")} ${helpLink("fixed-ip")}</span>`; };   // (_t: as the i18n check finds keys)
+// The tip under an address box. It sits in a form, so its answer opens in place (going to the Help tab would close the
+// form and lose what was typed).
+const fixedIpHint = () => { const _t = t; return `<span class="hint fixed-ip">${_t("util.fixed_ip_hint")}</span><details class="hint fixed-ip-more"><summary>${_t("util.fixed_ip_how")}</summary>${_t("help.a_fixed_ip")}</details>`; };   // (_t: as the i18n check finds keys)
 const fmtDM = (s) => { const v = String(s ?? ""), m = v.match(/^\d{4}-(\d{2})-(\d{2})$/); return m ? `${m[2]}-${m[1]}` : v; };
 
 // The locale dates and times are written in: never month first unless the user chose that in their Home Assistant profile

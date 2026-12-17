@@ -404,11 +404,12 @@ class ReportsMixin:
         for conn in conns:
             if isinstance(conn, dict):
                 secrets |= {str(conn[k]) for k in keys if isinstance(conn.get(k), (str, int)) and len(str(conn[k])) >= 4}
-        ordered = sorted(secrets, key=len, reverse=True)
+        # any case: a serial is kept in capitals (norm_serial) but a battery may give it in small letters in its readings or errors
+        hide = re.compile("|".join(re.escape(s) for s in sorted(secrets, key=len, reverse=True)), re.IGNORECASE) if secrets else None
 
         def clean(text: str) -> str:
-            for s in ordered:
-                text = text.replace(s, "<hidden>")
+            if hide is not None:
+                text = hide.sub("<hidden>", text)
             return self._IPV4.sub("<ip>", text) if strict else text
 
         def walk(x: Any) -> Any:

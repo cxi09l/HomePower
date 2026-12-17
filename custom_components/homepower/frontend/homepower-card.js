@@ -98,7 +98,7 @@ class HomePowerCard extends HTMLElement {
           ${one.online && one.power_w == null ? n("–", _t("card.now_no_power_reading")) : n(`${kind}${one.online && Math.abs(p) >= 20 ? " " + fmtW(Math.abs(p)) : ""}`, _t("card.now"))}
           ${one.capacity_kwh ? n(`${one.capacity_kwh.toFixed(1)} kWh`, _t("card.capacity")) : ""}
           ${one.mode ? n(esc(({ auto: _t("util.mode_auto"), charge: _t("util.mode_charge"), discharge: _t("util.mode_discharge"), hold: _t("util.mode_hold") })[one.mode] || one.mode), one.monitor_only ? _t("card.its_own_control_monitor_only") : _t("card.mode")) : ""}</div></div>
-          ${one.reason ? `<p class="why">${esc(one.reason)}</p>` : ""}`;
+          ${one.online && one.stale ? `<p class="why">${_t("card.readings_stale_showing_the_last_good")}</p>` : ""}${one.reason ? `<p class="why">${esc(one.reason)}</p>` : ""}`;
     } else {
       const a = st.attributes, flow = a.flow_w || 0, kind = Math.abs(flow) < 20 ? _t("card.idle") : flow > 0 ? _t("card.charging") : _t("card.discharging");
       const n = (v, l) => `<div><b>${v}</b><span>${l}</span></div>`;

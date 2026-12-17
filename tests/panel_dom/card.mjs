@@ -49,6 +49,12 @@ two.hass = { states: { "sensor.homepower_home_battery": { ...one, last_updated: 
 must("one battery online with no power figure: a dash, not Idle (#551)", /<b>–<\/b><span>now \(no power reading\)<\/span>/.test(two.shadowRoot.innerHTML) && !/Idle/.test(two.shadowRoot.innerHTML), two.shadowRoot.innerHTML.slice(0, 800));
 el.hass = { states: { "sensor.homepower_home_battery": { ...sensor, last_updated: "t9", attributes: { ...sensor.attributes, batteries: [{ name: "Old", soc: 50, power_w: 0, online: true, stale: true }] } } } };
 must("all batteries: the flow is labelled now; a stale battery says so (through the translations)", /<span>now<\/span>/.test(el.shadowRoot.innerHTML) && /50% · 0 W \(stale\)/.test(el.shadowRoot.innerHTML), el.shadowRoot.innerHTML.slice(0, 1500));
+// one battery's card: stale readings are said so too, not shown as if live
+el.setConfig({ battery: "Old" });
+must("one battery: stale readings are said so", /Readings stale: showing the last good read/.test(el.shadowRoot.textContent), el.shadowRoot.textContent);
+el.hass = { states: { "sensor.homepower_home_battery": { ...sensor, last_updated: "t10", attributes: { ...sensor.attributes, batteries: [{ name: "Old", soc: 50, power_w: 0, online: true, stale: false }] } } } };
+must("and not when they are fresh", !/Readings stale/.test(el.shadowRoot.textContent));
+el.setConfig({});
 // no battery reading: no flow, never "Idle 0 W" (#544)
 el.hass = { states: { "sensor.homepower_home_battery": { ...sensor, last_updated: "t10", attributes: { ...sensor.attributes, soc: null, stored_kwh: null, flow_w: null,
   batteries: [{ name: "Shed", soc: null, power_w: null, online: false }] } } } };

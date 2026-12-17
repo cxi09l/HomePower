@@ -237,6 +237,31 @@ async def main():
         check(None)
         assert not tasks, "switched off: no scan"
         fake_entry.options["auto_discover"] = True
+        # still not found: looked for less and less often (the search connects to every device on its port), at most daily;
+        # answering again starts afresh (#594)
+        def hours_to_next() -> int | None:
+            for h in range(1, 60):
+                clock[0] += 3600
+                check(None)
+                if tasks:
+                    return h
+            return None
+        gaps = []
+        for _ in range(7):
+            gaps.append(hours_to_next())
+            await tasks.pop()
+        assert gaps[1:] == [4, 8, 16, 24, 24, 24], gaps
+        clock[0] += autodiscover.DOWN_SCAN_GAP_S   # (the last scan of any kind an hour ago)
+        snap["a"].link = "online"
+        check(None)                                # answering: forgotten
+        snap["a"].link = "offline"
+        check(None)
+        clock[0] += autodiscover.DOWN_SCAN_AFTER_S
+        check(None)
+        assert len(tasks) == 1, "silent again: looked for after ten minutes, as at first"
+        await tasks.pop()
+        assert hours_to_next() == 1, "and an hour after that"
+        await tasks.pop()
         # answering again: forgotten, so a later silence is timed afresh; one with no address, or gone, is never counted
         since = {}
         assert autodiscover.silent_long(mgr, clock[0], since) == [] and "a" in since

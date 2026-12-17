@@ -41,6 +41,9 @@ SCAN_EVERY = timedelta(hours=12)
 CHECK_EVERY = timedelta(minutes=5)    # how often a battery not answering is looked at
 DOWN_SCAN_AFTER_S = 600               # a battery silent this long: looked for at another address (#536)
 DOWN_SCAN_GAP_S = 3600                # at most one such scan an hour, counted from the last scan of any kind
+# A battery still not found is looked for less and less often (1, 2, 4... hours, at most daily): the search connects to every
+# other device on its port, and a Modbus device that takes one connection at a time may be another program's (#594).
+DOWN_SCAN_MAX_GAP_S = 24 * 3600
 
 
 def enabled(entry: ConfigEntry[Any]) -> bool:
@@ -197,11 +200,12 @@ async def follow_moved(manager: HomePowerManager, did: str, skip: set[str]) -> s
 
 
 def async_start(hass: HomeAssistant, entry: ConfigEntry[Any], manager: HomePowerManager) -> None:
-    """The first scan a little after start-up, then every 12 hours, for as long as the entry is loaded; and one sooner (at most
-    hourly) while a battery is not answering, so one the router has given a new address is followed within the hour
-    rather than at the next 12-hourly scan (#536)."""
+    """The first scan a little after start-up, then every 12 hours, for as long as the entry is loaded; and one sooner while a
+    battery is not answering, so one the router has given a new address is followed within the hour rather than at the next
+    12-hourly scan (#536): after ten minutes' silence, then 1, 2, 4... hours later, at most daily, while it is not found (#594)."""
     state = {"busy": False, "last": -1e18}
     since: dict[str, float] = {}
+    wait: dict[str, tuple[float, float]] = {}       # a battery looked for and not found: (not again before, the gap after that)
 
     async def _run(silent: Iterable[str] = ()) -> None:
         if state["busy"]:
@@ -228,7 +232,13 @@ def async_start(hass: HomeAssistant, entry: ConfigEntry[Any], manager: HomePower
     def _check(_now: datetime) -> None:
         now = time.monotonic()
         silent = silent_long(manager, now, since)
+        for did in [d for d in wait if d not in since]:
+            wait.pop(did)                           # answering again (or gone): a later silence starts afresh
+        silent = [d for d in silent if now >= wait.get(d, (0.0, 0.0))[0]]
         if enabled(entry) and silent and not state["busy"] and now - state["last"] >= DOWN_SCAN_GAP_S:
+            for did in silent:
+                gap = min(wait[did][1] * 2, DOWN_SCAN_MAX_GAP_S) if did in wait else DOWN_SCAN_GAP_S
+                wait[did] = (now + gap, gap)
             _LOGGER.info("%s not answered for %d minutes: looking for %s at another address", ", ".join(silent) + (" has" if len(silent) == 1 else " have"),
                          DOWN_SCAN_AFTER_S // 60, "it" if len(silent) == 1 else "them")
             entry.async_create_background_task(hass, _run(silent), "homepower battery scan")

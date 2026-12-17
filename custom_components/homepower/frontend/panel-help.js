@@ -78,8 +78,8 @@ export default (U) => {
   // An entry's button: its tab, and for Settings its sub-tab.
   _helpGo(tab, sub) {
     this.tab = tab;
-    if (sub) this._setSub = sub;
     this._render();
+    if (sub) this._settingsSub(sub);                 // (as a click on the sub-tab: kept for "Open on the last tab" too)
     return this._tabLoad();
   },
   };

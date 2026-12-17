@@ -62,6 +62,12 @@ for (const [id, , , , go] of el._helpEntries()) {
   const ok = el.tab === go[0] && tabs.includes(go[0]) && (!go[1] || (R.querySelector(`.setpane[data-sub="${go[1]}"]`) && !R.querySelector(`.setpane[data-sub="${go[1]}"]`).hidden));
   check(ok, `${id}: its button opens ${go[0]}${go[1] ? " > " + go[1] : ""}`);
 }
+// with "Open on the last tab" on, the sub-tab an answer opens is kept, as a click on it would be
+el.data = { ...el.data, settings: { ...el.data.settings, remember_tab: true } }; localStorage.removeItem("homepower.settingsSub");
+el.tab = "help"; el._helpOpen = new Set(["tariffs"]); el._render();
+R.querySelector('[data-faq="tariffs"] [data-act="help-go"]').click(); await new Promise((r) => setTimeout(r, 20));
+check(localStorage.getItem("homepower.settingsSub") === "prices", "the sub-tab an answer opens is remembered");
+el.data = { ...el.data, settings: { ...el.data.settings, remember_tab: false } };
 el.tab = "help"; el._helpOpen = new Set(); el._render();
 R.querySelector('#help-none ~ .card [data-act="help-go"]').click(); await new Promise((r) => setTimeout(r, 20));
 check(el.tab === "diagnostics", "Not answered here: opens Diagnostics");
@@ -83,10 +89,13 @@ el.tab = "overview"; el._lastHtml = null; el._render();
 check(!!R.querySelector('[data-act="help"][data-id="not-charging"]'), "Why idle has a ? link to 'not charging'");
 el.tab = "inverters"; el._render();
 R.querySelector('[data-act="add-battery"]').click(); await new Promise((r) => setTimeout(r, 50));
-const ip = R.querySelector('#modal [data-act="help"][data-id="fixed-ip"]');
-check(!!ip, "the fixed-address tip in the Add battery form has a ? link");
-if (ip) ip.click(); await new Promise((r) => setTimeout(r, 20));
-check(el.tab === "help" && !el._modal && R.getElementById("modal").innerHTML === "" && el._helpOpen.has("fixed-ip"), "the tip's ? in a form closes the form and opens Help");
+// in a form the tip's answer opens in place: going to Help would close the form and lose what was typed
+R.getElementById("c-host").value = "10.0.0.9";
+const more = R.querySelector("#modal details.fixed-ip-more");
+check(!!more && !R.querySelector('#modal [data-act="help"]') && /DHCP reservation/.test(more.textContent), "the Add battery form's tip opens its answer in place, no link away");
+more.querySelector("summary").click(); await new Promise((r) => setTimeout(r, 20));
+check(!!el._modal && R.getElementById("c-host").value === "10.0.0.9", "the form stays open, with what was typed");
+el._closeModal();
 el._helpShow("fixed-ip");
 check(el.tab === "help" && !!R.querySelector('[data-faq="fixed-ip"] .faq-a'), "help at an entry from code");
 // Fix on a Settings item opens the sub-tab holding the setting it names, scrolled to it and marked (#591); one naming no

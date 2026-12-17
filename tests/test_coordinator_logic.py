@@ -299,6 +299,13 @@ def test_scrub_removes_keys_always_and_addresses_and_serials_when_strict():
         assert s not in flat, s
     assert "v1.2.3.4x" in flat                                                                          # a version number is not an address
     assert c.scrub(5, strict=True) == 5 and c.scrub(None) is None
+    # a serial is kept in capitals, but a battery may give it in small letters: hidden either way (#598)
+    c.manager.devices["moved"] = {"connection": {"host": "10.9.9.8", "serial": "HJ7AB12CD34"}}
+    out = str(c.scrub("read failed for hj7ab12cd34 and Hj7Ab12Cd34", strict=True))
+    assert "hj7ab12cd34" not in out.lower() and out.count("<hidden>") == 2, out
+    assert "hj7ab12cd34" in c.scrub("hj7ab12cd34"), "not strict: the user's own screen keeps it"
+    c.adapters, c.manager.devices = [], {}
+    assert c.scrub("nothing kept", strict=True) == "nothing kept"
 
 
 def test_auto_price_unit_is_decided_by_the_whole_table():

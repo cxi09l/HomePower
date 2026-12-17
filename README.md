@@ -143,7 +143,8 @@ did, and buttons to report an issue or download a debug file.
 Common questions with their answers in plain words, and a search box: why a battery is not charging, a device that keeps
 going offline, giving devices a fixed IP address, monitor-only, solar that does not show, sharing an inverter with another
 program, tariffs, and how to report a problem. Each answer has a button to the tab where it is acted on. The **?** next to
-an offline battery, the paused banner, *Why idle* and the fixed-address tip opens the matching question. The Help tab is
+an offline battery, the paused banner and *Why idle* opens the matching question; the fixed-address tip under an address
+box in a form opens its answer in place (*Why, and how?*), so nothing typed in the form is lost. The Help tab is
 the **?** at the right-hand end of the tab bar.
 
 ![The Help tab: common questions, one open with its answer](https://raw.githubusercontent.com/raymondjstone/HomePower/develop/docs/images/help.png)
@@ -291,10 +292,13 @@ battery.
 updated by itself the next time it is found; nothing has to be re-entered. Any battery reached at an IP address that has
 not answered for ten minutes is looked for at once (at most once an hour) rather than at the next twice-daily scan: an
 Anker battery by the scan, any other by asking the devices on its old network, on its own port, for their serial number.
-It is moved only to an address where the same serial number answers. HomePower learns each battery's serial number while
+It is moved only to an address where the same serial number answers. One still not found is looked for less and less
+often (1, 2, 4... hours later, at most once a day), because the search connects to the other devices on its port, and a
+device that takes one Modbus connection at a time may be another program's; once it answers again, a later silence
+starts afresh. HomePower learns each battery's serial number while
 it answers (over its own connection), so batteries added before serials were kept are followed too. A battery whose
 driver reads no serial number (a generic Modbus or local-API battery, a Powerwall, a HomeWizard battery) cannot be told
-apart from another device, so it is never moved: its new address is typed in Batteries > Edit.
+apart from another device, so it is never moved: its new address is typed in Inverters > Edit.
 
 **Give each device a fixed IP address.** Every battery, meter, plug-in solar inverter or bridge HomePower reaches at an IP
 address is best given a fixed one in your router (a *DHCP reservation* or *static lease*, in the router's settings, usually
@@ -1405,7 +1409,7 @@ does not take in time is tried again: the next minute, or at the next start). Wi
 | Insights | Savings today and this month, energy totals, solar forecast against measured solar (by day and by hour), solar self-consumption and cheap-rate share, what exporting pays now, solar strings (Anker X1, EcoFlow), battery health (weekly round-trip efficiency), **Energy check** (each battery's own lifetime counters against what HomePower counted, day by day, and its own round-trip figure: X1, Solarbank, EcoFlow over the cloud), **Readings** (how much of each day each battery could be read, its dropouts and the longest), **Energy dashboard** (which HomePower sensor goes in each slot of Home Assistant's Energy dashboard, whether it is there, and a warning when the same energy is in it twice), long-term history charts. On any chart with a clickable legend, click an item to hide that series and again to show it (also on the Overview power chart). Hover over (or touch) a line chart to see the time and each line's value there; a bar shows its own value |
 | Settings | Everything in the [settings reference](#settings-reference) |
 | Diagnostics | Setup check, **Which grid reading is right?** (every reading that should be your house's grid power, side by side over the last hour, against the Glow display when there is one, with what to change for one that is off), per-battery status and last command, Test control, the raw readings received, event log, copy debug info, hardware report, **Report an issue** (opens GitHub with your HomePower and Home Assistant versions and battery types filled in, for you to complete and send) |
-| Help (**?**) | Common questions and their answers, with a search box and a button to the tab where each is acted on; the **?** beside an offline battery, the paused banner, *Why idle* and the fixed-address tip opens the matching one |
+| Help (**?**) | Common questions and their answers, with a search box and a button to the tab where each is acted on; the **?** beside an offline battery, the paused banner and *Why idle* opens the matching one |
 
 **Settings > Devices & Services > HomePower > Configure** offers the essentials as native Home Assistant forms, with no
 panel needed: add and remove batteries, allow control, add / change / remove schedules, add and remove goals, the
