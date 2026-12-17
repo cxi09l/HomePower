@@ -20,9 +20,11 @@ _LOGGER = logging.getLogger(__name__)
 
 
 def system_device(entry_id: str) -> DeviceInfo:
-    """HomePower itself: the totals, prices and switches."""
+    """HomePower itself: the totals, prices and switches (its device page shows the version installed)."""
+    from . import VERSION
+
     return DeviceInfo(
-        identifiers={(DOMAIN, entry_id)}, name="HomePower", manufacturer="HomePower", entry_type=DeviceEntryType.SERVICE,
+        identifiers={(DOMAIN, entry_id)}, name="HomePower", manufacturer="HomePower", entry_type=DeviceEntryType.SERVICE, sw_version=VERSION,
         configuration_url="homeassistant://homepower",  # "Visit" button on the device page
     )
 

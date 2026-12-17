@@ -273,6 +273,10 @@ async def main():
     coord.async_update_listeners()
     d = dreg.async_get(house_dev.id)
     assert (d.model, d.serial_number, d.sw_version) == ("A17X8", "AZV8E0A1234567890000", "1.2.3.4"), (d.model, d.serial_number, d.sw_version)
+    # HomePower's own device shows the version installed (#579)
+    from custom_components.homepower import VERSION
+    from custom_components.homepower.entity import system_device
+    assert system_device("e1")["sw_version"] == VERSION and VERSION != "0", VERSION
     # a battery's device page: its firmware once read, and a firmware update followed (#579)
     import dataclasses
     from custom_components.homepower.core.models import Actual
