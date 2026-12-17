@@ -401,7 +401,10 @@ def change(bat: Battery, index: int, raw: dict[str, Any], today: date | None = N
         raise ValueError("the task must start before it ends (it cannot run on past midnight)")
     soc = limit = None
     if old.charge:
-        soc, limit = int(raw.get("soc") or 0), int(raw.get("limit_w") or 0)
+        try:            # a whole number each (a box left with 50.5 or text in it: said in words, not as Python's int() error)
+            soc, limit = (int(float(raw.get(k) or 0)) for k in ("soc", "limit_w"))
+        except (TypeError, ValueError, OverflowError) as err:
+            raise ValueError("the level to charge to and the grid charging limit must be numbers") from err
         if not 1 <= soc <= 100:
             raise ValueError("the level to charge to must be 1 to 100 %")
         if not 0 <= limit <= 20000:

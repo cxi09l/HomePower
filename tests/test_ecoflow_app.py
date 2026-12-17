@@ -139,6 +139,10 @@ def test_tasks_on_different_days_do_not_clash_and_times_are_read_to_the_minute()
         app.change(b, 1, {"enabled": True, "start": "10:15", "end": "10:45", "soc": 100, "limit_w": 0}, DAY)
     with pytest.raises(ValueError, match="not been read yet"):
         app.change(app.Battery(SN_ES, "x", "other", tasks=b.tasks), 1, {})
+    # a level typed with a fraction is taken as the whole number; text is refused in words, not with Python's int() error
+    assert app.change(b, 2, {"enabled": True, "start": "01:05", "end": "02:35", "soc": "80.6", "limit_w": "500"}, DAY)[0].soc == 80
+    with pytest.raises(ValueError, match="must be numbers"):
+        app.change(b, 2, {"enabled": True, "start": "01:05", "end": "02:35", "soc": "lots", "limit_w": 0}, DAY)
     # an answer, or another part's message, is not a report; a report is not an answer
     report = es_report()
     assert not app.read_report(b, app.Message(254, report.cmd_id, True, report.pdata)) and not app.read_report(b, app.Message(32, report.cmd_id, False, report.pdata))
