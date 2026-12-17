@@ -161,7 +161,13 @@ async def manager():
     # ---- restore
     Path(mgr._backup_dir()).mkdir(parents=True, exist_ok=True)
     (Path(mgr._backup_dir()) / "homepower-2026-01-01.json").write_text("{not json", encoding="utf8")
-    await refused(mgr.restore_backup("homepower-2026-01-01.json", h.entry), "could not read")
+    await refused(mgr.restore_backup("homepower-2026-01-01.json", h.entry), "that backup file is damaged")
+    await refused(mgr.restore_backup("homepower-2026-01-02.json", h.entry), "is no longer there")       # (in words: no path)
+    (Path(mgr._backup_dir()) / "homepower-2026-01-03.json").mkdir(exist_ok=True)                        # (a folder: cannot be read)
+    await refused(mgr.restore_backup("homepower-2026-01-03.json", h.entry), "could not read that backup file (")
+    # a row that is not an entry at all is skipped in words, not Python's
+    res = await mgr.import_all({"homepower_export": 1, "devices": ["junk"], "schedules": [5], "scenes": ["x"]}, h.entry)
+    assert res["skipped"] == ["battery ?: not a battery entry", "schedule ?: not a valid entry", "scene ?: not a valid entry"], res
     await refused(mgr.restore_backup("../other.json", h.entry), "not one of")
     await refused(mgr.import_all({"nonsense": 1}, h.entry), "not a HomePower export")
 
