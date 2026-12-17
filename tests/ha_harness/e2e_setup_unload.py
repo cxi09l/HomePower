@@ -98,7 +98,7 @@ async def main():
     from homeassistant.helpers.dispatcher import async_dispatcher_connect
     from custom_components.homepower.const import SIGNAL_UPDATE
     seen = []
-    off = async_dispatcher_connect(hass, SIGNAL_UPDATE, lambda: seen.append(1))
+    off = async_dispatcher_connect(hass, SIGNAL_UPDATE, lambda *_: seen.append(1))
     unsub = coord.async_add_listener(lambda: None)
     await coord.async_refresh(); await asyncio.sleep(0.1)
     unsub(); off()

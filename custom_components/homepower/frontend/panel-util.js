@@ -291,4 +291,8 @@ const setLocale = (hass) => {
 };
 const loc = () => LOC;
 
-export { MODES, SERIES, DAYS, esc, fixedIpHint, helpLink, fmtW, fmtKwh, fmtMoney, fmtDay, fmtDM, fmtDMT, fmtWeek, slug, CSS, INK, onFill, t as _t, en, setTexts, langFor, LANGS, setLocale, loc };
+// one CSV cell, quoted; text that starts like a formula (a name typed as "=...", a register's text), not a number, is
+// prefixed with ' so a spreadsheet shows it rather than runs it
+const csvCell = (c) => { let s = String(c ?? ""); if (/^[=+\-@\t\r]/.test(s) && !isFinite(Number(s))) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
+
+export { MODES, SERIES, DAYS, esc, csvCell, fixedIpHint, helpLink, fmtW, fmtKwh, fmtMoney, fmtDay, fmtDM, fmtDMT, fmtWeek, slug, CSS, INK, onFill, t as _t, en, setTexts, langFor, LANGS, setLocale, loc };

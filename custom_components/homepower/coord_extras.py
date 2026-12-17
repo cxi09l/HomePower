@@ -15,7 +15,7 @@ from datetime import datetime, timedelta
 
 from homeassistant.util import dt as dt_util
 
-from .core.extras import CarbonLog, CrossLog, FullCharge, VoltageLog, cross_w, divert_power, idle_risen, in_quiet, payback, yearly
+from .core.extras import CarbonLog, CrossLog, FullCharge, VoltageLog, cross_w, divert_power, divert_scale, idle_risen, in_quiet, payback, yearly
 from .core.engine import own_charge_limit
 from .core.models import Actual
 from .core.rates import RateTable
@@ -286,7 +286,11 @@ class ExtrasMixin:
         elif grid is None:
             return
         else:
-            want = divert_power(cur, -grid, lo, hi, step)
+            k = divert_scale(a.get("unit_of_measurement"))   # (worked out in watts: a kW number scaled, #603)
+            if k is None:
+                return                                       # not a power: the spare solar in watts cannot steer it
+            w = divert_power(None if cur is None else cur * k, -grid, lo * k, hi * k, None if step is None else step * k)
+            want = None if w is None else w / k
         if want is None:
             return
         self._divert_set_at = wall

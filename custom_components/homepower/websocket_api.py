@@ -1,5 +1,7 @@
 """Websocket API used by the HomePower sidebar panel."""
 from __future__ import annotations
+
+import weakref
 from collections.abc import Awaitable, Callable, Coroutine
 from typing import TYPE_CHECKING, Any
 
@@ -113,22 +115,33 @@ def ws_get(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg:
         hass.async_create_task(mgr.coordinator._refresh_updates(), "homepower update check")
 
 
+# the live view last built for a cycle's push, (cycle token, coordinator, view): the pages open at once share it (#605); a
+# page's first push (cycle None) is built for it
+_VIEW: dict[str, tuple[object, Callable[[], Any], dict[str, Any]]] = {}
+
+
 @websocket_api.websocket_command({vol.Required("type"): "homepower/subscribe"})
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_subscribe(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Push the live view whenever the control loop finishes a cycle."""
     @callback
-    def push() -> None:
+    def push(cycle: object = None) -> None:
         # Looked up every time: after the integration is reloaded there is a new control loop to follow.
         mgr = running_manager(hass)
         coord = mgr.coordinator if mgr else None
         if coord:
-            try:
-                view = coord.view()
-            except Exception:  # noqa: BLE001 - never let a drawing bug escape into Home Assistant's dispatcher every cycle
-                coord._log_failure("live view", "could not build the panel's live view")
-                return
+            last = _VIEW.get("last")
+            if cycle is not None and last is not None and last[0] is cycle and last[1]() is coord:
+                view = last[2]           # another page open on the same cycle: the view already built (#605)
+            else:
+                try:
+                    view = coord.view()
+                except Exception:  # noqa: BLE001 - never let a drawing bug escape into Home Assistant's dispatcher every cycle
+                    coord._log_failure("live view", "could not build the panel's live view")
+                    return
+                if cycle is not None:
+                    _VIEW["last"] = (cycle, weakref.ref(coord), view)     # (not keeping an unloaded one alive)
             from . import ASSET_TAG
             # Home Assistant subscribes a page again after a restart: the first push tells a page with older panel files
             view["asset_tag"] = ASSET_TAG

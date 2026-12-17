@@ -191,4 +191,16 @@ el._csvLink("t.csv", [["=HYPERLINK(\"x\")", "-0.41", "@a", "+1", "Go", -2]]);
 URL.createObjectURL = realUrl;
 check((await blob.text()) === `"'=HYPERLINK(""x"")","-0.41","'@a","+1","Go","-2"`, "CSV: formula-like text is prefixed, numbers are left as they are");
 
+// ...and the Diagnostics tab's register listing: a note typed like a formula is not run either
+{
+  const ws = el._hass.callWS; let regBlob = null;
+  el._hass.callWS = async (m) => m.type === "homepower/device/scan" ? { holding: { 10001: 5 }, input: {}, order: "big", names: {} }
+    : m.type === "homepower/device/register_notes" ? { notes: { 10001: "=cmd|' /C calc'!A0" } } : ws(m);
+  URL.createObjectURL = (b) => { regBlob = b; return "blob:r"; };
+  await el._showRegisters(dev.device_id);
+  URL.createObjectURL = realUrl; el._hass.callWS = ws;
+  const line = (await regBlob.text()).split("\n")[1];
+  check(line.endsWith(`"'=cmd|' /C calc'!A0"`) && line.startsWith(`"10001"`), "register CSV: a note like a formula is prefixed: " + line);
+}
+
 process.exit(failures ? 1 : 0);

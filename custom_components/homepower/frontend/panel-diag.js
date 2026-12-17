@@ -174,7 +174,7 @@ export default (U) => {
     };
     const rows = addrs.map((a) => { const [nm, acc, kind] = names[a] || ["", "", ""]; return { a, nm, acc, kind, h: r.holding[a], i: r.input[a], t: text(a), d: dec(a), lb: notes[a] || "" }; });
     const cell = (v) => (v === undefined ? "–" : v);
-    const csv = [_t("diag.register_name_access_type_holding_input"), ...rows.map((x) => [x.a, x.nm, x.acc, x.kind, x.h ?? "", x.i ?? "", x.t, x.d, x.lb].map((c) => `"${String(c).replace(/"/g, '""')}"`).join(","))].join("\n");
+    const csv = [_t("diag.register_name_access_type_holding_input"), ...rows.map((x) => [x.a, x.nm, x.acc, x.kind, x.h ?? "", x.i ?? "", x.t, x.d, x.lb].map(U.csvCell).join(","))].join("\n");      // (a register's text or a note like a formula is not run)
     const urls = (this._regUrls ||= {});
     if (urls[id]) URL.revokeObjectURL(urls[id]);            // the previous listing's download: freed, not kept for the life of the page
     const url = (urls[id] = URL.createObjectURL(new Blob([csv], { type: "text/csv" })));

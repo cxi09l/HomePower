@@ -184,6 +184,18 @@ async def main():
     from custom_components.homepower.const import SIGNAL_UPDATE
     had = len(out["events"]); async_dispatcher_send(hass, SIGNAL_UPDATE); await asyncio.sleep(0.1)
     assert len(out["events"]) > had, "the live feed did not follow the update signal"
+    # two pages open: one cycle's view is built once and sent to both (#605); a page's first push is its own, and so is the next cycle
+    handler(hass, conn, {"id": 998, "type": "homepower/subscribe"} if schema is False else schema({"id": 998, "type": "homepower/subscribe"}))
+    await asyncio.sleep(0.1)
+    coord = mgr.coordinator; built = []; real_view = coord.view
+    coord.view = lambda: built.append(1) or real_view()
+    try:
+        had = len(out["events"]); async_dispatcher_send(hass, SIGNAL_UPDATE, object()); await asyncio.sleep(0.1)
+        assert len(out["events"]) == had + 2 and len(built) == 1, (len(out["events"]) - had, built)
+        async_dispatcher_send(hass, SIGNAL_UPDATE, object()); await asyncio.sleep(0.1)
+        assert len(built) == 2, built
+    finally:
+        coord.view = real_view
     # testing an already-connected battery reuses the live connection (single-client devices)
     await must("homepower/device/save", device={"device_id": "a", "name": "A", "kind": "anker_e5000_pro", "connection": conn_cfg})
     live = mgr._adapters["a"][1].driver.client

@@ -1880,7 +1880,7 @@ export default {
  "settings.device_s_optional_separated_by_commas": "Device(s) (optional, separated by commas: all your devices when empty)",
  "settings.discharge_to_the_grid_while_exporting": "Discharge to the grid while exporting pays more than buying the energy back later (off by default)",
  "settings.divert_power_entity": "Also set this number to the spare solar while the load is on",
- "settings.divert_power_hint": "A diverter's or dimmer's power (number or input_number): raised by what is exported, lowered when importing, within its own range.",
+ "settings.divert_power_hint": "A diverter's or dimmer's power (number or input_number): raised by what is exported, lowered when importing, within its own range. Its unit should be W or kW (one in % or A is only set to its lowest and highest).",
  "settings.don_t_charge_discharge_the_battery": "Don't charge/discharge the battery while these are busy (EV charger, heat pump...)",
  "settings.download_backup": "Download backup",
  "settings.download_setup_copy": "Download a setup copy",

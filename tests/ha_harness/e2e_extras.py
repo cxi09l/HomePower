@@ -325,6 +325,17 @@ async def main():
     await coord._divert_power(5600.0, True, -500.0)                   # its value unknown: from the bottom, no step
     await hass.async_block_till_done()
     assert len(calls) == n + 1 and calls[-1]["value"] == 500.0, calls
+    # a number in kW (#603): 900 W spare moves a 1.0 kW setting to 1.9 kW, not to its top; on a 0.1 kW step
+    hass.states.async_set("input_number.diverter", "1.0", {"min": 0, "max": 3, "step": 0.1, "unit_of_measurement": "kW"})
+    await coord._divert_power(5620.0, True, -900.0)
+    await hass.async_block_till_done()
+    assert len(calls) == n + 2 and abs(calls[-1]["value"] - 1.9) < 1e-9, calls
+    hass.states.async_set("input_number.diverter", "1.9", {"min": 0, "max": 3, "step": 0.1, "unit_of_measurement": "kW"})
+    await coord._divert_power(5631.0, True, -30.0)                    # 30 W: less than its step, not sent
+    hass.states.async_set("input_number.diverter", "40", {"min": 0, "max": 100, "unit_of_measurement": "%"})
+    await coord._divert_power(5642.0, True, -900.0)                   # a percentage: watts cannot steer it, left alone
+    await hass.async_block_till_done()
+    assert len(calls) == n + 2, calls
     hass.states.async_set("input_number.diverter", "unavailable", {"min": 0, "max": 3000, "step": 100})
     n = len(calls)
     await coord._divert_power(5650.0, False, None)                    # its device offline: nothing sent to it

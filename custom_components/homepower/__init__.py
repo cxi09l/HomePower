@@ -98,10 +98,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: HomePowerConfigEntry) ->
     except Exception:  # noqa: BLE001
         _LOGGER.debug("warranty samples not written", exc_info=True)
 
-    # The panel's live feed follows this signal rather than one coordinator, so it keeps working after a reload.
+    # The panel's live feed follows this signal rather than one coordinator, so it keeps working after a reload. The token
+    # marks the cycle: every open panel page is sent the one view, built once (websocket_api.ws_subscribe)
     @callback
     def _cycle_done() -> None:
-        async_dispatcher_send(hass, SIGNAL_UPDATE)
+        async_dispatcher_send(hass, SIGNAL_UPDATE, object())
 
     entry.async_on_unload(coordinator.async_add_listener(_cycle_done))
     prepare_devices(hass, entry, manager.devices, manager.meters)
