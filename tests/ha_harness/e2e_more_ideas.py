@@ -5,7 +5,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "tests")]
 
 import asyncio, json, tempfile
-from datetime import datetime, time, timedelta
+from datetime import time, timedelta
 from types import SimpleNamespace
 import conftest  # noqa: F401
 import _harness  # noqa: F401 - Python 3.12+ server shutdown (see _harness.py)
@@ -16,11 +16,7 @@ from homeassistant.util import dt as dt_util
 from custom_components.homepower.manager import HomePowerManager
 from custom_components.homepower.coordinator import HomePowerCoordinator
 from custom_components.homepower import websocket_api as H
-from custom_components.homepower import coord_advice as CA
-from custom_components.homepower.core.advice import HouseNights
-from custom_components.homepower.core.models import Actual
-from custom_components.homepower.core.rates import RateTable, Slot
-from custom_components.homepower.sensor import UnmeteredLoad
+from custom_components.homepower.core.rates import RateTable
 
 
 async def main():
@@ -143,7 +139,6 @@ async def main():
 
     # ---- Pushover (#294) and more phone buttons (#289)
     import homeassistant.helpers.aiohttp_client as AC
-    from homeassistant.core import callback
     from custom_components.homepower import diagnostics as D
     from custom_components.homepower.core.pushover import MASK
     KEY = "k" * 30
@@ -400,6 +395,12 @@ async def main():
     coord._combined = lambda a: {"soc": None}
     coord.readiness = lambda: {"hours": 5.0, "capped": True, "basis": "usual use", "usable_kwh": 3.0}
     assert V.reply(V.LEVEL, coord) == "HomePower cannot read the batteries right now." and "more than 5" in V.reply(V.RUNTIME, coord)
+    coord.readiness = lambda: {"hours": 1.0, "capped": False, "basis": "usual use", "usable_kwh": 1.0}      # (one, not "1 hours")
+    assert V.reply(V.RUNTIME, coord) == "If the grid went down now, the battery would last about 1 hour at usual use, from 1 kilowatt hour, ignoring solar."
+    coord.readiness = lambda: {"hours": 2.5, "capped": False, "basis": "usual use", "usable_kwh": 3.0}
+    assert "about 2.5 hours at usual use, from 3 kilowatt hours" in V.reply(V.RUNTIME, coord)
+    coord.readiness = lambda: {"hours": 2.5, "capped": False, "basis": "usual use", "usable_kwh": 3.0, "assumes_house": True}
+    assert V.reply(V.RUNTIME, coord).endswith("ignoring solar, if they can power the house in a power cut."), V.reply(V.RUNTIME, coord)
     coord._combined = lambda a: {"soc": 64.4, "stored_kwh": 12.34}
     coord.readiness = lambda: None
     assert V.reply(V.LEVEL, coord) == "The batteries are at 64 percent, 12.3 kilowatt hours." and "does not know" in V.reply(V.RUNTIME, coord)
@@ -407,6 +408,12 @@ async def main():
     assert V.reply(V.LEVEL, coord) == "The batteries are at 64 percent, 12.3 kilowatt hours; 1 battery is not reading."
     coord._combined = lambda a: {"soc": 64.4, "stored_kwh": 12.34, "online": 1, "total": 3}
     assert V.reply(V.LEVEL, coord).endswith("; 2 batteries are not reading.")
+    coord._combined = lambda a: {"soc": 64.4, "stored_kwh": 12.34, "online": 1, "total": 1}      # one battery: said so
+    assert V.reply(V.LEVEL, coord) == "The battery is at 64 percent, 12.3 kilowatt hours.", V.reply(V.LEVEL, coord)
+    real_ad, coord.readiness = coord.adapters, (lambda: {"hours": 2.5, "capped": False, "basis": "usual use", "usable_kwh": 3.0})
+    coord.adapters = coord.adapters * 2                                  # (one battery here; two say "batteries")
+    assert V.reply(V.RUNTIME, coord).startswith("If the grid went down now, the batteries would last"), V.reply(V.RUNTIME, coord)
+    coord.adapters = real_ad
     coord._combined, coord.readiness = real_comb, real_ready
     # switched off while a storm warning or a planned power cut keeps backup mode on: the reply says it stays on (#297)
     real_by = coord.backup_by

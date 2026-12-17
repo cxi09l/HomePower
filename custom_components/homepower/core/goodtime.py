@@ -40,12 +40,13 @@ def green_now(intensity_at: Callable[[datetime], float | None], now: datetime) -
     return here <= ahead[max(0, int(len(ahead) * GREEN_SHARE) - 1)]
 
 
-def surplus(grid_w: float | None, solar_w: float | None, house_w: float | None) -> bool | None:
+def surplus(grid_w: float | None, solar_w: float | None, house_w: float | None, battery_out_w: float = 0.0) -> bool | None:
     """Spare solar: exporting, or solar above the house's use (going into the batteries, which a load could use instead:
-    with batteries that keep the grid at 0, nothing is ever exported). None when nothing tells."""
+    with batteries that keep the grid at 0, nothing is ever exported). None when nothing tells. `battery_out_w`: what the
+    batteries are discharging now: export that is theirs (paid export at a peak) is not spare solar (#610)."""
     known = []
     if grid_w is not None:
-        known.append(grid_w <= -SURPLUS_W)
+        known.append(-grid_w - max(0.0, battery_out_w) >= SURPLUS_W)
     if solar_w is not None and house_w is not None:
         known.append(solar_w - house_w >= SURPLUS_W)
     return any(known) if known else None

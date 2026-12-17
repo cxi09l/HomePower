@@ -82,6 +82,7 @@ class World:
     backup_active: bool = False
     reserve_floor_pct: int = 0                     # never discharge below this (set ahead of a poor solar day)
     away: bool = False
+    away_long: bool = True      # away for long enough to rest the batteries (the coordinator: a day, or HomePower's own Away switch, #608)
     load_blocks: set[str] = field(default_factory=set)
     rates: RateTable | None = None
     forecast_kwh: float | None = None              # solar forecast for the coming day (today until sunset, then tomorrow)
@@ -241,7 +242,7 @@ def _plan_goals(w: World, res: Result, show_watched: bool = False) -> dict[str, 
             if pts and min(top, target + pts) > target:
                 target = min(top, target + pts)
                 res.notes.append(f"goal '{g.id}': target raised to {target}% for the cold ({w.cold_note}: about {w.cold_extra_wh / 1000:.1f} kWh more use)")
-        rested = rest_target(target, w.away, w.settings.away_rest_pct)
+        rested = rest_target(target, w.away and w.away_long, w.settings.away_rest_pct)
         if rested < target and g.id != EVENT_GOAL_ID:          # (a saving session's charge is sold: not kept at rest)
             target = rested
             res.notes.append(f"goal '{g.id}': away, so it charges no higher than the rest level, {rested}%")
@@ -282,8 +283,9 @@ def _plan_goals(w: World, res: Result, show_watched: bool = False) -> dict[str, 
                 if weight > 0:
                     res.notes.append(f"goal '{g.id}': half-hours chosen by price and the grid's carbon ({round(100 * weight)}% carbon)")
                 res.allocs += allocs
-                for did in unmet:
-                    res.notes.append(f"goal '{g.id}': cannot fully reach {target}% by {deadline:%H:%M} on {did}")
+                names = {d.config.device_id: d.config.name for d in devs}
+                for did in unmet:                  # (by its name, as the other notes: not the id the user never sees)
+                    res.notes.append(f"goal '{g.id}': cannot fully reach {target}% by {deadline:%H:%M} on {names.get(did, did)}")
         if g.source != "grid" and w.export_better:
             res.notes.append(f"goal '{g.id}': exporting pays more than storing right now, so spare solar is left to export")
         for d in devs:
@@ -412,7 +414,7 @@ def _compute(w: World, show_watched: bool = False) -> Result:
         if (did in entries and want.mode is Mode.CHARGE and entries[did].source == "solar"
                 and (Mode.CHARGE not in caps.supported_modes or not caps.power_control) and Mode.HOLD in caps.supported_modes):
             if d.has_solar is False:
-                res.notes.append(f"{did}: solar-only charging does nothing for a battery without panels that cannot be told to charge; left alone")
+                res.notes.append(f"{d.config.name}: solar-only charging does nothing for a battery without panels that cannot be told to charge; left alone")
                 continue
             # No charge command on this battery, but Hold stops it discharging while its own panels keep charging it.
             want, reason = Desired(Mode.HOLD, reserve_soc=want.reserve_soc), reason + " (solar only)"
@@ -421,7 +423,7 @@ def _compute(w: World, show_watched: bool = False) -> Result:
                 and ceiling < (want.target_soc if want.target_soc is not None else 100)):
             want, reason = replace(want, target_soc=ceiling), f"{reason} (up to {ceiling}%: room left for solar)"
         if want.mode not in caps.supported_modes:
-            res.notes.append(f"{did}: {want.mode.value} is not supported by this battery; left alone")
+            res.notes.append(f"{d.config.name}: {want.mode.value} is not supported by this battery; left alone")
             continue
         res.wants[did], res.reasons[did] = want, reason
 
@@ -477,7 +479,7 @@ def _compute(w: World, show_watched: bool = False) -> Result:
             if w.grid_w is None or not w.grid_fresh or not d.actual.online:
                 # Without a live grid reading the surplus is unknown: solar-only waits (never imports), grid+solar uses its fixed power.
                 if source == "solar":
-                    res.notes.append(f"{did}: solar-only charging needs a live grid meter reading; waiting until there is one")
+                    res.notes.append(f"{d.config.name}: solar-only charging needs a live grid meter reading; waiting until there is one")
                     idle()
                 else:
                     res.reasons[did] += label

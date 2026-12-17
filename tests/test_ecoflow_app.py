@@ -139,6 +139,10 @@ def test_tasks_on_different_days_do_not_clash_and_times_are_read_to_the_minute()
         app.change(b, 1, {"enabled": True, "start": "10:15", "end": "10:45", "soc": 100, "limit_w": 0}, DAY)
     with pytest.raises(ValueError, match="not been read yet"):
         app.change(app.Battery(SN_ES, "x", "other", tasks=b.tasks), 1, {})
+    # a level typed with a fraction is taken as the whole number; text is refused in words, not with Python's int() error
+    assert app.change(b, 2, {"enabled": True, "start": "01:05", "end": "02:35", "soc": "80.6", "limit_w": "500"}, DAY)[0].soc == 80
+    with pytest.raises(ValueError, match="must be numbers"):
+        app.change(b, 2, {"enabled": True, "start": "01:05", "end": "02:35", "soc": "lots", "limit_w": 0}, DAY)
     # an answer, or another part's message, is not a report; a report is not an answer
     report = es_report()
     assert not app.read_report(b, app.Message(254, report.cmd_id, True, report.pdata)) and not app.read_report(b, app.Message(32, report.cmd_id, False, report.pdata))
@@ -161,6 +165,19 @@ def test_one_off_tasks_clash_on_their_day_only():
     over = daily.changed(enabled=True, start=630, end=700, soc=100, limit_w=0)
     assert app.clash([one], over, today) is one and app.clash([past], over, today) is None                  # (a day gone by does not count)
     assert app.clash([later], one, today) is None                                                   # (the same weekday, another date)
+    # one-off tasks over midnight: placed by their date (#599). One six days on does not spill onto today; one that started
+    # yesterday still has its part after midnight today; one tomorrow has both parts
+    b2 = app.Battery(SN_ES, "y")
+    app.read_report(b2, es_report([once(11, today + timedelta(days=6), 1380, 120), once(12, today - timedelta(days=1), 1320, 90),
+                                   once(13, today + timedelta(days=1), 1410, 60)]))
+    by_day = {(today + timedelta(days=o)).weekday(): o for o in range(7)}
+    got = {by_day[d]: [(x.start_min, x.end_min) for x in slots] for d, slots in enumerate(b2.plan(today).days) if slots}
+    assert got == {0: [(0, 90)], 1: [(1410, 1440)], 2: [(0, 60)], 6: [(1380, 1440)]}, got
+    # and a change that would overlap yesterday's task's part after midnight is refused; the rest of its day is not counted
+    _, last_night, _ = b2.tasks
+    assert app.clash([last_night], daily.changed(enabled=True, start=30, end=60, soc=100, limit_w=0), today) is last_night
+    assert app.clash([last_night], daily.changed(enabled=True, start=100, end=200, soc=100, limit_w=0), today) is None
+    assert app.clash([last_night], daily.changed(enabled=True, start=1330, end=1400, soc=100, limit_w=0), today) is None
 
 
 def test_a_damaged_task_is_still_shown():

@@ -342,6 +342,23 @@ export default (U) => {
       <div style="max-width:720px"><div class="err" id="g-msg-${g}" ${this._savedNote === g ? 'style="color:var(--hp-ok)"' : ""}>${this._savedNote === g ? _t("settings.saved") : ""}</div><div class="foot"><span></span><div class="r"><button class="btn pri" data-act="save-settings" data-id="${g}">${_t("settings.save_group", { group: esc(name[g]) })}</button></div></div></div></div>`).join("")}`;
   },
 
+  // A setup check's Fix (or any link to one setting): the Settings tab on the sub-tab that holds setting k, scrolled to it and
+  // marked for a moment. A setting no sub-tab holds (or none named) opens the sub-tab last looked at.
+  async _openSetting(k) {
+    this.tab = "settings";
+    this._render();                                   // (works out which sub-tab holds each setting: _settingGroups)
+    await this._tabLoad();                            // (its backups list: drawn again, so the mark goes on after)
+    const g = k && Object.keys(this._settingGroups || {}).find((x) => this._settingGroups[x].some((f) => f.k === k));
+    if (g) this._settingsSub(g);
+    const box = k && this.shadowRoot.getElementById(`st-${k}`);
+    const card = box && (box.closest(".card") || box);
+    if (card) {
+      if (card.scrollIntoView) card.scrollIntoView({ block: "center" });
+      card.classList.add("flash"); setTimeout(() => card.classList.remove("flash"), 2500);
+      if (box.focus) box.focus({ preventScroll: true });
+    }
+  },
+
   // Settings' sub-tabs: shown without redrawing the page, so what was typed in the others stays
   _settingsSub(g) {
     this._setSub = g;

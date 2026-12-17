@@ -218,6 +218,23 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
             return self.manager.away or self._entity_on(ent, ("0",))
         return self.manager.away or self._entity_on(ent, ("on", "away", "not_home"))
 
+    def _away_long(self, now: datetime) -> bool:
+        """Away long enough to rest the batteries (#608): when away began is kept with the event state (over a restart)."""
+        from .core.wear import away_long
+
+        away = self.away
+        if not away:
+            self._event_state.pop("away_since", None)
+            return False
+        try:
+            since: datetime | None = datetime.fromisoformat(str(self._event_state["away_since"]))
+        except (KeyError, ValueError):
+            since = None
+        if since is None or since.tzinfo is None:
+            since = now
+            self._event_state["away_since"] = now.isoformat()
+        return away_long(away, bool(self.manager.away), since, now)
+
     def _entity_on(self, entity_id: str, states: tuple[Any, ...] = ("on",)) -> bool:
         st = self.hass.states.get(entity_id) if entity_id else None
         return bool(st and st.state in states)
@@ -327,9 +344,13 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
             raise ValueError(f"no battery can be told to {desired.mode.value} (each is monitor-only or cannot take that mode)")
         until = later(dt_util.now(), timedelta(minutes=minutes))           # real minutes, whatever the clocks do
         for a in self.adapters:
-            if not device_ids or a.config.device_id in device_ids:
-                self.overrides[a.config.device_id] = (desired, until)
-                self._log(a.config.device_id, f"manual override {desired.mode.value} for {minutes} min")
+            if device_ids:
+                if a.config.device_id not in device_ids:
+                    continue
+            elif not (a.config.extra.get("control_enabled", True) and desired.mode in a.config.caps.supported_modes):
+                continue        # "all batteries": not one that is monitor-only or cannot take the mode (it would show as forced)
+            self.overrides[a.config.device_id] = (desired, until)
+            self._log(a.config.device_id, f"manual override {desired.mode.value} for {minutes} min")
 
     def dump_overrides(self) -> dict[str, Any]:
         return {did: {"mode": d.mode.value, "power_w": d.power_w, "target_soc": d.target_soc, "until": until.isoformat()}
@@ -538,7 +559,7 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
             export_keep_pct=(0 if not self.settings.engine.export_discharge else int(self.settings.export_keep_pct or 0) if self.day_plan
                              else self._export_keep_pct(rates, now)), grid_event=event,
             overrides=self._active_overrides(now), grid_w=grid, condition_ok=self._condition_ok, usage_wh=self._usage_wh,
-            backup_active=self.backup_active, away=self.away, load_blocks=self._load_blocks(), reserve_floor_pct=max(self._forecast_floor(now), self._frost_floor(now)),
+            backup_active=self.backup_active, away=self.away, away_long=self._away_long(now), load_blocks=self._load_blocks(), reserve_floor_pct=max(self._forecast_floor(now), self._frost_floor(now)),
             grid_fresh=self.grid_age_s is None or self.grid_age_s <= GRID_STALE_AFTER_S,
             rates=rates, forecast_kwh=self._goal_forecast(now), forecast_by_day=self._forecast_by_day(now), sunsets=self._sunsets(now), cheap_now=self._is_cheap(rates, now, self._price_now(rates, now)),
             devices=[DevIn(self._effective_config(a.config), actuals[a.config.device_id],
@@ -635,6 +656,8 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
                 self._startup_check(actuals)
             except Exception:  # noqa: BLE001 - a report must never stop control
                 _LOGGER.debug("startup check failed", exc_info=True)
+        else:
+            self._startup_follow(actuals)
         if not self.paused:
             await self._keepalive(mono, adapters)
         self.last_grid = grid
@@ -760,9 +783,24 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
         restored = {"saved hand-back settings": len(m.ecoflow_orig), "learned charge rates": len(self.rate_learner.rates),
                     "command results": sum(len(v) for v in self.traces.results.values()),
                     "days of plan history": len(self.plan_log.days), "batteries held from before": len(m.forced)}
-        down = [a.config.name for a in self.adapters if not (actuals.get(a.config.device_id) and actuals[a.config.device_id].online)]
-        self.startup_note = startup_summary(restored, down)
+        self._startup_restored = restored
+        self._startup_down = [a.config.device_id for a in self.adapters if not (actuals.get(a.config.device_id) and actuals[a.config.device_id].online)]
+        self._startup_later: list[str] = []
+        self.startup_note = self._startup_text()
         self._log("events", self.startup_note)
+
+    def _startup_text(self) -> str:
+        names = {a.config.device_id: a.config.name for a in self.adapters}
+        return startup_summary(self._startup_restored, [names.get(d, d) for d in self._startup_down], [names.get(d, d) for d in self._startup_later])
+
+    def _startup_follow(self, actuals: dict[str, Actual]) -> None:
+        """A battery the start could not reach that answers now: the note says so (it is shown on Diagnostics until the next
+        start; the activity log keeps the line as it was)."""
+        back = [d for d in getattr(self, "_startup_down", []) if (act := actuals.get(d)) is not None and act.online]
+        if back:
+            self._startup_down = [d for d in self._startup_down if d not in back]
+            self._startup_later += back
+            self.startup_note = self._startup_text()
 
     def _effective_config(self, cfg: DeviceConfig) -> DeviceConfig:
         """The battery's config with the charge rate it has really shown (batteries that pick their own rate)."""

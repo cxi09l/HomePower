@@ -95,16 +95,17 @@ class AlertsMixin:
     def _offline_hint(self, a: DeviceAdapter) -> str | None:
         """Why this battery may not answer (core/sanity.offline_hint), with any other integration set up at its address."""
         from .core.sanity import shared_address
-        host = ""
+        host, serial = "", False
         try:
-            host = str(((self.manager.devices.get(a.config.device_id) or {}).get("connection") or {}).get("host") or "")
+            conn = (self.manager.devices.get(a.config.device_id) or {}).get("connection") or {}
+            host, serial = str(conn.get("host") or ""), bool(conn.get("serial"))
             entries = [(str(ce.title or ce.domain), dict(ce.data)) for ce in self.hass.config_entries.async_entries()
                        # (a disabled or ignored entry does not connect: it cannot be knocking the battery off, #538)
                        if ce.domain != DOMAIN and not getattr(ce, "disabled_by", None) and getattr(ce, "source", "") != "ignore"]
             shared = shared_address(entries, host)
         except Exception:  # noqa: BLE001 - a hint only
             shared = []
-        return offline_hint(a.config.kind, shared, host)
+        return offline_hint(a.config.kind, shared, host, serial)
 
     def _weekly_digest(self, now: datetime) -> str:
         """One message a week: savings, grid use, outages and how the batteries are doing."""
@@ -149,7 +150,7 @@ class AlertsMixin:
         return out
 
     def _monthly_text(self, now: datetime) -> str:
-        from .core.monthly import month_report, previous_month
+        from .core.monthly import month_name, month_report, previous_month
 
         cap = sum(a.config.caps.capacity_wh for a in self.adapters)
         month = previous_month(now.strftime("%Y-%m-%d"))
@@ -157,7 +158,7 @@ class AlertsMixin:
         kg = self.carbon_month_kg(month)
         co2 = (f" The batteries and solar avoided about {kg:g} kg of CO2." if kg and kg > 0 else
                f" Charging from the grid added about {-kg:g} kg of CO2 more than the batteries and solar avoided." if kg else "")
-        return (r["text"] + co2) if r else f"Nothing was recorded in {month}."
+        return (r["text"] + co2) if r else f"Nothing was recorded in {month_name(month)}."     # (not "2026-11")
 
     def _repair(self, key: str, message: str, raised: bool) -> bool:
         """A lasting problem goes to Settings > Repairs instead of a notification: it clears itself when the problem ends.
@@ -459,7 +460,7 @@ class AlertsMixin:
         nxt = rates.minutes_to_cheap(now.time()) if rates is not None else None
         if s.notify_cheap_soon and nxt is not None:
             await edge(f"cheap_{now:%Y%m%d}_{nxt[1]:%H%M}", 0 < nxt[0] <= 30 and soc < s.cheap_soon_below_pct, False,
-                       f"Cheap rate starts at {nxt[1]:%H:%M} and the battery is at {lvl}.")
+                       f"Cheap rate starts at {nxt[1]:%H:%M} and the home battery is at {lvl}.")     # (all of them, as "full" and "low" say)
 
     def _daily_summary(self, now: datetime, fig: dict[str, Any]) -> str:
         """One message a day: where the battery is and how yesterday went."""
@@ -480,7 +481,8 @@ class AlertsMixin:
         if ch is not None:
             parts.append(f"{ch:g}% of grid energy was bought at the cheap rate.")
         if fig.get("runtime_h") is not None:
-            parts.append(f"At the current draw the battery lasts about {fig['runtime_h']:g} h.")
+            who = "battery lasts" if int(fig.get("total") or 0) <= 1 else "batteries last"
+            parts.append(f"At the current draw the {who} about {fig['runtime_h']:g} h.")
         try:
             parts += self._summary_extras(y)
         except Exception:  # noqa: BLE001 - the summary itself must still go out

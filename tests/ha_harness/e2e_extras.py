@@ -7,9 +7,9 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "tests")]
 
 import asyncio, json, tempfile
-from datetime import datetime, time, timedelta
+from datetime import time, timedelta
 from types import SimpleNamespace
-from types import MappingProxyType, SimpleNamespace
+from types import MappingProxyType
 import conftest  # noqa: F401
 import _harness  # noqa: F401 - Python 3.12+ server shutdown (see _harness.py)
 from test_drivers import FakeAnker
@@ -104,6 +104,13 @@ async def main():
     coord.full_charge.observe("a", 100, today)                        # full again: the reminder is taken down
     await coord._advice_messages(now)
     assert "full_day:a" not in coord._event_state
+    save(full_charge_days=1)                                          # one day: "1 day", not "1 days"
+    coord.full_charge.first["a"], coord.full_charge.last["a"] = (now.date() - timedelta(days=1)).isoformat(), None
+    await coord._advice_messages(now)
+    assert any("not been full for 1 day." in m["message"] for m in sent), [m["message"] for m in sent][-2:]
+    save(full_charge_days=3)
+    coord.full_charge.observe("a", 100, today)
+    await coord._advice_messages(now)
     await coord._advice_messages(now)
     coord.losses.days.clear()
     coord._event_state.pop("idle_day:a", None)
@@ -273,6 +280,11 @@ async def main():
     hass.states.async_set("switch.immersion", "off", {})
     hass.states.async_set("input_number.diverter", "0", {"min": 0, "max": 3000, "step": 100})
     save(divert_entity="switch.immersion", divert_power_entity="input_number.diverter", divert_export_w=500, divert_min_soc=50)
+    # the batteries exporting (paid export at a peak): that export is theirs, not spare solar, so the load stays off (#610)
+    selling = {"a": Actual(online=True, soc=99, power_w=-2500.0)}
+    await coord._divert(4700.0, selling, -2400.0); await coord._divert(4830.0, selling, -2400.0)
+    await hass.async_block_till_done()
+    assert not coord.diverter.on and not calls, (coord.diverter.on, calls)
     on = {"a": Actual(online=True, soc=99, power_w=0.0)}
     await coord._divert(5000.0, on, -900.0); await coord._divert(5130.0, on, -900.0)
     await hass.async_block_till_done()
@@ -318,6 +330,17 @@ async def main():
     await coord._divert_power(5600.0, True, -500.0)                   # its value unknown: from the bottom, no step
     await hass.async_block_till_done()
     assert len(calls) == n + 1 and calls[-1]["value"] == 500.0, calls
+    # a number in kW (#603): 900 W spare moves a 1.0 kW setting to 1.9 kW, not to its top; on a 0.1 kW step
+    hass.states.async_set("input_number.diverter", "1.0", {"min": 0, "max": 3, "step": 0.1, "unit_of_measurement": "kW"})
+    await coord._divert_power(5620.0, True, -900.0)
+    await hass.async_block_till_done()
+    assert len(calls) == n + 2 and abs(calls[-1]["value"] - 1.9) < 1e-9, calls
+    hass.states.async_set("input_number.diverter", "1.9", {"min": 0, "max": 3, "step": 0.1, "unit_of_measurement": "kW"})
+    await coord._divert_power(5631.0, True, -30.0)                    # 30 W: less than its step, not sent
+    hass.states.async_set("input_number.diverter", "40", {"min": 0, "max": 100, "unit_of_measurement": "%"})
+    await coord._divert_power(5642.0, True, -900.0)                   # a percentage: watts cannot steer it, left alone
+    await hass.async_block_till_done()
+    assert len(calls) == n + 2, calls
     hass.states.async_set("input_number.diverter", "unavailable", {"min": 0, "max": 3000, "step": 100})
     n = len(calls)
     await coord._divert_power(5650.0, False, None)                    # its device offline: nothing sent to it

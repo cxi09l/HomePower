@@ -82,6 +82,12 @@ Today at a glance, and each schedule.
 
 ![The Schedules tab: today at a glance, and each schedule](https://raw.githubusercontent.com/raymondjstone/HomePower/develop/docs/images/schedules.png)
 
+Below HomePower's own schedules, the ones set in the makers' apps, when you add the app's login: the
+[Anker app's](#schedules-set-in-the-anker-app) slots, and the [EcoFlow app's](#schedules-set-in-the-ecoflow-app) tasks,
+each with Edit. A battery HomePower only watches follows its app's schedule, and the Plan tab shows it as that battery's plan.
+
+![Schedules set in the Anker app and in the EcoFlow app, on the Schedules tab](https://raw.githubusercontent.com/raymondjstone/HomePower/develop/docs/images/app-schedules.png)
+
 ### Inverters
 
 Two parts: inverters **with a battery** (and solar, if they have panels) and inverters with **solar only** (plug-in solar,
@@ -131,6 +137,17 @@ Each battery's connection and what HomePower last asked of it, register tools, a
 did, and buttons to report an issue or download a debug file.
 
 ![The Diagnostics tab: each battery's connection, register tools and the port scan](https://raw.githubusercontent.com/raymondjstone/HomePower/develop/docs/images/diagnostics.png)
+
+### Help
+
+Common questions with their answers in plain words, and a search box: why a battery is not charging, a device that keeps
+going offline, giving devices a fixed IP address, monitor-only, solar that does not show, sharing an inverter with another
+program, tariffs, and how to report a problem. Each answer has a button to the tab where it is acted on. The **?** next to
+an offline battery, the paused banner and *Why idle* opens the matching question; the fixed-address tip under an address
+box in a form opens its answer in place (*Why, and how?*), so nothing typed in the form is lost. The Help tab is
+the **?** at the right-hand end of the tab bar.
+
+![The Help tab: common questions, one open with its answer](https://raw.githubusercontent.com/raymondjstone/HomePower/develop/docs/images/help.png)
 
 ## Use cases
 
@@ -272,8 +289,23 @@ that battery from being offered again. If HomePower is not set up yet, adding a 
 battery.
 
 **A battery that moves to another IP address** (a new DHCP lease) is recognised by its serial number, and its address is
-updated by itself the next time it is found; nothing has to be re-entered. Batteries added before this kept no serial:
-HomePower reads it once over its own connection to the battery, so later moves are recognised too.
+updated by itself the next time it is found; nothing has to be re-entered. Any battery reached at an IP address that has
+not answered for ten minutes is looked for at once (at most once an hour) rather than at the next twice-daily scan: an
+Anker battery by the scan, any other by asking the devices on its old network, on its own port, for their serial number.
+It is moved only to an address where the same serial number answers. One still not found is looked for less and less
+often (1, 2, 4... hours later, at most once a day), because the search connects to the other devices on its port, and a
+device that takes one Modbus connection at a time may be another program's; once it answers again, a later silence
+starts afresh. HomePower learns each battery's serial number while
+it answers (over its own connection), so batteries added before serials were kept are followed too. A battery whose
+driver reads no serial number (a generic Modbus or local-API battery, a Powerwall, a HomeWizard battery) cannot be told
+apart from another device, so it is never moved: its new address is typed in Inverters > Edit.
+
+**Give each device a fixed IP address.** Every battery, meter, plug-in solar inverter or bridge HomePower reaches at an IP
+address is best given a fixed one in your router (a *DHCP reservation* or *static lease*, in the router's settings, usually
+under LAN or DHCP). Then the router never hands it a new address, and HomePower never loses touch with it. Without one, a
+device the router moves goes unread until it is found again (by its serial number, within the hour, as above; a device
+that reports no serial number needs its new address typed in). The panel
+shows this tip under every address box, and in the alert when a battery at an address stops answering.
 
 Switch it all off with Settings > Finding batteries > *Find batteries automatically*: then nothing is scanned and nothing
 is offered.
@@ -426,7 +458,9 @@ before the deadline, re-planning every cycle as prices and the charge level chan
   recorded charging half-hours). It says when the middle of the range falls short of the target, and that it is still
   learning until a few half-hours of charging are recorded.
 - **Rest level while away** (Settings > Backup & away, 0 = off): while away mode is on, goals charge no higher than this
-  level (50-60% is typical for a long absence: cells age slowest about half full).
+  level (50-60% is typical for a long absence: cells age slowest about half full). Your own Away switch rests them at
+  once; away read from an entity (a person, `zone.home`) only once it has lasted a day, so a day out does not leave the
+  batteries short for the evening.
 
 The Plan tab shows the goals, a **price chart for the next 24 hours** with the half-hours HomePower will charge in, and a
 timeline of what each battery will do.
@@ -1114,7 +1148,7 @@ battery was "left as it is". EcoFlow's app can take a few minutes to show the se
 - **Registers: show all (Anker, Diagnostics tab):** reads every register the battery answers (read-only) and lists them with the register number, its name where Anker's list has one, the holding and input value and, for text registers such as the model and software version, the text. Filter by number or name, tick *Only registers in Anker's list*, or press *Download CSV* to save the lot. A 32-bit value is two registers (the X1 sends the low half first) and negative numbers show as 65536 minus their size.
 - **Registers: watch (Anker, Diagnostics tab):** pick registers (for example `10000-10015, 10062-10080`), press Start and change one setting in the vendor app. HomePower reads them every 3 seconds (read-only), highlights the ones that move and keeps a list of the changes, with power and charge readings dimmed. It is the quickest way to find which register an app setting lives in, for example the grid-failure sensitivity. *Show all* also adds a *32-bit value* column that joins the two registers of a pair for you.
 - **Register labels:** in *Registers: watch*, press *Label* beside a register (or in the list of changes) to give it your own name, such as "grid fail sensitivity". Labels are saved per battery, shown in the watch and in *Show all* (and its CSV), and *Share findings* downloads them as a small JSON file you can post for others.
-- **If the grid went down now (Overview):** how long the batteries could run the house: the usable energy (above each battery's minimum) against your learned usual use for the coming hours, or the current load until that is learned. It ignores solar, so it is the cautious figure. The same estimate is added to the grid-down alert.
+- **If the grid went down now (Overview):** how long the batteries could run the house: the usable energy (above each battery's minimum) against your learned usual use for the coming hours, or the current load until that is learned. It ignores solar, so it is the cautious figure. It also assumes the batteries can power the house in a power cut: a plug-in battery powers only its own backup (EPS) sockets then, so while any battery is not marked *Its backup (EPS) sockets power the house* the figure says so. The same estimate is added to the grid-down alert.
 - **Why it did that (Diagnostics):** each time a battery's instruction changes, HomePower keeps what it was told, the reason, and the readings behind it (charge level, grid power, price, cheap rate, backup / away / pause, solar forecast, reserve floor, room-for-solar limit). Click one to open it.
 - **What if I changed the battery settings? (Insights):** HomePower now also records your house load and solar every half-hour. Once it has at least 3 days it replays them through a simple battery model on the first tariff in Compare tariffs, with two sets of reserve and cheap-rate top-up percentages side by side, and shows the cost difference. The what-if side can also add battery capacity (kWh, with power in proportion: another battery like yours) and scale the solar (150 % = half as much again), to see what an expansion would have saved. With a top-up set, the house runs from the grid in cheap hours while the battery fills, as HomePower does. It is an estimate (95% one-way efficiency, all batteries as one, none of HomePower's other rules).
 - **Weekly digest:** tick *Also send a weekly digest* in Settings > Alerts for one message every Monday (at the daily summary time, or 08:00): savings, grid use, outages, each battery's round-trip efficiency over the week just ended (left out when that week could not be judged) and health, and any cheaper-tariff flag.
@@ -1287,7 +1321,7 @@ small), so a card has something to show the day it is switched on.
   start date, the cycles (energy out over the usable capacity) and the energy at the last 30 days' rate. Energy comes from
   the battery's own lifetime counter where it reports one, else HomePower's count since it first saw the battery.
 - **Bad data** (Settings > Bad data): a battery that was faulty or misread for a while, one period per line, as
-  `X1: 20-11-2026 to 03-12-2026 13:00 # faulty` (the battery's name or id; dates day-month-year, `20/11/2026` and
+  `X1: 20-11-2026 to 03-12-2026 13:00 # faulty` (the battery's name or id, or a word of its name only one battery has, such as `X1` for `Anker X1`; dates day-month-year, `20/11/2026` and
   `20.11.2026` too; a date without a time is the whole day; a name none of your batteries has is refused when saved; a renamed battery's
   periods follow its new name). Its
   weekly round-trip efficiency (and its round-trip efficiency sensor), measured capacity and daily losses leave out the weeks and days the period touches, and
@@ -1356,7 +1390,7 @@ does not take in time is tried again: the next minute, or at the next start). Wi
   [Plug-in solar](#plug-in-solar) and [docs/solar/limiting-output.md](docs/solar/limiting-output.md).
 - **Good time to use power** (Settings > Advice and extras, #414): three binary sensors, *Cheap rate now*, *Low-carbon
   power now* (the lowest third of the coming day, with a carbon intensity forecast) and *Solar surplus now* (exporting
-  at least 300 W, or solar at least 300 W above what the house uses: with batteries holding the grid at 0, the spare
+  at least 300 W more than the batteries are discharging, so their paid export is not counted, or solar at least 300 W above what the house uses: with batteries holding the grid at 0, the spare
   solar goes into them rather than out), and a *Next cheap rate* timestamp sensor, for your own automations (a dishwasher, an EV charger).
   They are unavailable while the setting is off.
 
@@ -1377,6 +1411,7 @@ does not take in time is tried again: the next minute, or at the next start). Wi
 | Insights | Savings today and this month, energy totals, solar forecast against measured solar (by day and by hour), solar self-consumption and cheap-rate share, what exporting pays now, solar strings (Anker X1, EcoFlow), battery health (weekly round-trip efficiency), **Energy check** (each battery's own lifetime counters against what HomePower counted, day by day, and its own round-trip figure: X1, Solarbank, EcoFlow over the cloud), **Readings** (how much of each day each battery could be read, its dropouts and the longest), **Energy dashboard** (which HomePower sensor goes in each slot of Home Assistant's Energy dashboard, whether it is there, and a warning when the same energy is in it twice), long-term history charts. On any chart with a clickable legend, click an item to hide that series and again to show it (also on the Overview power chart). Hover over (or touch) a line chart to see the time and each line's value there; a bar shows its own value |
 | Settings | Everything in the [settings reference](#settings-reference) |
 | Diagnostics | Setup check, **Which grid reading is right?** (every reading that should be your house's grid power, side by side over the last hour, against the Glow display when there is one, with what to change for one that is off), per-battery status and last command, Test control, the raw readings received, event log, copy debug info, hardware report, **Report an issue** (opens GitHub with your HomePower and Home Assistant versions and battery types filled in, for you to complete and send) |
+| Help (**?**) | Common questions and their answers, with a search box and a button to the tab where each is acted on; the **?** beside an offline battery, the paused banner and *Why idle* opens the matching one |
 
 **Settings > Devices & Services > HomePower > Configure** offers the essentials as native Home Assistant forms, with no
 panel needed: add and remove batteries, allow control, add / change / remove schedules, add and remove goals, the
@@ -1613,6 +1648,8 @@ actions:
 | **No grid reading** | Pick the meter in Settings; see [Grid reading](#grid-reading). Solar-only charging, peak shaving and the export limit need it |
 | **Goals never charge** | HomePower needs prices: a rates sensor or your own rates and cheap hours. See [Tariff and prices](#tariff-and-prices) |
 | The panel is **blank or old** after an update | Restart Home Assistant, then refresh the browser |
+
+The panel's **Help** tab (the **?** at the end of the tab bar) answers the questions asked most often.
 
 Still stuck? **Diagnostics > Report an issue** opens a GitHub issue with your versions and battery types filled in, and
 **Download debug file** gives a file to attach to it.

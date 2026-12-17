@@ -77,8 +77,12 @@ class BackupMixin:
 
         try:
             data = await self.hass.async_add_executor_job(run)
-        except (OSError, ValueError) as err:
-            raise ValidationError(f"could not read that backup: {err}") from err
+        except FileNotFoundError as err:      # (in words, not the error's own text with the file's path in it)
+            raise ValidationError("that backup is no longer there: open Settings again to see the ones there are") from err
+        except OSError as err:
+            raise ValidationError(f"could not read that backup file ({err.strerror or type(err).__name__})") from err
+        except ValueError as err:
+            raise ValidationError("that backup file is damaged (it is not a HomePower backup any more)") from err
         return await self.import_all(data, entry)
 
     def export_all(self, settings: dict[str, Any], include_secrets: bool = False) -> dict[str, Any]:
@@ -145,6 +149,12 @@ class BackupMixin:
             raise ValidationError(f"the file could not be restored ({type(err).__name__}); nothing was changed") from err
 
     @staticmethod
+    def _why(err: Exception) -> str:
+        """Why a row of the file was skipped: the check's own words, else plain ones (not Python's: "'str' object has no
+        attribute 'get'" for a row that is not an entry at all)."""
+        return str(err) if isinstance(err, (ValidationError, SceneError)) and str(err) else "not a valid entry"
+
+    @staticmethod
     def _row_name(raw: Any, *keys: str) -> str:
         return next((str(raw[k]) for k in keys if isinstance(raw, dict) and raw.get(k)), "?")
 
@@ -167,7 +177,7 @@ class BackupMixin:
                 added["devices"] += 1
             except (ValidationError, KeyError, TypeError, ValueError, AttributeError, OverflowError) as err:
                 name = self._row_name(raw, "name", "device_id")
-                skipped.append(f"battery {name}: {err} (re-add it, keys are not in the file)" if "required" in str(err) else f"battery {name}: {err}")
+                skipped.append(f"battery {name}: {self._why(err)} (re-add it, keys are not in the file)" if "required" in str(err) else f"battery {name}: {self._why(err)}")
         for raw in data.get("meters") or []:
             try:
                 m = meter_from_dict(raw)
@@ -179,7 +189,7 @@ class BackupMixin:
                 self.meters[m["meter_id"]] = m
                 added["meters"] += 1
             except (ValidationError, KeyError, TypeError, ValueError, AttributeError, OverflowError) as err:
-                skipped.append(f"{meter_label(self._row_name(raw, 'name', 'meter_id'), isinstance(raw, dict) and solar_only(raw))}: {err}")
+                skipped.append(f"{meter_label(self._row_name(raw, 'name', 'meter_id'), isinstance(raw, dict) and solar_only(raw))}: {self._why(err)}")
         self._drop_circuits(circuits - self._circuit_ids())
         for raw in data.get("sockets") or []:
             try:
@@ -189,7 +199,7 @@ class BackupMixin:
                 self.sockets[sk["socket_id"]] = sk
                 added["sockets"] += 1
             except (ValidationError, KeyError, TypeError, ValueError, AttributeError, OverflowError) as err:
-                skipped.append(f"socket {self._row_name(raw, 'name', 'socket_id')}: {err}")
+                skipped.append(f"socket {self._row_name(raw, 'name', 'socket_id')}: {self._why(err)}")
         tables: tuple[tuple[str, dict[str, dict[str, Any]], Callable[[Any], Any], Callable[[Any], dict[str, Any]]], ...] = (
             ("schedules", self.schedules, schedule_from_dict, schedule_to_dict), ("goals", self.goals, goal_from_dict, goal_to_dict))
         for kind, coll, parse, dump in tables:
@@ -199,14 +209,14 @@ class BackupMixin:
                     coll[row["id"]] = row
                     added[kind] += 1
                 except (ValidationError, KeyError, TypeError, ValueError, AttributeError, OverflowError) as err:
-                    skipped.append(f"{kind[:-1]} {self._row_name(raw, 'id')}: {err}")
+                    skipped.append(f"{kind[:-1]} {self._row_name(raw, 'id')}: {self._why(err)}")
         for raw in data.get("scenes") or []:
             try:
                 s = clean_scene(raw)
                 self.scenes[s["name"]] = s
                 added["scenes"] += 1
             except (SceneError, KeyError, TypeError, ValueError, AttributeError, OverflowError) as err:
-                skipped.append(f"scene {self._row_name(raw, 'name')}: {err}")
+                skipped.append(f"scene {self._row_name(raw, 'name')}: {self._why(err)}")
         sup = data.get("suppressed")
         for k, v in (sup.items() if isinstance(sup, dict) else ()):     # silenced alerts: added to the ones already silenced
             if isinstance(k, str) and k and len(k) <= 300 and isinstance(v, dict):

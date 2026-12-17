@@ -1,5 +1,7 @@
 """Wear-aware sharing and the rest level while away (core/wear.py)."""
-from core.wear import full_cycles, rest_target, wear_weights
+from datetime import datetime, timedelta, timezone
+
+from core.wear import REST_AFTER_H, away_long, full_cycles, rest_target, wear_weights
 
 
 def test_cycles():
@@ -20,3 +22,12 @@ def test_weights():
 def test_rest():
     assert rest_target(90, True, 55) == 55 and rest_target(40, True, 55) == 40
     assert rest_target(90, False, 55) == 90 and rest_target(90, True, 0) == 90
+
+
+def test_away_rests_the_batteries_only_once_it_has_lasted():
+    """#608: nobody home for an afternoon (zone.home) must not stop the cheap-rate charge at the rest level."""
+    now = datetime(2026, 12, 17, 15, tzinfo=timezone.utc)
+    assert not away_long(False, True, now - timedelta(days=3), now)                    # not away at all
+    assert away_long(True, True, None, now)                                            # HomePower's own Away switch: at once
+    assert not away_long(True, False, None, now) and not away_long(True, False, now - timedelta(hours=5), now)
+    assert away_long(True, False, now - timedelta(hours=REST_AFTER_H), now)            # from an entity: after a day

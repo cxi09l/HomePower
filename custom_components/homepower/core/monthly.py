@@ -16,6 +16,12 @@ def saved_text(amount: float, currency: str) -> str:
     return f"cost about {currency}{-amount:.2f} more than they saved"
 
 
+def money(amount: float, currency: str) -> str:
+    """An amount that may be below zero: '-£3.20' (not '£-3.20'), and a loss under half a penny '£0.00' (#576)."""
+    r = round(amount, 2)
+    return f"{'-' if r < 0 else ''}{currency}{abs(r):.2f}"
+
+
 def month_keys(days: dict[str, Any], month: str) -> list[str]:
     return sorted(k for k in days if k.startswith(month + "-"))
 

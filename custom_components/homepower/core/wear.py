@@ -6,6 +6,7 @@ less, and one with better measured round-trip efficiency a little more. The nudg
 half as much), so the stored energy still decides most of it and no battery is left idle."""
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 from statistics import median
 
 CYCLE_EASE = 50.0           # cycles added to both sides, so a few cycles' difference on new batteries counts for little
@@ -37,6 +38,17 @@ def wear_weights(cycles: dict[str, float | None], efficiency: dict[str, float | 
         for k, v in eff.items():
             out[k] *= _clamp(v / mid, EFF_LIMITS)
     return {k: round(_clamp(v, LIMITS), 3) for k, v in out.items()}
+
+
+REST_AFTER_H = 24      # away read from an entity (zone.home, a person) rests the batteries once it has lasted this long (#608)
+
+
+def away_long(away: bool, own_switch: bool, since: datetime | None, now: datetime) -> bool:
+    """Away long enough to rest the batteries: HomePower's own Away switch at once (it is for a holiday); away read from an
+    entity once it has lasted REST_AFTER_H (nobody home for an afternoon must not stop the cheap-rate charge at the rest level)."""
+    if not away:
+        return False
+    return own_switch or (since is not None and now - since >= timedelta(hours=REST_AFTER_H))
 
 
 def rest_target(target: int, away: bool, rest_pct: int) -> int:

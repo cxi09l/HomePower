@@ -4,7 +4,7 @@
    the meter points and whether each display is online. Its sensors are HomePower's (manager_ihd.py, sensor_ihd.py); the
    Hildebrand Glow (DCC) integration can be taken over, keeping its sensors' entity ids and history. */
 export default (U) => {
-  const { esc, fmtW, _t } = U;
+  const { esc, fmtW, _t, fixedIpHint } = U;
   const INK = U.INK || {};
   const hint = (t) => `<span class="hint" style="font-size:12px;color:var(--secondary-text-color)">${t}</span>`;
   const num = (v, d) => v == null ? "–" : Number(v).toFixed(d);
@@ -76,7 +76,7 @@ export default (U) => {
       <td class="sub" style="color:var(--secondary-text-color)">${lv.last_began ? _t("ihd.last_began", { p0: t(lv.last_began, { weekday: "short", hour: "2-digit", minute: "2-digit" }) }) : ""}</td></tr>`).join("");
     const body = b.varies ? `<p>${_t("ihd.the_price_changes_through_the_day")}</p>`
       : `<div class="tblw"><table class="tbl"><tr><th>${_t("ihd.rate")}</th><th>${_t("ihd.times")}</th><th>${_t("ihd.price")}</th><th>${_t("ihd.a_day")}</th><th></th></tr>${rows}</table></div>`;
-    const gaps = b.known_slots < 48 ? ` ${_t("ihd.hours_of_the_day_have_not", { p0: (48 - b.known_slots) / 2 })}` : "";
+    const gaps = b.known_slots < 48 ? ` ${b.known_slots === 46 ? _t("ihd.hours_of_the_day_have_not_one") : _t("ihd.hours_of_the_day_have_not", { p0: (48 - b.known_slots) / 2 })}` : "";
     return `<div class="card" style="margin-bottom:12px"><div class="nm" style="display:flex;gap:8px;align-items:center"><ha-icon icon="mdi:cash-clock"></ha-icon><b>${_t("ihd.tariff")}</b></div>${body}
       ${hint(_t("ihd.from_the_price_history_of_over", { p0: esc(b.entity), p1: t(b.last_change, { weekday: "short", hour: "2-digit", minute: "2-digit" }), gaps }))}</div>`;
   },
@@ -222,7 +222,7 @@ export default (U) => {
     const html = `<div class="overlay"><div class="modal" role="dialog" aria-label="${_t("ihd.tb_title")}">
       <h2>${p ? _t("ihd.tb_edit") : _t("ihd.tb_add")}</h2>
       <p class="lead">${_t("ihd.tb_form_lead")}</p>
-      <div class="f"><label for="tb-host">${_t("ihd.tb_address")}</label><input type="text" id="tb-host" maxlength="255" value="${esc((p && p.host) || "")}" placeholder="tibber-bridge"></div>
+      <div class="f"><label for="tb-host">${_t("ihd.tb_address")}</label><input type="text" id="tb-host" maxlength="255" value="${esc((p && p.host) || "")}" placeholder="tibber-bridge">${fixedIpHint()}</div>
       <div class="f"><label for="tb-pass">${_t("ihd.tb_password")}</label><input type="password" id="tb-pass" maxlength="20" autocomplete="new-password" data-lpignore="true" data-1p-ignore placeholder="${p ? _t("ihd.unchanged") : _t("ihd.tb_password_example")}"></div>
       <div class="f"><label for="tb-node">${_t("ihd.tb_node_label")}</label><input type="number" id="tb-node" min="1" max="25" value="${(p && p.node) || 1}"></div>
       ${hint(_t("ihd.tb_web_server_hint"))}

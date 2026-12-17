@@ -35,6 +35,8 @@ const SERIES = ["#4c8bf5", "#e8710a", "#9334e6", "#12a4af", "#d93f6b", "#7a8b1f"
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmtW = (w) => (w == null ? "–" : Math.abs(w) >= 1000 ? `${(w / 1000).toFixed(2)} kW` : `${Math.round(w)} W`);
 const fmtKwh = (wh) => `${(wh / 1000).toFixed(1)} kWh`;
+// Money, to the penny: a minus sign before the currency (−£0.25, not £-0.25), and never "-0.00" for a tiny loss.
+const fmtMoney = (cur, v) => { const r = Math.round((+v || 0) * 100) / 100; return `${r < 0 ? "−" : ""}${cur}${Math.abs(r).toFixed(2)}`; };
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
 
 const CSS = `
@@ -46,7 +48,7 @@ header{display:flex;align-items:center;gap:12px;padding:12px 20px;background:var
 header h1{font-size:20px;font-weight:500;margin:0;flex:1;display:flex;align-items:center;gap:8px}
 header ha-menu-button,header ha-icon-button{color:inherit}
 nav{display:flex;gap:4px;padding:0 16px;background:var(--card-background-color);border-bottom:1px solid var(--divider-color);overflow-x:auto}
-nav button{background:none;border:0;border-bottom:3px solid transparent;color:var(--secondary-text-color);padding:14px 16px;font:inherit;font-weight:500;cursor:pointer;display:flex;gap:6px;align-items:center;white-space:nowrap}
+nav button{background:none;border:0;border-bottom:3px solid transparent;color:var(--secondary-text-color);padding:14px 12px;font:inherit;font-weight:500;cursor:pointer;display:flex;gap:6px;align-items:center;white-space:nowrap}
 nav button.on{color:var(--primary-color);border-color:var(--primary-color)}
 .subtabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 16px}.subtabs button{background:none;border:1px solid var(--divider-color,#d0d0d0);border-radius:18px;color:var(--secondary-text-color,#555);padding:6px 14px;font:inherit;font-size:13px;font-weight:500;cursor:pointer;display:flex;gap:6px;align-items:center;white-space:nowrap}.subtabs button ha-icon{--mdc-icon-size:18px}.subtabs button.on{color:var(--primary-color,#03a9f4);border-color:var(--primary-color,#03a9f4);background:color-mix(in srgb,var(--primary-color,#03a9f4) 12%,transparent)}.setpane[hidden]{display:none}
 main{padding:16px 24px;margin:0 auto}
@@ -158,6 +160,18 @@ button.btn:hover,a.btn:hover{background:var(--secondary-background-color)}
 button.btn.pri{background:var(--primary-color);color:var(--text-primary-color,#fff);border-color:transparent}
 button.btn.danger{color:var(--hp-err)}
 button.btn.sm{padding:4px 10px;font-size:13px}
+.card.flash{outline:3px solid var(--primary-color);outline-offset:2px;transition:outline-color 1s}
+details.fixed-ip-more{font-size:12px;color:var(--secondary-text-color)}details.fixed-ip-more summary{cursor:pointer;color:var(--primary-color)}
+button.helpq{background:none;border:0;padding:0 2px;margin:0;cursor:pointer;color:var(--secondary-text-color);vertical-align:middle;--mdc-icon-size:18px;line-height:1}
+button.helpq.light{color:inherit}
+button.helpq:hover{color:var(--primary-color)}
+button.helpq.light:hover{color:inherit;opacity:.8}
+.faq{margin-bottom:8px;padding:0}
+.faq-q{display:flex;gap:10px;align-items:center;width:100%;text-align:left;font:inherit;font-weight:500;background:none;border:0;color:var(--primary-text-color);padding:14px 16px;cursor:pointer}
+.faq-q span{flex:1}
+.faq-q .chev{color:var(--secondary-text-color)}
+.faq-a{padding:0 16px 14px 50px;color:var(--primary-text-color)}
+.faq-a p{margin:0 0 10px;line-height:1.5}
 .bar-actions{display:flex;justify-content:space-between;align-items:center;margin:0 0 14px;gap:10px;flex-wrap:wrap}
 .bar-actions h2{margin:0;font-size:18px}
 .bar-actions h3{margin:0;font-size:16px}
@@ -258,6 +272,12 @@ const fmtWeek = (s) => {
   return `${String(mon.getUTCDate()).padStart(2, "0")}-${String(mon.getUTCMonth() + 1).padStart(2, "0")}`;
 };
 // ...the day and month only: "2026-12-01" -> "01-12"
+// Under every box where an IP address is typed: a device the router gives a new address to is lost until it is found again (#536)
+// A small "?" that opens the Help tab at one entry (panel-help.js). light: on a coloured banner.
+const helpLink = (id, light) => { const _t = t; return `<button class="helpq${light ? " light" : ""}" data-act="help" data-id="${id}" title="${_t("util.what_does_this_mean")}" aria-label="${_t("util.what_does_this_mean")}"><ha-icon icon="mdi:help-circle-outline"></ha-icon></button>`; };
+// The tip under an address box. It sits in a form, so its answer opens in place (going to the Help tab would close the
+// form and lose what was typed).
+const fixedIpHint = () => { const _t = t; return `<span class="hint fixed-ip">${_t("util.fixed_ip_hint")}</span><details class="hint fixed-ip-more"><summary>${_t("util.fixed_ip_how")}</summary>${_t("help.a_fixed_ip")}</details>`; };   // (_t: as the i18n check finds keys)
 const fmtDM = (s) => { const v = String(s ?? ""), m = v.match(/^\d{4}-(\d{2})-(\d{2})$/); return m ? `${m[2]}-${m[1]}` : v; };
 
 // The locale dates and times are written in: never month first unless the user chose that in their Home Assistant profile
@@ -271,4 +291,8 @@ const setLocale = (hass) => {
 };
 const loc = () => LOC;
 
-export { MODES, SERIES, DAYS, esc, fmtW, fmtKwh, fmtDay, fmtDM, fmtDMT, fmtWeek, slug, CSS, INK, onFill, t as _t, en, setTexts, langFor, LANGS, setLocale, loc };
+// one CSV cell, quoted; text that starts like a formula (a name typed as "=...", a register's text), not a number, is
+// prefixed with ' so a spreadsheet shows it rather than runs it
+const csvCell = (c) => { let s = String(c ?? ""); if (/^[=+\-@\t\r]/.test(s) && !isFinite(Number(s))) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
+
+export { MODES, SERIES, DAYS, esc, csvCell, fixedIpHint, helpLink, fmtW, fmtKwh, fmtMoney, fmtDay, fmtDM, fmtDMT, fmtWeek, slug, CSS, INK, onFill, t as _t, en, setTexts, langFor, LANGS, setLocale, loc };

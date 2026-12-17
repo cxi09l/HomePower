@@ -101,7 +101,7 @@ export default (U) => {
         ${x.driver === "anker_modbus" ? `<button class="btn sm" data-act="scan-save" data-id="${esc(id)}" title="${_t("diag.read_every_register_read_only_and")}">${_t("diag.registers_save_baseline")}</button> <button class="btn sm" data-act="scan-compare" data-id="${esc(id)}" title="${_t("diag.read_the_registers_again_and_list")}">${_t("diag.registers_compare")}</button> <button class="btn sm" data-act="scan-show" data-id="${esc(id)}" title="${_t("diag.read_every_register_read_only_and_2")}">${_t("diag.registers_show_all")}</button> <button class="btn sm" data-act="scan-watch" data-id="${esc(id)}" title="${_t("diag.watch_chosen_registers_live_read_only")}">${_t("diag.registers_watch")}</button> <a class="sub" style="font-size:12px" href="${x.kind === "anker_x1" ? "https://salesforce-knowledge-download.s3.us-west-2.amazonaws.com/000029136/en_US/000029136.pdf" : "https://salesforce-knowledge-download.s3.us-west-2.amazonaws.com/000039871/en_US/000039871.pdf"}" target="_blank" rel="noopener">${x.kind === "anker_x1" ? _t("diag.anker_s_x1_register_list_pdf") : _t("diag.anker_solix_register_list_pdf")}</a>` : ""}</div>
       <div class="steps" id="scan-${esc(id)}" style="margin-top:8px">${this._scans && this._scans[id] ? this._scans[id].html || "" : ""}</div>
       <div class="steps" id="test-${esc(id)}" style="margin-top:8px">${this._tests && this._tests[id] ? this._tests[id] : ""}</div></div>`).join("");
-    const ev = (dg.events || []).slice().reverse().slice(0, 40).map(([t, id, m]) => `<div><span class="t">${esc(new Date(t).toLocaleTimeString(U.loc(), this._tzOpt()))}</span> <b>${esc(id)}</b> ${esc(m)}</div>`).join("");
+    const ev = (dg.events || []).slice().reverse().slice(0, 40).map(([t, id, m]) => `<div><span class="t">${esc(new Date(t).toLocaleTimeString(U.loc(), this._tzOpt()))}</span> <b>${esc(this._logWho(id))}</b> ${esc(m)}</div>`).join("");
     const dec = (dg.decisions || []).map((e) => {
       const i = e.inputs || {};
       const bits = [i.charge_pct != null ? _t("diag.charge", { p0: Math.round(i.charge_pct) }) : "", i.grid_w != null ? _t("diag.grid_power", { p0: fmtW(i.grid_w) }) : "", i.price_now != null ? _t("diag.price_now", { p0: i.price_now }) : "",
@@ -174,7 +174,7 @@ export default (U) => {
     };
     const rows = addrs.map((a) => { const [nm, acc, kind] = names[a] || ["", "", ""]; return { a, nm, acc, kind, h: r.holding[a], i: r.input[a], t: text(a), d: dec(a), lb: notes[a] || "" }; });
     const cell = (v) => (v === undefined ? "–" : v);
-    const csv = [_t("diag.register_name_access_type_holding_input"), ...rows.map((x) => [x.a, x.nm, x.acc, x.kind, x.h ?? "", x.i ?? "", x.t, x.d, x.lb].map((c) => `"${String(c).replace(/"/g, '""')}"`).join(","))].join("\n");
+    const csv = [_t("diag.register_name_access_type_holding_input"), ...rows.map((x) => [x.a, x.nm, x.acc, x.kind, x.h ?? "", x.i ?? "", x.t, x.d, x.lb].map(U.csvCell).join(","))].join("\n");      // (a register's text or a note like a formula is not run)
     const urls = (this._regUrls ||= {});
     if (urls[id]) URL.revokeObjectURL(urls[id]);            // the previous listing's download: freed, not kept for the life of the page
     const url = (urls[id] = URL.createObjectURL(new Blob([csv], { type: "text/csv" })));

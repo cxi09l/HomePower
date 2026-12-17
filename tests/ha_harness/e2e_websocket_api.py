@@ -11,7 +11,6 @@ from test_drivers import FakeAnker
 from homeassistant.core import HomeAssistant
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.util import dt as dt_util
-from homeassistant.components import websocket_api as wa
 from custom_components.homepower.manager import HomePowerManager
 from custom_components.homepower.coordinator import HomePowerCoordinator
 from custom_components.homepower import websocket_api as H
@@ -185,6 +184,18 @@ async def main():
     from custom_components.homepower.const import SIGNAL_UPDATE
     had = len(out["events"]); async_dispatcher_send(hass, SIGNAL_UPDATE); await asyncio.sleep(0.1)
     assert len(out["events"]) > had, "the live feed did not follow the update signal"
+    # two pages open: one cycle's view is built once and sent to both (#605); a page's first push is its own, and so is the next cycle
+    handler(hass, conn, {"id": 998, "type": "homepower/subscribe"} if schema is False else schema({"id": 998, "type": "homepower/subscribe"}))
+    await asyncio.sleep(0.1)
+    coord = mgr.coordinator; built = []; real_view = coord.view
+    coord.view = lambda: built.append(1) or real_view()
+    try:
+        had = len(out["events"]); async_dispatcher_send(hass, SIGNAL_UPDATE, object()); await asyncio.sleep(0.1)
+        assert len(out["events"]) == had + 2 and len(built) == 1, (len(out["events"]) - had, built)
+        async_dispatcher_send(hass, SIGNAL_UPDATE, object()); await asyncio.sleep(0.1)
+        assert len(built) == 2, built
+    finally:
+        coord.view = real_view
     # testing an already-connected battery reuses the live connection (single-client devices)
     await must("homepower/device/save", device={"device_id": "a", "name": "A", "kind": "anker_e5000_pro", "connection": conn_cfg})
     live = mgr._adapters["a"][1].driver.client
@@ -269,12 +280,34 @@ async def main():
     assert "Last 7 days" in dig and "1 grid outage" in dig, dig
     rd = coord.readiness()
     assert rd is None or (rd["usable_kwh"] > 0 and rd["basis"]), rd
+    # the assumption is said while a battery counted is not marked as powering the house in a power cut (#609)
+    if rd is not None:
+        assert rd["assumes_house"] is True, rd
+        marked = [a for a in coord.adapters if not a.config.extra.get("backup_powers_house")]
+        for a in marked:
+            a.config.extra["backup_powers_house"] = True
+        assert coord.readiness()["assumes_house"] is False
+        for a in marked:
+            a.config.extra.pop("backup_powers_house")
     # with no usual use learnt yet: the house's use now (the same figure as the Flow's House), never one battery's own load
     real_exp, real_hl = coord.profile.expected_wh, coord._house_load
     coord.profile.expected_wh = lambda *_a, **_k: None
     coord._house_load = lambda *_a, **_k: 1000.0
     rd = coord.readiness()
     assert rd is not None and rd["basis"] == "the load right now" and abs(rd["hours"] - min(rd["usable_kwh"], 72.0)) <= 0.1, rd
+    # the same usable energy as Overview's total beside it (rounded the same way; a reading over 100 % counted as 100 %)
+    real_sa = coord.shown_actual
+    from dataclasses import replace as _rep
+    from custom_components.homepower.core.models import Actual
+    def usable(soc):
+        return sum(max(0.0, min(100.0, soc) - a.config.caps.min_soc) / 100 * a.config.caps.capacity_wh for a in coord.adapters) / 1000
+    edge = next(x / 1000 for x in range(30000, 90000) if round(usable(x / 1000), 1) != round(round(usable(x / 1000), 2), 1))   # (rounding once and twice differ)
+    for soc in (101.0, 47.3, edge):
+        coord.shown_actual = lambda did, s=soc: _rep(real_sa(did) or Actual(online=True), online=True, soc=s)
+        acts = {a.config.device_id: coord.shown_actual(a.config.device_id) for a in coord.adapters}
+        comb = coord._combined(acts)
+        assert f"{coord.readiness()['usable_kwh']:.1f}" == f"{comb['usable_kwh']:.1f}", (soc, coord.readiness(), comb)
+    coord.shown_actual = real_sa
     coord.profile.expected_wh, coord._house_load = real_exp, real_hl
     print("new      : registers, labels, what-if, readiness, decisions, backups OK |", dig[:60])
     # suppress and snooze one alert for one battery, and bring it back; a snooze of a silly length is refused by the schema

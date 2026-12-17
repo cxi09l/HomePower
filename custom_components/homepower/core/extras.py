@@ -233,6 +233,13 @@ class VoltageLog:
 # ---------------------------------------------------------------- a diverter's power (#367)
 
 
+def divert_scale(unit: object) -> float | None:
+    """Watts in one of the diverter number's units: 1 for W (or no unit), 1000 for kW; None for another unit (a
+    percentage, amps), which the spare solar in watts cannot be added to."""
+    u = str(unit or "").strip().lower()
+    return {"": 1.0, "w": 1.0, "kw": 1000.0}.get(u)
+
+
 def divert_power(current: float | None, export_w: float, lo: float, hi: float, step: float | None) -> float | None:
     """The diverter's next power: raised by what is being exported, lowered by what is being imported (`export_w` < 0),
     within its range and rounded to its step. None: leave it as it is (no change worth sending)."""

@@ -45,4 +45,8 @@ check(ans.length === 1 && ans[0].kinds[0] === kind && ans[0].never === false, "t
 check(!btn("hw-share"), "and the prompt goes");
 show([kind]); btn("hw-never").click(); await new Promise((r) => setTimeout(r, 50));
 check(sent.filter((m) => m.type === "homepower/hardware_report/answer").pop().never === true, "Don't ask again says never");
+// "If the grid went down now" says what it assumes while a plug-in battery is counted (#609)
+const ready = (assumes) => { el.tab = "overview"; el.live = { ...clone(el.live || {}), hw_report_ask: [], readiness: { hours: 3, capped: false, basis: "usual use", usable_kwh: 4, assumes_house: assumes } }; el._render(); return el.shadowRoot.innerHTML; };
+check(ready(true).includes("This assumes the batteries can power the house in a power cut"), "the cover figure states its assumption");
+check(!ready(false).includes("This assumes the batteries") && ready(false).includes("could run the house"), "and not once every battery powers the house");
 process.exit(failures ? 1 : 0);

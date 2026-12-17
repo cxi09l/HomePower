@@ -15,7 +15,7 @@ from datetime import datetime, timedelta
 
 from homeassistant.util import dt as dt_util
 
-from .core.extras import CarbonLog, CrossLog, FullCharge, VoltageLog, cross_w, divert_power, idle_risen, in_quiet, payback, yearly
+from .core.extras import CarbonLog, CrossLog, FullCharge, VoltageLog, cross_w, divert_power, divert_scale, idle_risen, in_quiet, payback, yearly
 from .core.engine import own_charge_limit
 from .core.models import Actual
 from .core.rates import RateTable
@@ -178,7 +178,7 @@ class ExtrasMixin:
             if s.full_charge_days and self.full_charge.overdue(did, today, s.full_charge_days) and self._event_state.get(f"full_day:{did}") != today:
                 self._event_state[f"full_day:{did}"] = today
                 n = self.full_charge.days_since(did, today)
-                msg = (f"{name} has not been full for {n} days. A full charge now and then keeps its charge reading true"
+                msg = (f"{name} has not been full for {n} day{'' if n == 1 else 's'}. A full charge now and then keeps its charge reading true"
                        + (": the room kept for solar is let off it until it gets there." if s.full_charge_lift else "."))
                 self._log(did, msg)
                 await self._notify(f"fullcharge:{did}", msg, True)
@@ -286,7 +286,11 @@ class ExtrasMixin:
         elif grid is None:
             return
         else:
-            want = divert_power(cur, -grid, lo, hi, step)
+            k = divert_scale(a.get("unit_of_measurement"))   # (worked out in watts: a kW number scaled, #603)
+            if k is None:
+                return                                       # not a power: the spare solar in watts cannot steer it
+            w = divert_power(None if cur is None else cur * k, -grid, lo * k, hi * k, None if step is None else step * k)
+            want = None if w is None else w / k
         if want is None:
             return
         self._divert_set_at = wall

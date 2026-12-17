@@ -84,7 +84,8 @@ class HomePowerCard extends HTMLElement {
     if (this._drawn && this._drawn.st === st && this._drawn.stamp === stamp && this._drawn.cfg === this._config && this._drawn.loc === LOCAL) return;   // Home Assistant calls hass for every state change anywhere: only redraw when ours changed
     this._drawn = { st, stamp, cfg: this._config, loc: LOCAL };   // (loc: a second card on the page redraws in the language another card loaded)
     let body;
-    const want = this._config.battery, one = st && want ? (st.attributes.batteries || []).find((b) => b.id === want || b.name === want) : null;
+    const want = this._config.battery, low = String(want || "").trim().toLowerCase();     // (any case, as a name typed in Settings)
+    const one = st && want ? (st.attributes.batteries || []).find((b) => String(b.id || "").toLowerCase() === low || String(b.name || "").toLowerCase() === low) : null;
     const title = this._config.title || (one ? one.name : want) || _t("card.home_battery");
     if (!st) {
       body = `<div class="empty">${_t("card.no_homepower_battery_sensor_found_set")}</div>`;
@@ -97,7 +98,7 @@ class HomePowerCard extends HTMLElement {
           ${one.online && one.power_w == null ? n("–", _t("card.now_no_power_reading")) : n(`${kind}${one.online && Math.abs(p) >= 20 ? " " + fmtW(Math.abs(p)) : ""}`, _t("card.now"))}
           ${one.capacity_kwh ? n(`${one.capacity_kwh.toFixed(1)} kWh`, _t("card.capacity")) : ""}
           ${one.mode ? n(esc(({ auto: _t("util.mode_auto"), charge: _t("util.mode_charge"), discharge: _t("util.mode_discharge"), hold: _t("util.mode_hold") })[one.mode] || one.mode), one.monitor_only ? _t("card.its_own_control_monitor_only") : _t("card.mode")) : ""}</div></div>
-          ${one.reason ? `<p class="why">${esc(one.reason)}</p>` : ""}`;
+          ${one.online && one.stale ? `<p class="why">${_t("card.readings_stale_showing_the_last_good")}</p>` : ""}${one.reason ? `<p class="why">${esc(one.reason)}</p>` : ""}`;
     } else {
       const a = st.attributes, flow = a.flow_w || 0, kind = Math.abs(flow) < 20 ? _t("card.idle") : flow > 0 ? _t("card.charging") : _t("card.discharging");
       const n = (v, l) => `<div><b>${v}</b><span>${l}</span></div>`;
@@ -126,5 +127,6 @@ HomePowerCard.ready = TEXTS;          // its texts have arrived (it draws itself
 if (!customElements.get("homepower-card")) customElements.define("homepower-card", HomePowerCard);
 window.customCards = window.customCards || [];
 if (!window.customCards.some((c) => c.type === "homepower-card")) {
-  window.customCards.push({ type: "homepower-card", name: pre("HomePower battery"), description: pre("All your batteries as one: charge, flow, and how long it will last.") });
+  // preview: the card picker draws it from the live sensor (a home with no HomePower sensor yet sees the card's own message)
+  window.customCards.push({ type: "homepower-card", name: pre("HomePower battery"), preview: true, description: pre("All your batteries as one: charge, flow, and how long it will last.") });
 }

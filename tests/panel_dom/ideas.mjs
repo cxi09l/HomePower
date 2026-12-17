@@ -112,6 +112,8 @@ el.live = { ...el.live, monthly: [{ month: "2026-12", days: 3, saved: 1.2, value
 el._render();
 const mc = card("Month by month");
 check(!!mc && mc.textContent.includes("11-2026") && !mc.textContent.includes("2026-11 ") && mc.textContent.includes("£21.50") && mc.textContent.includes("(3 days)") && mc.querySelector("a[download]"), "Insights: month by month with a CSV, a month so far marked by its days");
+el.live = { ...el.live, monthly: [{ ...el.live.monthly[0], days: 1 }, el.live.monthly[1]] }; el._lastHtml = null; el._render();
+check(card("Month by month").textContent.includes("(1 day)"), "a month on its first day: '(1 day)'");
 // ---- the what-if with more battery and solar (#363): the boxes go in the request; an emptied solar box is no change
 el._render();
 $("#wi-ak").value = "5"; $("#wi-as").value = "";
@@ -188,5 +190,17 @@ URL.createObjectURL = (b) => { blob = b; return "blob:x"; };
 el._csvLink("t.csv", [["=HYPERLINK(\"x\")", "-0.41", "@a", "+1", "Go", -2]]);
 URL.createObjectURL = realUrl;
 check((await blob.text()) === `"'=HYPERLINK(""x"")","-0.41","'@a","+1","Go","-2"`, "CSV: formula-like text is prefixed, numbers are left as they are");
+
+// ...and the Diagnostics tab's register listing: a note typed like a formula is not run either
+{
+  const ws = el._hass.callWS; let regBlob = null;
+  el._hass.callWS = async (m) => m.type === "homepower/device/scan" ? { holding: { 10001: 5 }, input: {}, order: "big", names: {} }
+    : m.type === "homepower/device/register_notes" ? { notes: { 10001: "=cmd|' /C calc'!A0" } } : ws(m);
+  URL.createObjectURL = (b) => { regBlob = b; return "blob:r"; };
+  await el._showRegisters(dev.device_id);
+  URL.createObjectURL = realUrl; el._hass.callWS = ws;
+  const line = (await regBlob.text()).split("\n")[1];
+  check(line.endsWith(`"'=cmd|' /C calc'!A0"`) && line.startsWith(`"10001"`), "register CSV: a note like a formula is prefixed: " + line);
+}
 
 process.exit(failures ? 1 : 0);

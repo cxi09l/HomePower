@@ -199,6 +199,8 @@ async def main():
     assert set(socks) == {f"e1_socket_{s}_energy" for s in ("kettle", "toaster", "tv", "ebike")}, sorted(socks)
     k = socks["e1_socket_kettle_energy"]
     assert k.translation_key == "socket_energy" and k.translation_placeholders == {"name": "Kettle"} and k.native_value == round(coord.meter.get("sock:kettle_in"), 3) and k.extra_state_attributes["power_w"] == 1500, (k.translation_placeholders, k.native_value)
+    from homeassistant.const import MATCH_ALL                # (its live figures are not recorded: a new attributes row each update)
+    assert MATCH_ALL in k._unrecorded_attributes, k._unrecorded_attributes
     assert socks["e1_socket_tv_energy"].icon == "mdi:television"
     k.__dict__["name"] = "Kettle energy"                                          # as Home Assistant keeps it once worked out
     await must("homepower/socket/save", socket={**mgr.sockets["kettle"], "name": "Big kettle"})

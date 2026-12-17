@@ -49,6 +49,7 @@ async def main():
     hb = S.HomeBattery(coord, entry)
     assert hb.native_value == c["soc"] and hb.extra_state_attributes["homepower"] is True and hb.extra_state_attributes["batteries"][0]["name"] == "A"
     assert S.DailyShare(coord, entry, "self_consumption").native_value is None     # no solar yet: unknown, not 0
+    assert S.DailyShare(coord, entry, "cheap_share").state_class == "measurement"   # long-term statistics kept (#580)
 
     # --- scenes: defaults exist, apply sets flags, a scene with limits changes settings
     assert {"Normal", "Holiday", "Storm coming", "Hands off"} <= set(mgr.scenes)
@@ -173,6 +174,7 @@ async def main():
     item = {i["key"]: i for i in coord.view()["setup"]}["grid"]
     assert not item["ok"] and "nothing from sensor.not_there just now" in item["detail"] and item["target"] == "settings", item
     assert "(see the Settings tab)" in item["detail"], item                 # where that source is set up (#539)
+    assert item["setting"] == "grid_import_entity", item                    # Fix opens the sub-tab holding it (#591)
     assert coord.view()["grid_silent"] == ["sensor.not_there"]
     coord.apply_settings({"grid_import_entity": "sensor.my_grid", "grid_order": "battery,glow"})   # A is the house meter, offline
     coord._snap.devices["a"].actual = None
@@ -184,6 +186,7 @@ async def main():
     await coord._async_update_data()
     assert coord.last_grid is None and coord.grid_silent == ["A"], coord.grid_silent     # the sensor is not in the order: not named
     assert {i["key"]: i for i in coord.view()["setup"]}["grid"]["target"] == "inverters"
+    assert {i["key"]: i for i in coord.view()["setup"]}["grid"]["setting"] == ""          # (a setting is named only for Settings, #591)
     # every kind of source is named while silent: IHD-tab readers, a Glow display, an EcoFlow cloud figure (#539)
     from types import SimpleNamespace as _NS
     none = lambda *a, **k: None
@@ -239,6 +242,22 @@ async def main():
     cheap = sum(1 for x in pv["prices"] if x["cheap"])
     assert len(pv["prices"]) == 48 and cheap == 16, (len(pv["prices"]), cheap)          # 3 h + 3 h + 2 h of half-hours
     json.dumps(pv)
+    assert len(pv["cheap"]) == 16 and {x["start"] for x in pv["cheap"]} == {x["start"] for x in pv["prices"] if x["cheap"]}, pv["cheap"]
+    # a "price now" sensor (a Glow's rate) and the cheap window typed in, no prices typed: only the half-hour now has a price,
+    # but the cheap window's half-hours are still listed, for the plan calendar (#584)
+    hass.states.async_set("sensor.rate_now", "0.28", {"unit_of_measurement": "GBP/kWh"})
+    coord.apply_settings({"price_peak": None, "price_offpeak": None, "offpeak_start": "23:30", "offpeak_end": "07:30", "offpeak_extra": "",
+                          "rates_entity": "sensor.rate_now"})
+    pv = coord.preview_view(48)
+    assert len(pv["prices"]) == 1 and len(pv["cheap"]) == 32, (len(pv["prices"]), len(pv["cheap"]))     # 8 h a night, two nights
+    from custom_components.homepower.core.plan_calendar import CHEAP, plan_events
+    assert sum(1 for e in plan_events(pv, {}) if e.summary == CHEAP) in (2, 3)        # (a night now running is cut by the look-ahead)
+    chk = {i["key"]: i for i in coord.view()["setup"]}["prices"]                    # ...and the setup check says so
+    assert not chk["ok"] and "Only the price right now is known" in chk["detail"], chk
+    coord.apply_settings({"rates_entity": "", "offpeak_start": "", "offpeak_end": ""})
+    assert coord.preview_view(24)["cheap"] == []                                     # no window: none
+    chk = {i["key"]: i for i in coord.view()["setup"]}["prices"]
+    assert not chk["ok"] and chk["detail"].startswith("Pick a rates sensor"), chk    # nothing at all
 
     # --- reserve role is saved and reaches the engine; control test result is remembered
     await mgr.save_device({**mgr.devices["a"], "role": "reserve", "control_enabled": True})

@@ -38,6 +38,8 @@ must("one battery: its charge, power, mode and why", /71%/.test(h1) && /Charging
 two.setConfig({ battery: "Shed", title: "Shed battery" });
 h1 = two.shadowRoot.innerHTML;
 must("found by name; offline and monitor-only say so", /Shed battery/.test(h1) && /Offline/.test(h1) && /monitor-only/.test(h1) && /class="top off"/.test(h1), h1.slice(0, 400));
+two.setConfig({ battery: " garden x1 " });
+must("found by name in any case", /<h2>Garden X1<\/h2>/.test(two.shadowRoot.innerHTML), two.shadowRoot.innerHTML.slice(0, 300));
 two.setConfig({ battery: "Nope" });
 must("an unknown battery is named in the message", /No HomePower battery called “Nope”/.test(two.shadowRoot.innerHTML));
 two.setConfig({ battery: "x1" });
@@ -47,8 +49,16 @@ two.hass = { states: { "sensor.homepower_home_battery": { ...one, last_updated: 
 must("one battery online with no power figure: a dash, not Idle (#551)", /<b>–<\/b><span>now \(no power reading\)<\/span>/.test(two.shadowRoot.innerHTML) && !/Idle/.test(two.shadowRoot.innerHTML), two.shadowRoot.innerHTML.slice(0, 800));
 el.hass = { states: { "sensor.homepower_home_battery": { ...sensor, last_updated: "t9", attributes: { ...sensor.attributes, batteries: [{ name: "Old", soc: 50, power_w: 0, online: true, stale: true }] } } } };
 must("all batteries: the flow is labelled now; a stale battery says so (through the translations)", /<span>now<\/span>/.test(el.shadowRoot.innerHTML) && /50% · 0 W \(stale\)/.test(el.shadowRoot.innerHTML), el.shadowRoot.innerHTML.slice(0, 1500));
+// one battery's card: stale readings are said so too, not shown as if live
+el.setConfig({ battery: "Old" });
+must("one battery: stale readings are said so", /Readings stale: showing the last good read/.test(el.shadowRoot.textContent), el.shadowRoot.textContent);
+el.hass = { states: { "sensor.homepower_home_battery": { ...sensor, last_updated: "t10", attributes: { ...sensor.attributes, batteries: [{ name: "Old", soc: 50, power_w: 0, online: true, stale: false }] } } } };
+must("and not when they are fresh", !/Readings stale/.test(el.shadowRoot.textContent));
+el.setConfig({});
 // no battery reading: no flow, never "Idle 0 W" (#544)
 el.hass = { states: { "sensor.homepower_home_battery": { ...sensor, last_updated: "t10", attributes: { ...sensor.attributes, soc: null, stored_kwh: null, flow_w: null,
   batteries: [{ name: "Shed", soc: null, power_w: null, online: false }] } } } };
 must("no battery reading: the flow is a dash, not Idle 0 W", /<b>–<\/b><span>now \(no battery reading\)<\/span>/.test(el.shadowRoot.innerHTML) && !/Idle/.test(el.shadowRoot.innerHTML), el.shadowRoot.innerHTML.slice(0, 1500));
+const entry = (w.customCards || []).find((c) => c.type === "homepower-card");
+must("listed in the card picker, with a preview", !!entry && entry.preview === true && !!entry.name, JSON.stringify(entry));
 process.exit(failures ? 1 : 0);

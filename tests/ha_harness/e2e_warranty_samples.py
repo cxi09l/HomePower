@@ -5,7 +5,7 @@ import os, sys
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "tests")]
 import asyncio, json, tempfile
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from types import MappingProxyType, SimpleNamespace
 import conftest  # noqa
 import _harness  # noqa: F401 - Python 3.12+ server shutdown (see _harness.py)
@@ -95,6 +95,11 @@ async def main():
     assert entry.options["bad_data"] == "Studio: 20-11-2026 13:00 to 03-12-2026 # faulty\nother: 01-12-2026 to 02-12-2026", entry.options
     assert "Studio: from 01-02-2025, 10 years" in w()
     await mgr.save_device({"device_id": "old", "name": "Workshop", **conn_dev})
+    # a line naming it by part of its name follows a rename too; one by its id stays as written (#566)
+    await mgr.save_device({"device_id": "old", "name": "Old Workshop", **conn_dev})
+    update(entry, {**entry.options, "bad_data": "workshop: 20-11-2026 to 03-12-2026\nold: 01-12-2026 to 02-12-2026"})
+    await mgr.save_device({"device_id": "old", "name": "Workshop", **conn_dev})
+    assert entry.options["bad_data"] == "Workshop: 20-11-2026 to 03-12-2026\nold: 01-12-2026 to 02-12-2026", entry.options
     # renamed to a name a line cannot start with: its lines go by its id, and still read
     await mgr.save_device({"device_id": "b", "name": "Barn: east", **conn_dev})
     assert f"# b: from {today:%d-%m-%Y}" in w() and "Barn" not in w(), w()
@@ -135,6 +140,11 @@ async def main():
     r = await call(settings={"bad_data": "ghost: 20-11-2026 to 03-12-2026"})
     assert r[0] == "err" and "bad data: no battery is called 'ghost'" in r[2], r
     r = await call(settings={"bad_data": "barn: 20-11-2026 to 03-12-2026 13:00 # faulty"})
+    assert r[0] == "ok", r
+    # part of a battery's name, as whole words, is that battery when only one has it (#566)
+    r = await call(settings={"bad_data": "work: 20-11-2026 to 03-12-2026"})
+    assert r[0] == "err" and "no battery is called 'work'" in r[2], r
+    r = await call(settings={"bad_data": "unit: 20-11-2026 to 03-12-2026"})      # (the battery called "Unit: 2")
     assert r[0] == "ok", r
     # a line saved before, for a battery since removed, does not stop the settings saved with it being saved again
     update(entry, {**entry.options, "warranty": "Gone: 30 MWh", "bad_data": "gone: 20-11-2026 to 21-11-2026"})

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import calendar
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any
@@ -126,12 +127,13 @@ def has_line(text: str, names: set[str]) -> bool:
     return any(line_who(x) in names for x in str(text or "").splitlines())
 
 
-def renamed(text: str, old: str, new: str) -> str:
-    """The lines (notes too) for a battery that was renamed, under its new name."""
+def renamed(text: str, old: str, new: str, also: Callable[[str], bool] | None = None) -> str:
+    """The lines (notes too) for a battery that was renamed, under its new name; `also`: a line naming it another way (part
+    of its old name, #566) follows too."""
     out = []
     for x in str(text or "").splitlines():
         m = _HEAD.match(x.lstrip().lstrip("#"))
-        if m and m["who"].strip().lower() == old.lower():
+        if m and (m["who"].strip().lower() == old.lower() or (also is not None and also(m["who"].strip()))):
             pre = x[: len(x) - len(x.lstrip())] + ("# " if x.lstrip().startswith("#") else "")
             x = f"{pre}{new}: {m['rest']}"
         out.append(x)

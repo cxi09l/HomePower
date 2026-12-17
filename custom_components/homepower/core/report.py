@@ -129,12 +129,15 @@ def window_drift(cfg_start: time | None, cfg_end: time | None, seen_start: time 
             f"to {f(cfg_start)}-{f(cfg_end)}. Update the cheap-rate hours in Settings if that is right.")
 
 
-def startup_summary(restored: dict[str, int], unreachable: list[str]) -> str:
-    """One line after a restart: what HomePower picked up again, and which batteries it could not reach."""
+def startup_summary(restored: dict[str, int], unreachable: list[str], later: list[str] | None = None) -> str:
+    """One line after a restart: what HomePower picked up again, and which batteries it could not reach (`later`: those of
+    them that have answered since, so the line still read later does not say a battery working now is out of reach)."""
     bits = [f"{n} {what}" for what, n in restored.items() if n]
     text = "Started. Restored " + (", ".join(bits) if bits else "nothing to restore (a fresh start)") + "."
     if unreachable:
         text += " Could not reach: " + ", ".join(unreachable) + "."
+    if later:
+        text += f" {', '.join(later)} did not answer at the start but {'has' if len(later) == 1 else 'have'} since."
     return text
 
 

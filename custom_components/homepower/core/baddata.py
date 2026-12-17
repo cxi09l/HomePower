@@ -76,17 +76,29 @@ def parse(text: str) -> list[Period]:
     return out
 
 
+def who_is(who: str, names: dict[str, str]) -> str | None:
+    """The battery (device id) a line by battery names (`names`: device id -> name): its id or its name, any case; else the
+    one battery whose name has it as whole words ("X1" for "Anker X1") (#566). None: no battery, or more than one."""
+    typed = who.strip().lower()
+    if not typed:
+        return None
+    exact = {k.lower(): k for k in names} | {v.lower(): k for k, v in names.items() if v}
+    if typed in exact:
+        return exact[typed]
+    part = re.compile(rf"(?<!\w){re.escape(typed)}(?!\w)")
+    found = [k for k, v in names.items() if v and part.search(v.lower())]
+    return found[0] if len(found) == 1 else None
+
+
 class BadData:
     """The periods, matched to batteries: asked whether a battery's day or week touches one."""
 
     def __init__(self, periods: list[Period] | None = None, names: dict[str, str] | None = None) -> None:
-        """`names`: device id -> name. A period names a battery by its id or its name (any case)."""
+        """`names`: device id -> name. A period names a battery by its id or its name (any case), or part of its name (who_is)."""
         self.by_did: dict[str, list[Period]] = {}
         self.unmatched: list[str] = []
-        lookup = {k.lower(): k for k in (names or {})}
-        lookup.update({v.lower(): k for k, v in (names or {}).items() if v})
         for p in periods or []:
-            did = lookup.get(p.who.lower())
+            did = who_is(p.who, names or {})
             if did is None:
                 self.unmatched.append(p.who)
             else:

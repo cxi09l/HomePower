@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import time as _time
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 from .anker_app import Plan, Slot, hhmm
@@ -318,8 +318,18 @@ class Battery:
                 a, b = t.times
                 slot = Slot(a, b, "charge", t.limit_w or 0, t.soc) if t.charge else Slot(a, b, "discharge", t.home_w, None)
                 once = t.once
-                soon = once is not None and today is not None and 0 <= (once - today).days < 7
-                for d in [once.weekday()] if once is not None and soon else t.days:
+                if once is not None:
+                    # a one-off task: by its date, its part after midnight too, and only within the seven days from today
+                    # (one that started yesterday still has today's part; one six days on does not spill onto today)
+                    if today is None:
+                        continue
+                    off = (once - today).days
+                    parts = [(off, a, b if b > a else 1440)] + ([(off + 1, 0, b)] if b <= a and b else [])
+                    for o, x, y in parts:
+                        if 0 <= o < 7:
+                            days[(today.weekday() + o) % 7].append(Slot(x, y, slot.mode, slot.power_w, slot.soc))
+                    continue
+                for d in t.days:
                     if b > a:
                         days[d].append(slot)
                     else:                           # (crosses midnight: its end is the next day's)
@@ -355,6 +365,8 @@ def _spans(t: Task, a: int, b: int, today: date) -> list[tuple[int, int, int]]:
     """(weekday, start, end) the task covers; one crossing midnight goes on into the next day. A one-off task: the weekday of
     its date, unless that has passed."""
     out = []
+    if t.once is not None and t.once == today - timedelta(days=1) and b <= a and b:
+        out.append((today.weekday(), 0, b))       # a one-off task from yesterday still running past midnight: today's part (#599)
     for d in t.days or ([t.once.weekday()] if t.once is not None and t.once >= today else []):
         if b > a:
             out.append((d, a, b))
@@ -401,7 +413,10 @@ def change(bat: Battery, index: int, raw: dict[str, Any], today: date | None = N
         raise ValueError("the task must start before it ends (it cannot run on past midnight)")
     soc = limit = None
     if old.charge:
-        soc, limit = int(raw.get("soc") or 0), int(raw.get("limit_w") or 0)
+        try:            # a whole number each (a box left with 50.5 or text in it: said in words, not as Python's int() error)
+            soc, limit = (int(float(raw.get(k) or 0)) for k in ("soc", "limit_w"))
+        except (TypeError, ValueError, OverflowError) as err:
+            raise ValueError("the level to charge to and the grid charging limit must be numbers") from err
         if not 1 <= soc <= 100:
             raise ValueError("the level to charge to must be 1 to 100 %")
         if not 0 <= limit <= 20000:

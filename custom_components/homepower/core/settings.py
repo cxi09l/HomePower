@@ -143,8 +143,10 @@ def parse_windows(v: str, same_ok: bool = False) -> list[tuple[time, time]]:
         if len(bits) != 2:
             raise SettingsError(f"'{part}' is not a time range (HH:MM-HH:MM)")
         a, b = _t(bits[0].strip()), _t(bits[1].strip())
-        if a is None or b is None or (a == b and not same_ok):
+        if a is None or b is None:
             raise SettingsError(f"'{part}' is not a time range (HH:MM-HH:MM)")
+        if a == b and not same_ok:
+            raise SettingsError(f"'{part}' starts and ends at the same time: give the hours it covers, such as 00:30-05:30")
         out.append((a, b))
     return out
 
@@ -238,6 +240,9 @@ def clean(raw: dict[str, Any]) -> dict[str, Any]:
         raise SettingsError("full_charge_days must be 0-365 days")
     if "voltage_high" in out and not 200 <= out["voltage_high"] <= 300:
         raise SettingsError("voltage_high must be 200-300 V")
+    if out.get("weather_entity") and not out["weather_entity"].startswith("weather."):
+        # read through the weather.get_forecasts action, which only a weather entity has: anything else silently gave nothing
+        raise SettingsError("tomorrow's forecast comes from a weather entity (weather.*); a temperature sensor goes in the box below it")
     if out.get("voltage_entity") and not out["voltage_entity"].startswith("sensor."):
         raise SettingsError("the grid voltage comes from a sensor (sensor.*)")
     if out.get("divert_power_entity") and out["divert_power_entity"].split(".", 1)[0] not in ("number", "input_number"):
@@ -269,6 +274,9 @@ def clean(raw: dict[str, Any]) -> dict[str, Any]:
         for k in ("price_dear", "export_price_dear"):
             if k in out and out[k] is not None and not out["dear_windows"]:
                 raise SettingsError("a peak-rate price needs the peak hours too (e.g. 16:00-19:00)")
+    if "cooldown_s" in out and out["cooldown_s"] > 3600:
+        # the wait before a battery's command is changed again: a slip of a few zeros would stop HomePower steering at all
+        raise SettingsError("cooldown_s must be 0-3600 seconds (an hour at most)")
     if "offline_after_min" in out and not 1 <= out["offline_after_min"] <= 1440:
         raise SettingsError("offline_after_min must be 1-1440 minutes")
     if "forecast_use_pct" in out and not 0 <= out["forecast_use_pct"] <= 200:

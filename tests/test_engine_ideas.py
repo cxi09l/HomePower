@@ -28,6 +28,8 @@ def test_rest_level_while_away():
     assert not any("rest level" in n for n in res.notes)                          # at home: the goal's own target
     res = compute(world([dev(soc=60.0)], settings=Settings(import_limit_w=None, away_rest_pct=55), away=True))
     assert "a" not in res.wants or res.wants["a"].mode is not Mode.CHARGE        # already above the rest level: no charging
+    res = compute(world([dev()], settings=Settings(import_limit_w=None, away_rest_pct=55), away=True, away_long=False))
+    assert not any("rest level" in n for n in res.notes)                          # away, but not for long yet (#608): its own target
 
 
 def test_cold_battery_is_held_or_slowed():

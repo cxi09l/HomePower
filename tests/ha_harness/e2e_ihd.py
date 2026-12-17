@@ -349,6 +349,14 @@ async def main():
     r = await call("homepower/ihd/glow/save", username=fake.username, password="secret")
     assert "could not reach" in r[2], r
     fake.status.pop("auth")
+    real_auth = glow_api.GlowApiClient.authenticate          # Hildebrand not reachable at all: said once, not twice
+
+    async def unreachable(self):
+        raise glow_api.GlowConnectionError("could not reach Hildebrand: Cannot connect to host")
+    glow_api.GlowApiClient.authenticate = unreachable
+    r = await call("homepower/ihd/glow/save", username=fake.username, password="secret")
+    glow_api.GlowApiClient.authenticate = real_auth
+    assert r[0] == "err" and r[2].count("could not reach") == 1, r
     print("login    : refused later -> stops asking; saved again (password kept); wrong, empty and bad prefixes refused")
 
     # ---- an account that cannot be read: tried again in 5 minutes

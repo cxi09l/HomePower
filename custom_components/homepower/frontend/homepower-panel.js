@@ -7,7 +7,7 @@ const V = new URL(import.meta.url).search;
 // page its tag, and a page whose tag differs reloads itself (see _checkVersion).
 const MY_TAG = new URLSearchParams(V).get("v") || "";
 const LIVE_FRESH_MS = 60000;      // live updates come every cycle (10 s): none for this long and the page has no current reading
-const FILES = ["overview", "charts", "schedules", "inverters", "details", "plan", "insights", "diag", "settings", "history", "flow", "meters", "sockets", "ihd"];
+const FILES = ["overview", "charts", "schedules", "inverters", "details", "plan", "insights", "diag", "settings", "history", "flow", "meters", "sockets", "ihd", "help"];
 // The parts are fetched in the background: the panel element exists at once and shows a loading page with the sidebar
 // button, instead of Home Assistant showing a blank page until every file has arrived.
 let U, MODES, SERIES, DAYS, esc, fmtW, fmtKwh, slug, CSS, _t, en;
@@ -136,8 +136,11 @@ class HomePowerPanel extends HTMLElement {
     this._parts = true;
     this._render();                                  // the page with 'Loading' until the data arrives, never a blank one
     await this._reload(first);
-    if (this._loaded) this._subscribe();             // otherwise the retry in _tick subscribes once a load works
-    this._timer = setInterval(() => this._tick(false), 2000);
+    // Detached while that load ran: nothing starts now (connectedCallback does it on the way back). Attached again meanwhile:
+    // connectedCallback already started the timer, so a second one is not started beside it.
+    if (!this.isConnected) return;
+    if (this._loaded) this._subscribeIfNeeded();     // otherwise the retry in _tick subscribes once a load works
+    if (!this._timer) this._timer = setInterval(() => this._tick(false), 2000);
   }
 
   _subscribe() {
@@ -195,10 +198,10 @@ class HomePowerPanel extends HTMLElement {
     const mins = (this.data.settings || {}).offline_after_min || 5;
     const why = _t("panel.homepower_could_not_read_it_just", { mins });
     const last = r.lv && r.lv.last_read_ok ? ` ${_t("panel.last_good_read", { p0: new Date(r.lv.last_read_ok).toLocaleTimeString(U.loc(), this._tzOpt({ hour: "2-digit", minute: "2-digit", second: "2-digit" })) })}` : "";
-    if (r.online && r.stale) return `<span class="chip warn" title="${esc(why + last)}">${_t("panel.readings_stale")}</span>`;
+    if (r.online && r.stale) return `<span class="chip warn" title="${esc(why + last)}">${_t("panel.readings_stale")}</span>${U.helpLink("offline")}`;
     if (r.online) return `<span class="chip">${_t("panel.online")}</span>`;
     if (r.waiting) return `<span class="chip warn" title="${esc(why)}">${_t("panel.waiting_for_readings")}</span>`;
-    return `<span class="chip bad">${_t("panel.offline")}</span>`;
+    return `<span class="chip bad">${_t("panel.offline")}</span>${U.helpLink("offline")}`;
   }
 
   // A power entity in W: a kW sensor read as it stands would show 1000 times too small (the server scales it the same way).
@@ -322,7 +325,7 @@ class HomePowerPanel extends HTMLElement {
     const app = this.shadowRoot.getElementById("app");
     if (!app) return;
     this._lastRender = Date.now();
-    const tabs = [["overview", "mdi:view-dashboard", _t("panel.overview")], ["flow", "mdi:home-lightning-bolt-outline", _t("panel.flow")], ["plan", "mdi:target", _t("panel.plan")], ["schedules", "mdi:calendar-clock", _t("panel.schedules")], ["inverters", "mdi:home-battery", _t("panel.inverters")], ["meters", "mdi:meter-electric", _t("panel.meters")], ["ihd", "mdi:home-analytics", _t("panel.ihd")], ["sockets", "mdi:power-socket-uk", _t("panel.sockets")], ["insights", "mdi:chart-line", _t("panel.insights")], ["settings", "mdi:cog", _t("panel.settings")], ["diagnostics", "mdi:stethoscope", _t("panel.diagnostics")]];
+    const tabs = [["overview", "mdi:view-dashboard", _t("panel.overview")], ["flow", "mdi:home-lightning-bolt-outline", _t("panel.flow")], ["plan", "mdi:target", _t("panel.plan")], ["schedules", "mdi:calendar-clock", _t("panel.schedules")], ["inverters", "mdi:home-battery", _t("panel.inverters")], ["meters", "mdi:meter-electric", _t("panel.meters")], ["ihd", "mdi:home-analytics", _t("panel.ihd")], ["sockets", "mdi:power-socket-uk", _t("panel.sockets")], ["insights", "mdi:chart-line", _t("panel.insights")], ["settings", "mdi:cog", _t("panel.settings")], ["diagnostics", "mdi:stethoscope", _t("panel.diagnostics")], ["help", "mdi:help-circle-outline", _t("panel.help")]];
     if (this._loaded) this._rememberTab(tabs.map((x) => x[0]));
     let body = "";
     try {
@@ -338,6 +341,7 @@ class HomePowerPanel extends HTMLElement {
       else if (this.tab === "plan") body = this._planView();
       else if (this.tab === "insights") body = this._insightsView();
       else if (this.tab === "diagnostics") body = this._diagView();
+      else if (this.tab === "help") body = this._helpView();
       else body = this._settingsView();
     } catch (e) {
       // A drawing error must never leave a blank page (it would repeat on every refresh): say what failed, keep the tabs usable.
@@ -356,10 +360,12 @@ ${esc(where)}</pre></div>`;
       ${!paused && (this.data.settings || {}).dry_run ? `<div style="background:#2563eb;color:#fff;padding:10px 20px;font-weight:500">${_t("panel.test_run_homepower_works_out_its")}</div>` : ""}
       ${this._staleTag ? `<div style="background:#2563eb;color:#fff;padding:10px 20px;font-weight:500;display:flex;gap:12px;align-items:center;flex-wrap:wrap">${_t("panel.homepower_has_been_updated_this_page")} <button class="btn sm" data-act="reload-page">${_t("panel.reload_now")}</button></div>` : ""}
       ${this._updateStrip()}
-      ${paused ? `<div style="background:#b45309;color:#fff;padding:10px 20px;font-weight:500">${_t("panel.homepower_is_paused_it_is_only")}</div>` : ""}
-      <nav>${tabs.map(([k, i, l]) => `<button class="${this.tab === k ? "on" : ""}" data-tab="${k}"><ha-icon icon="${i}"></ha-icon>${l}</button>`).join("")}</nav>
+      ${paused ? `<div style="background:#b45309;color:#fff;padding:10px 20px;font-weight:500">${_t("panel.homepower_is_paused_it_is_only")} ${U.helpLink("pause", true)}</div>` : ""}
+      <nav>${tabs.map(([k, i, l]) => k === "help"      // Help: its icon alone, at the end, so twelve tabs still fit a laptop's width
+        ? `<button class="${this.tab === k ? "on" : ""}" style="margin-left:auto" data-tab="${k}" title="${l}" aria-label="${l}"><ha-icon icon="${i}"></ha-icon></button>`
+        : `<button class="${this.tab === k ? "on" : ""}" data-tab="${k}"><ha-icon icon="${i}"></ha-icon>${l}</button>`).join("")}</nav>
       <main>${body}</main>`;
-    if (html === this._lastHtml) { if (this.tab === "flow") this._flowPatch(); return; }   // Flow: the figures change in place
+    if (html === this._lastHtml) { if (this.tab === "flow") this._flowFigures(); return; }   // Flow: the figures change in place
     this._lastHtml = html;
     // A header button (Pause, Backup, Away, Safe) redraws the page: keep what was typed into Settings and not yet saved.
     // (Not in the sub-tab just saved (_keepExcept): it shows what was saved, as the backend tidied it.)
@@ -385,7 +391,15 @@ ${esc(where)}</pre></div>`;
     for (const [id, v] of apTyped) { const e = app.querySelector("#" + id); if (e) { if (e.type === "checkbox") e.checked = v; else e.value = v; } }
     const mb = app.querySelector("ha-menu-button");
     if (mb) { mb.hass = this._hass; mb.narrow = this._narrow; }
-    if (this.tab === "flow") this._flowPatch();
+    if (this.tab === "flow") this._flowFigures();
+  }
+
+  // Flow's figures, put in place on every update: an error there is reported once and leaves the last figures, as a drawing
+  // error does (it must not escape into the update that brought the reading).
+  _flowFigures() {
+    try { this._flowPatch(); } catch (e) {
+      if (String(e) !== this._lastFlowError) { this._lastFlowError = String(e); console.error("HomePower: could not update the Flow figures", e); }
+    }
   }
 
   _color(i) { return SERIES[i % SERIES.length]; }
@@ -696,6 +710,9 @@ ${esc(where)}</pre></div>`;
         if (!(await this._call({ type: "homepower/device/delete", device_id: id }))) return;          // e.g. "could not be handed back": say so, do not close
         await this._reload(); return this._closeModal();
       case "settings-sub": return this._settingsSub(id);
+      case "faq": return this._helpToggle(id);
+      case "help": return this._helpShow(id);
+      case "help-go": return this._helpGo(id, t.dataset.sub);
       case "save-settings": {     // one sub-tab's settings (id), saved on their own
         const msg = this.shadowRoot.getElementById(`g-msg-${id}`);
         const named = (m) => String(m).replace(/\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/g, (k) => {     // a setting's key in an error: shown as its label
@@ -751,6 +768,7 @@ ${esc(where)}</pre></div>`;
         return this._render();
       }
       case "goto-tariff": this.tab = "settings"; this._settingsSub("prices"); this._render(); return this._tabLoad();
+      case "open-setting": return this._openSetting(t.dataset.k);
       case "tariff-preset": {
         const r = this.shadowRoot;
         r.getElementById("st-offpeak_start").value = t.dataset.a; r.getElementById("st-offpeak_end").value = t.dataset.b;
@@ -866,6 +884,7 @@ ${esc(where)}</pre></div>`;
   _input(e) {
     if (e.target.id === "sk-ent") this._socketNow();
     if (e.target.id === "s-pw") this._syncSchedForm();
+    if (e.target.id === "help-q") this._helpFilter(e.target.value);
     if (e.target.id === "ps-host") this._ports = { ...(this._ports || {}), host: e.target.value };   // kept across the tab's refresh
     const m = /^wi-(br|bc|ar|ac|ak|as)$/.exec(e.target.id || "");
     if (m) this._whatif = { ...(this._whatif || {}), in: { br: 10, bc: 0, ar: 10, ac: 80, ak: 0, as: 100, ...((this._whatif || {}).in || {}), [m[1]]: +e.target.value } };   // kept across the tab's periodic reload

@@ -273,6 +273,32 @@ async def main():
     coord.async_update_listeners()
     d = dreg.async_get(house_dev.id)
     assert (d.model, d.serial_number, d.sw_version) == ("A17X8", "AZV8E0A1234567890000", "1.2.3.4"), (d.model, d.serial_number, d.sw_version)
+    # HomePower's own device shows the version installed (#579)
+    from custom_components.homepower import VERSION
+    from custom_components.homepower.entity import system_device
+    assert system_device("e1")["sw_version"] == VERSION and VERSION != "0", VERSION
+    # a battery's device page: its firmware once read, and a firmware update followed (#579)
+    import dataclasses
+    from custom_components.homepower.core.models import Actual
+    from custom_components.homepower.entity import battery_identifier
+    bdev = dreg.async_get_or_create(config_entry_id="e1", identifiers={battery_identifier("e1", did)}, name="HomePower battery")
+    st = coord._snap.devices[did]
+    for version in ("v1.5.6", "v1.6.0"):
+        st.actual = dataclasses.replace(st.actual or Actual(online=True, soc=50), online=True, firmware=version)
+        coord.async_update_listeners()
+        assert dreg.async_get(bdev.id).sw_version == version, (dreg.async_get(bdev.id).sw_version, version)
+    st.actual = dataclasses.replace(st.actual, firmware=None)          # a reading without it: the last one stays
+    coord.async_update_listeners()
+    assert dreg.async_get(bdev.id).sw_version == "v1.6.0"
+    from custom_components.homepower import sensor as sensor_mod
+    real_find = sensor_mod.find_device
+    sensor_mod.find_device = lambda *a: (_ for _ in ()).throw(RuntimeError("registry busy"))
+    st.actual = dataclasses.replace(st.actual, firmware="v1.7.0")
+    coord.async_update_listeners()                                        # a failure only leaves the device as it was
+    sensor_mod.find_device = real_find
+    assert dreg.async_get(bdev.id).sw_version == "v1.6.0"
+    coord.async_update_listeners()
+    assert dreg.async_get(bdev.id).sw_version == "v1.7.0"                # ...and is put right on the next update
     conn_before = mgr._meter_srcs["house"][1].client
     await must("homepower/meter/save", meter={**mgr.meters["house"], "channels": [{"key": "ct1", "role": "grid"}, {"key": "ct2", "role": "none"}]})
     assert mgr._meter_srcs["house"][1].client is conn_before        # an edit keeps the meter's one connection
@@ -640,6 +666,7 @@ async def main():
     coord._notify = real_notify
     # another integration set up at the X1's address: named in why it may not answer (it takes one Modbus client, #536)
     from types import SimpleNamespace as _NS
+    from custom_components.homepower.core.sanity import FIXED_IP_HINT
     real_entries = hass.config_entries.async_entries
     x1_ad = next(x for x in coord.adapters if x.config.device_id == "x1")
     hass.config_entries.async_entries = lambda *a, **k: [_NS(domain="anker_x1", title="Anker X1", data={"host": "127.0.0.1", "port": 502}),
@@ -651,8 +678,9 @@ async def main():
     assert "Old Modbus" not in h and "Ignored" not in h, h                   # disabled or ignored: not connecting (#538)
     coord._snap.devices["x1"].actual = None
     assert coord.devices_view()["x1"]["offline_hint"] == h, coord.devices_view()["x1"]     # on its card too, while it is not read
+    assert h.endswith(FIXED_IP_HINT), h                                       # at an IP address: a fixed one suggested (#536)
     hass.config_entries.async_entries = lambda *a, **k: 1 / 0               # (the hint is never worth a failure)
-    assert coord._offline_hint(x1_ad) is None
+    assert "also reads" not in coord._offline_hint(x1_ad) and coord._offline_hint(x1_ad).endswith(FIXED_IP_HINT)
     hass.config_entries.async_entries = real_entries
     others = set(mgr.meters) - {"x1meter"}
     from homeassistant.helpers import entity_registry as er

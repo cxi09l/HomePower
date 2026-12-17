@@ -64,6 +64,10 @@ el.live = { ...el.live, sockets: { ...el.live.sockets, kettle: { ...el.live.sock
 el._lastRender = 0; el._tick(true);
 check(/1\.23 kW/.test(text()), "a live update shows the new figure on the Sockets tab");
 check(el.shadowRoot.querySelectorAll('svg[aria-label="Today by half hour"]').length === 1, "a bar chart for a socket that has used energy");
+check(el.shadowRoot.querySelector('svg[aria-label="The last 2 days"]') && /2 days/.test(text()), "its days: how many");
+el.live = { ...el.live, sockets: { ...el.live.sockets, kettle: { ...el.live.sockets.kettle, days: [{ day: "2026-12-01", kwh: 0.6 }] } } };
+el._lastHtml = null; el._render();
+check(el.shadowRoot.querySelector('svg[aria-label="The last day"]') && /1 day/.test(text()) && !/1 days/.test(text()), "one day: '1 day', not '1 days'");
 
 // the Flow chart: each socket by its name (its location under it), then Unallocated; the e-bike's charger is not a branch
 el.tab = "flow"; el._lastHtml = null; el._render(); el._flowPatch();

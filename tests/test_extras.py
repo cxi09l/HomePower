@@ -3,7 +3,7 @@ from datetime import date, time
 
 import pytest
 
-from core.extras import (CarbonLog, CrossLog, FullCharge, VoltageLog, cross_w, divert_power, idle_risen, in_quiet, payback,
+from core.extras import (CarbonLog, CrossLog, FullCharge, VoltageLog, cross_w, divert_power, divert_scale, idle_risen, in_quiet, payback,
                          yearly)
 from core.settings import DEFAULTS, SettingsError, build, clean
 
@@ -170,3 +170,8 @@ def test_extra_settings_default_off_and_validate():
             clean(bad)
     assert build({"quiet_start": "22:00"}).quiet_start is None                # one end alone (a hand-edited save): no quiet hours
     assert build({"quiet_start": "nonsense", "quiet_end": "07:00"}).quiet_end is None
+
+
+def test_divert_scale_works_the_number_out_in_watts():
+    assert divert_scale("W") == 1.0 and divert_scale(None) == 1.0 and divert_scale(" kW ") == 1000.0
+    assert divert_scale("%") is None and divert_scale("A") is None

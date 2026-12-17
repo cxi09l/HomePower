@@ -8,7 +8,7 @@ export default (U) => {
     if (!r) return "";
     const txt = r.hours == null ? _t("overview.not_worked_out_yet_no_usual") : `${r.capped ? _t("overview.more_than") : _t("overview.about")}${r.hours} h`;
     return `<div class="strip"><ha-icon icon="mdi:information"></ha-icon><div><b>${_t("overview.if_the_grid_went_down_now")}</b>
-      <div>${_t("overview.the_batteries_could_run_the_house", { txt, usable_kwh: r.usable_kwh, p0: esc(r.basis) })}</div></div></div>`;
+      <div>${_t("overview.the_batteries_could_run_the_house", { txt, usable_kwh: r.usable_kwh, p0: esc(r.basis) })}</div>${r.assumes_house ? `<div class="hint">${_t("overview.cover_assumes_house")}</div>` : ""}</div></div>`;
   },
 
   _homeBattery() {
@@ -119,7 +119,7 @@ export default (U) => {
       ${!socs ? tile(_t("overview.stored_energy"), "–", _t("overview.no_battery_reading"), "", "mdi:battery-unknown") : tile(_t("overview.stored_energy"), fmtKwh(stored), _t("overview.of", { level, p0: fmtKwh(cap) }) + (socs < ds.length ? ` · ${_t("overview.n_not_reading", { n: ds.length - socs })}` : ""), "", this._levelIcon(level), level < 20 ? U.INK.err : level < 50 ? U.INK.warn : U.INK.ok, "stored")}
       ${tile(_t("overview.grid"), grid == null ? "–" : fmtW(Math.abs(grid)), grid == null ? ((this.live.grid_silent || []).length ? _t("overview.nothing_from_just_now", { p0: this.live.grid_silent.map(esc).join(", ") }) : _t("overview.no_grid_reading_settings_grid_meter")) : Math.abs(grid) < 20 ? _t("overview.balanced") : grid > 0 ? _t("overview.importing") : _t("overview.exporting"), grid == null ? "" : grid > 20 ? U.INK.err : grid < -20 ? U.INK.charge : "", "mdi:transmission-tower", "", "grid")}
       ${tile(_t("overview.batteries_online"), `${online} / ${ds.length}`, _t("overview.reading_directly_from_the_batteries"), "", "mdi:server", online < ds.length ? U.INK.warn : U.INK.ok)}
-      ${this.live.savings ? tile(_t("overview.saved_today"), `${esc(this.live.currency || "£")}${(+this.live.savings.today || 0).toFixed(2)}`, _t("overview.this_month_estimate", { p0: esc(this.live.currency || "£"), p1: (+this.live.savings.month || 0).toFixed(2) }), this.live.savings.today >= 0 ? U.INK.charge : U.INK.err, "mdi:piggy-bank-outline", "", "savings") : ""}
+      ${this.live.savings ? tile(_t("overview.saved_today"), U.fmtMoney(esc(this.live.currency || "£"), this.live.savings.today), _t("overview.this_month_estimate", { p0: "", p1: U.fmtMoney(esc(this.live.currency || "£"), this.live.savings.month) }), Math.round((+this.live.savings.today || 0) * 100) >= 0 ? U.INK.charge : U.INK.err, "mdi:piggy-bank-outline", "", "savings") : ""}
       ${this._solarTile(tile)}
       ${this.live.price_now != null ? tile(_t("overview.price_now"), `${esc(this.live.currency || "£")}${this.live.price_now.toFixed(3)}<small>${_t("overview.kwh")}</small>`, this._dearSub(), this.live.dear && this.live.dear.now ? U.INK.err : "", "mdi:tag-outline", "", "price") : ""}
     </div>`;
@@ -208,7 +208,7 @@ export default (U) => {
     if (lv.awaiting_confirm) chips.push(`<button class="btn sm pri" data-act="confirm-first" data-id="${esc(d.device_id)}" title="${_t("overview.this_battery_s_control_has_not")}">${_t("overview.allow_first_command")}</button>`);
     if (lv.charge_verdict === "unreliable") chips.push(`<span class="chip bad" title="${_t("overview.several_charge_commands_had_no_effect")}">${_t("overview.charge_not_working")}</span>`);
     if ((lv.traces || []).length) chips.push(`<span class="chip" title="${esc(lv.traces.map((t) => _t("overview.peak_w", { p0: fmtDMT(t.at).replace("T", " "), mode: t.mode, p1: t.ok ? _t("overview.reacted_after") + t.reaction_s + " s" : _t("overview.no_effect"), peak_w: t.peak_w })).join("\n"))}">${_t("overview.command_results", { length: lv.traces.length })}</span>`);
-    if (lv.why && !lv.last_error && d.control_enabled !== false && lv.online) chips.push(`<span class="chip warn" title="${esc(lv.why)}">${_t("overview.why_idle", { p0: esc(lv.why.length > 48 ? lv.why.slice(0, 46) + "…" : lv.why) })}</span>`);
+    if (lv.why && !lv.last_error && d.control_enabled !== false && lv.online) chips.push(`<span class="chip warn" title="${esc(lv.why)}">${_t("overview.why_idle", { p0: esc(lv.why.length > 48 ? lv.why.slice(0, 46) + "…" : lv.why) })}</span>${U.helpLink("not-charging")}`);
     if (lv.measured_charge_w) chips.push(`<span class="chip" title="${_t("overview.the_charge_power_this_battery_has")}">${_t("overview.charges_at_measured", { p0: fmtW(lv.measured_charge_w) })}</span>`);
     if ((lv.setting_changes || []).length) chips.push(`<span class="chip" title="${esc(lv.setting_changes.map((c) => `${fmtDay(c.at)}  ${c.key}: ${c.from} → ${c.to}`).join("\n"))}">${_t("overview.settings_changed", { length: lv.setting_changes.length })}</span>`);
     if (this.data.settings.zero_import_device === d.device_id) chips.push(`<span class="chip"><ha-icon icon="mdi:scale-balance" style="--mdc-icon-size:14px"></ha-icon>${_t("overview.zero_import")}</span>`);

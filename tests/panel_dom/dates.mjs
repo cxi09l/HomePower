@@ -54,4 +54,13 @@ await new Promise((r) => setTimeout(r, 300));
 must("the panel takes the user's date format from Home Assistant", U.loc() === "en-US", U.loc());
 el.hass = { ...el._hass, locale: { language: "en", date_format: "DMY" } };
 must("...and follows a change", U.loc() === "en-GB", U.loc());
+// money: the minus before the currency, and a loss of under half a penny is no loss
+must("money is written with its sign first", U.fmtMoney("£", -0.25) === "−£0.25" && U.fmtMoney("£", 1.5) === "£1.50" && U.fmtMoney("€", -1234.567) === "−€1234.57");
+must("a tiny loss is £0.00, not £-0.00", U.fmtMoney("£", -0.004) === "£0.00" && U.fmtMoney("£", null) === "£0.00" && U.fmtMoney("£", "x") === "£0.00");
+el.live = { ...el.live, savings: { today: -0.31, month: -2 }, currency: "£" }; el.tab = "overview"; el._lastHtml = null; el._render();
+must("Overview's saving today below zero: −£0.31", el.shadowRoot.textContent.includes("−£0.31") && el.shadowRoot.textContent.includes("This month −£2.00") && !el.shadowRoot.textContent.includes("£-"),
+  (el.shadowRoot.textContent.match(/.{20}£.{20}/g) || []).join(" | "));
+el.live = { ...el.live, savings: { today: -0.004, month: 1 } }; el._lastHtml = null; el._render();
+const pig = [...el.shadowRoot.querySelectorAll(".tile")].find((t) => t.textContent.includes("£0.00"));
+must("a loss under half a penny: £0.00, not in the colour of a loss", pig && !pig.innerHTML.includes(U.INK.err), pig && pig.innerHTML.slice(0, 300));
 process.exit(failures ? 1 : 0);

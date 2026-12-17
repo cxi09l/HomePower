@@ -16,6 +16,9 @@ from .core.alarm_help import explain
 from .core.octopus_live import REGION_NAMES as OCTOPUS_REGIONS
 from .core.device_details import pack_fields
 from .core.models import Actual, battery_pv_used
+
+# said with the cover figure while a battery counted is not marked as powering the house in a power cut (#609)
+ASSUMES_HOUSE = "assuming the batteries can power the house in a power cut (a plug-in battery powers only its backup sockets)"
 from .core.preview import find_conflicts, preview as build_preview
 from .core.report import ecoflow_report, hw_report_due
 from .core.sanity import explain_idle
@@ -92,6 +95,7 @@ class ReportsMixin:
         _log_failure: Any
         _price_now: Any
         _price_slots: Any
+        _cheap_spans: Any
         _rates: Any
         octopus_lines: Any
         _unit: Any
@@ -151,12 +155,14 @@ class ReportsMixin:
         """How long the batteries could run the house if the grid went down now: the usable energy (above each battery's
         minimum) against the usual household load for the coming hours, or the current load if that is not learned yet.
         Ignores solar, so it is the cautious figure."""
-        now, wh, n = dt_util.now(), 0.0, 0
+        now, wh, n, plug = dt_util.now(), 0.0, 0, False
         for a in self.adapters:
             act = self.shown_actual(a.config.device_id)       # a battery read a moment ago still counts
             if act and act.online and act.soc is not None:
-                wh += max(0.0, act.soc - a.config.caps.min_soc) / 100 * a.config.caps.capacity_wh
+                wh += max(0.0, min(100.0, act.soc) - a.config.caps.min_soc) / 100 * a.config.caps.capacity_wh     # (as the total does)
                 n += 1
+                # in a power cut a plug-in battery powers only its own backup sockets unless they power the house (#609)
+                plug = plug or not a.config.extra.get("backup_powers_house")
         if not n:
             return None
         hours: float | None
@@ -179,14 +185,16 @@ class ReportsMixin:
             now_w = self._house_load(acts, self.last_grid, self._solar_total(acts) or 0.0)
             basis = "the load right now"
             hours = wh / now_w if now_w and now_w > 0 else None
-        return {"usable_kwh": round(wh / 1000, 1), "hours": None if hours is None else round(min(hours, 72.0), 1),
-                "capped": bool(hours is not None and hours >= 72), "basis": basis}
+        # (rounded as Overview's total usable is shown, to 0.01 then 0.1, so the two figures side by side agree)
+        return {"usable_kwh": round(round(wh / 1000, 2), 1), "hours": None if hours is None else round(min(hours, 72.0), 1),
+                "capped": bool(hours is not None and hours >= 72), "basis": basis, "assumes_house": plug}
 
     def _cover_text(self) -> str:
         r = self.readiness()
         if not r or r["hours"] is None:
             return ""
-        return f" About {'more than ' if r['capped'] else ''}{r['hours']:g} h of cover left at {r['basis']}, ignoring solar."
+        return (f" About {'more than ' if r['capped'] else ''}{r['hours']:g} h of cover left at {r['basis']}, ignoring solar"
+                + (f", {ASSUMES_HOUSE}." if r.get("assumes_house") else "."))
 
     def whatif(self, days: int, base: dict[str, Any], alt: dict[str, Any]) -> dict[str, Any]:
         """Replay the recorded house load and solar with two different sets of battery settings (core/whatif.py)."""
@@ -212,9 +220,10 @@ class ReportsMixin:
         s, items = self.settings, []
         dismissed: set[str] = getattr(self.manager, "setup_dismissed", set())     # hidden from Overview by the user (#243)
 
-        def add(key: str, ok: bool, title: str, detail: str = "", action: str = "", target: str = "") -> None:
+        def add(key: str, ok: bool, title: str, detail: str = "", action: str = "", target: str = "", setting: str = "") -> None:
+            # setting: for a fix in Settings, the setting it is about, so the panel opens the sub-tab holding it
             items.append({"key": key, "ok": bool(ok), "title": title, "detail": detail, "action": action, "target": target,
-                          "dismissed": key in dismissed})
+                          "setting": setting if target == "settings" else "", "dismissed": key in dismissed})
 
         add("batteries", bool(self.adapters), "At least one battery added", "" if self.adapters else "Add your first battery.", "tab", "inverters")
         for a in self.adapters:
@@ -240,25 +249,31 @@ class ReportsMixin:
                 add(f"first:{did}", ok, f"{a.config.name}: first command allowed", "" if ok else
                     "Press 'Allow first command' on its card (or pass Test control). This battery's control has not been proven yet.", "tab", "overview")
         rates = self._rates()
-        add("prices", rates is not None, "Electricity prices known", "" if rates is not None else
-            "Pick a rates sensor or type your standard and cheap rate.", "tab", "settings")
+        # known ahead, not only now: a "price now" sensor (a Glow's rate) with no rates typed prices the half-hour now alone, and
+        # goals and the plan then have nothing to choose from (#584)
+        now = dt_util.now()
+        ahead = rates is not None and len(rates.slots_between(now, now + timedelta(hours=24))) > 1
+        add("prices", ahead, "Electricity prices known", "" if ahead else
+            "Pick a rates sensor or type your standard and cheap rate." if rates is None else
+            "Only the price right now is known, so HomePower cannot plan ahead: type your standard and cheap rate, or tick "
+            "'Work out the night/cheap period from the tariff's price history' to have them filled in from this sensor's history.", "tab", "settings", "rates_entity")
         slots = bool(rates and rates.slots and len(rates.slots) > 2)
         exact = bool(s.offpeak_start and s.offpeak_end) or bool(s.offpeak_extra)
         add("tariff", exact or slots, "Cheap-rate hours confirmed", "" if exact or slots else
-            ("They are only estimated from price history." if self._tariff else "Enter when your cheap rate starts and ends."), "tab", "settings")
+            ("They are only estimated from price history." if self._tariff else "Enter when your cheap rate starts and ends."), "tab", "settings", "offpeak_start")
         if any(self._has_solar(a.config) for a in self.adapters):
             fc = self._forecast_by_day(dt_util.now())
             ok = bool(fc)
             add("solar_forecast", ok, "Solar forecast available", "" if ok else
                 "Some batteries have solar panels. Add the Forecast.Solar or Solcast integration (Settings > Devices & services > "
                 "Add integration), or pick a forecast sensor in HomePower's Settings, so overnight charging leaves room for "
-                "the next day's solar. Until then solar is counted as zero.", "tab", "settings")
+                "the next day's solar. Until then solar is counted as zero.", "tab", "settings", "forecast_entity")
         big = self._big_loads()
         if big and not self.settings.ev_protect:
             add("big_loads", False, "Big loads covered by a load rule",
                 f"{', '.join(big)} looks like an EV charger or heat pump that no load rule covers, so a battery could be emptied into it. "
                 "In Settings > Protect loads, add a rule for it (for example: busy above 1000 W, block discharge), or tick 'Keep the "
-                "batteries out of EV chargers and heat pumps found automatically'.", "tab", "settings")
+                "batteries out of EV chargers and heat pumps found automatically'.", "tab", "settings", "ev_protect")
         silent = list(self.grid_silent)
         tab = getattr(self, "grid_silent_tab", "") or "settings"
         add("grid", self.last_grid is not None, "Grid meter reading available", "" if self.last_grid is not None else
@@ -266,17 +281,17 @@ class ReportsMixin:
              f"{_TAB_NAMES.get(tab, 'Settings')} tab)." if silent else
              "Needed for peak shaving, the export limit, solar-only charging and savings. Pick a grid sensor in Settings, add a smart "
              "meter on the grid connection (Meters tab), or say which battery measures the whole house (Inverters > a battery > Edit > Limits)."),
-            "tab", tab if silent else "settings")
+            "tab", tab if silent else "settings", "grid_import_entity")
         if self.last_grid is not None:
             age = self.grid_age_s
             fresh = age is None or age <= GRID_SLOW_AFTER_S
             add("grid_fresh", fresh, "Grid reading is live", "" if fresh else
                 f"The reading from {self.grid_source} is {age / 60:.0f} min old. Solar-only charging, zero-import, peak shaving and "
                 "the export limit need a live reading (over 5 minutes old, they wait): pick a faster grid sensor in Settings, or add a smart meter on the grid connection (Meters tab) and put it first in "
-                "Settings > Grid meter.", "tab", "settings")
+                "Settings > Grid meter.", "tab", "settings", "grid_order")
         for x in self._idle_settings():
             tab = "plan" if x.key.startswith("idle_goal") else "schedules" if x.key.startswith("idle_schedule") else "settings"
-            add(x.key, False, x.title, x.detail, "tab", tab)
+            add(x.key, False, x.title, x.detail, "tab", tab, x.setting)
         if s.setup_hints:       # what Home Assistant has that HomePower does not use, each offered as one setting (#260)
             try:
                 items += [{**h, "dismissed": h["key"] in dismissed} for h in self._setup_hints(dt_util.now())]
@@ -364,13 +379,14 @@ class ReportsMixin:
         segs = build_preview(self.schedules, ids, now, hours, allocs=self.last_result.allocs, **kw)
         return {
             "segments": {d: [{"start": s.start.isoformat(), "end": s.end.isoformat(), "mode": s.mode,
-                              "power_w": s.power_w, "source": s.source, "shared_w": s.shared_w} for s in lst] for d, lst in segs.items()},
+                              "power_w": s.power_w, "source": s.source, "shared_w": s.shared_w, "via": s.via} for s in lst] for d, lst in segs.items()},
             "conflicts": [{**c, "start": c["start"].isoformat(), "end": c["end"].isoformat()}
                           for c in find_conflicts(self.schedules, ids, now, hours * 2, **kw)],
             "plan": [{"device_id": p.device_id, "start": p.start.isoformat(), "end": p.end.isoformat(),
                       "power_w": p.power_w, "price": p.price} for p in self.last_result.allocs],
             "notes": self.last_result.notes,
             "prices": self._price_slots(now, hours),
+            "cheap": self._cheap_spans(now, hours),       # the cheap window's half-hours, priced or not (the plan calendar's)
             # 'holds': whether 'keep stored energy for dearer hours' is on, i.e. whether the half-hours left out are really kept
             "day_plan": ({**self.day_plan.as_dict(), "holds": bool(self.settings.engine.hold_for_dearer)}
                          if getattr(self, "day_plan", None) else None),
@@ -394,11 +410,12 @@ class ReportsMixin:
         for conn in conns:
             if isinstance(conn, dict):
                 secrets |= {str(conn[k]) for k in keys if isinstance(conn.get(k), (str, int)) and len(str(conn[k])) >= 4}
-        ordered = sorted(secrets, key=len, reverse=True)
+        # any case: a serial is kept in capitals (norm_serial) but a battery may give it in small letters in its readings or errors
+        hide = re.compile("|".join(re.escape(s) for s in sorted(secrets, key=len, reverse=True)), re.IGNORECASE) if secrets else None
 
         def clean(text: str) -> str:
-            for s in ordered:
-                text = text.replace(s, "<hidden>")
+            if hide is not None:
+                text = hide.sub("<hidden>", text)
             return self._IPV4.sub("<ip>", text) if strict else text
 
         def walk(x: Any) -> Any:

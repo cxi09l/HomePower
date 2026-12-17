@@ -418,7 +418,7 @@ async def planning_extras(h):
     n = len(notes)
     await coord._check_events(first + dtm.timedelta(minutes=5), 0, {}, None)
     assert len(notes) == n                                                          # once
-    assert coord._monthly_text(dtm.datetime(2026, 3, 1, tzinfo=now.tzinfo)) == "Nothing was recorded in 2026-02."
+    assert coord._monthly_text(dtm.datetime(2026, 3, 1, tzinfo=now.tzinfo)) == "Nothing was recorded in February 2026."
     coord.apply_settings({**coord.config_entry.options, "monthly_report": False, "daily_summary_time": ""})
     # ---- firmware: the first version is remembered, a new one is told with what to check
     await coord._watch_firmware(now, {"a": Actual(online=True, firmware="1.0"), "b": Actual(online=False)})

@@ -11,7 +11,7 @@ from datetime import timedelta
 
 from .core import ihd
 from .core.serde import ValidationError
-from .drivers.glow_api import GlowApiClient, GlowAuthError, GlowError
+from .drivers.glow_api import GlowApiClient, GlowAuthError, GlowConnectionError, GlowError
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -469,6 +469,8 @@ class IhdMixin:
             await GlowApiClient(async_get_clientsession(self.hass), username, password).authenticate()
         except GlowAuthError as err:
             raise ValidationError("Hildebrand refused that email address and password (the Bright app's login)") from err
+        except GlowConnectionError as err:        # (its own words already say it: "could not reach Hildebrand: ...")
+            raise ValidationError(str(err)) from err
         except GlowError as err:
             raise ValidationError(f"could not reach Hildebrand: {err}") from err
 

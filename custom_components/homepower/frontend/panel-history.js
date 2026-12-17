@@ -25,7 +25,7 @@ export default (U) => {
         lead: _t("history.energy_held_in_the_batteries"), series: one(ids.stored_energy, _t("history.stored_energy")) },
       grid: { title: _t("history.grid"), icon: "mdi:transmission-tower", unit: "power", signed: true, fmt: (v) => (v === 0 ? "0" : fmtW(v)),
         lead: _t("history.power_from_the_grid_importing_exporting"), series: one(ids.grid_power, _t("history.grid")) },
-      savings: { title: _t("history.saved_today"), icon: "mdi:piggy-bank-outline", raw: true, signed: true, fmt: (v) => `${cur}${(+v).toFixed(2)}`,
+      savings: { title: _t("history.saved_today"), icon: "mdi:piggy-bank-outline", raw: true, signed: true, fmt: (v) => U.fmtMoney(cur, v),
         lead: _t("history.the_day_s_estimated_saving_as"), series: one(ids.savings_today, _t("history.saved_today")) },
       solar: { title: _t("history.solar_power"), icon: "mdi:solar-power", unit: "power", zero: true, fmt: (v) => (v === 0 ? "0" : fmtW(v)),
         lead: _t("history.the_solar_power_really_measured_each"),

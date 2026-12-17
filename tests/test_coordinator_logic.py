@@ -201,6 +201,10 @@ def test_startup_note_says_what_was_restored_and_what_is_unreachable():
     c.adapters = [FakeAdapter(eco_cfg(), None)]
     c._startup_check({"e": Actual(online=False)})
     assert "1 saved hand-back settings" in c.startup_note and "Could not reach: Eco" in c.startup_note
+    c._startup_follow({"e": Actual(online=False)})
+    assert "Could not reach: Eco" in c.startup_note and "since" not in c.startup_note
+    c._startup_follow({"e": Actual(online=True, soc=50)})                  # it answers a moment later: said, no longer unreachable
+    assert "Could not reach" not in c.startup_note and c.startup_note.endswith("Eco did not answer at the start but has since.")
 
 
 def test_release_all_when_paused_only_with_force():
@@ -295,6 +299,13 @@ def test_scrub_removes_keys_always_and_addresses_and_serials_when_strict():
         assert s not in flat, s
     assert "v1.2.3.4x" in flat                                                                          # a version number is not an address
     assert c.scrub(5, strict=True) == 5 and c.scrub(None) is None
+    # a serial is kept in capitals, but a battery may give it in small letters: hidden either way (#598)
+    c.manager.devices["moved"] = {"connection": {"host": "10.9.9.8", "serial": "HJ7AB12CD34"}}
+    out = str(c.scrub("read failed for hj7ab12cd34 and Hj7Ab12Cd34", strict=True))
+    assert "hj7ab12cd34" not in out.lower() and out.count("<hidden>") == 2, out
+    assert "hj7ab12cd34" in c.scrub("hj7ab12cd34"), "not strict: the user's own screen keeps it"
+    c.adapters, c.manager.devices = [], {}
+    assert c.scrub("nothing kept", strict=True) == "nothing kept"
 
 
 def test_auto_price_unit_is_decided_by_the_whole_table():
@@ -778,8 +789,9 @@ def test_an_override_naming_a_monitor_only_battery_is_refused_not_silently_ignor
         c.set_override(["a", "b"], Desired(Mode.HOLD), 10)
     assert c.overrides == {}                                   # nothing half applied
     c.set_override(None, Desired(Mode.HOLD), 10)               # "all batteries" still works: the monitor-only one is just not sent anything
+    assert set(c.overrides) == {"a"}                           # ...nor shown as forced (Overview's "Manual until" chip)
     c.set_override(["a"], Desired(Mode.HOLD), 10)
-    assert set(c.overrides) == {"a", "b"}
+    assert set(c.overrides) == {"a"}
     c.overrides = {}
     c.manager.safe = True
     with pytest.raises(ValueError, match="Safe mode is on"):
@@ -801,7 +813,7 @@ def test_an_override_naming_a_battery_that_cannot_take_that_mode_is_refused():
     assert c.overrides == {}
     c.set_override(["b"], Desired(Mode.HOLD), 10)              # one it can take
     c.set_override(None, Desired(Mode.DISCHARGE, 1000), 10)    # "all batteries": the one that cannot is left to its own control
-    assert set(c.overrides) == {"a", "b"}
+    assert {k: v[0].mode for k, v in c.overrides.items()} == {"a": Mode.DISCHARGE, "b": Mode.HOLD}   # (its own hold kept)
     c.overrides = {}
     c.adapters = c.adapters[1:]                                # only the one that cannot: "all batteries" would do nothing
     with pytest.raises(ValueError, match="no battery can be told to discharge"):
