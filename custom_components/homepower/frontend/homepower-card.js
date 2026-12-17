@@ -84,7 +84,8 @@ class HomePowerCard extends HTMLElement {
     if (this._drawn && this._drawn.st === st && this._drawn.stamp === stamp && this._drawn.cfg === this._config && this._drawn.loc === LOCAL) return;   // Home Assistant calls hass for every state change anywhere: only redraw when ours changed
     this._drawn = { st, stamp, cfg: this._config, loc: LOCAL };   // (loc: a second card on the page redraws in the language another card loaded)
     let body;
-    const want = this._config.battery, one = st && want ? (st.attributes.batteries || []).find((b) => b.id === want || b.name === want) : null;
+    const want = this._config.battery, low = String(want || "").trim().toLowerCase();     // (any case, as a name typed in Settings)
+    const one = st && want ? (st.attributes.batteries || []).find((b) => String(b.id || "").toLowerCase() === low || String(b.name || "").toLowerCase() === low) : null;
     const title = this._config.title || (one ? one.name : want) || _t("card.home_battery");
     if (!st) {
       body = `<div class="empty">${_t("card.no_homepower_battery_sensor_found_set")}</div>`;

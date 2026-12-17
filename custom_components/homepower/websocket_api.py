@@ -545,8 +545,9 @@ async def ws_save_settings(hass: HomeAssistant, msg: dict[str, Any]) -> Any:
     if (mgr := running_manager(hass)) is not None:
         # a warranty or bad-data line for a battery there is no such name for would be saved and then silently do nothing
         from .core.baddata import parse as parse_bad
+        from .core.baddata import who_is
         from .core.warranty import parse as parse_warranty
-        names = {k.lower() for k in mgr.devices} | {str(d.get("name") or "").lower() for d in mgr.devices.values()}
+        names = {k: str(d.get("name") or "") for k, d in mgr.devices.items()}
         for key, label, read in (("warranty", "warranty", parse_warranty), ("bad_data", "bad data", parse_bad)):
             # (a name already saved, for a battery since removed, is left alone: Insights says it is not there, and the
             # other settings saved with it must not be refused for it)
@@ -554,7 +555,7 @@ async def ws_save_settings(hass: HomeAssistant, msg: dict[str, Any]) -> Any:
                 kept = {t.who.lower() for t in read(str(entry.options.get(key) or ""))}
             except ValueError:
                 kept = set()
-            if new.get(key) and (miss := [t.who for t in read(new[key]) if t.who.lower() not in names | kept]):
+            if new.get(key) and (miss := [t.who for t in read(new[key]) if who_is(t.who, names) is None and t.who.lower() not in kept]):
                 have = ", ".join(str(d.get("name") or k) for k, d in mgr.devices.items()) or "none yet"
                 raise ValidationError(f"{label}: no battery is called '{miss[0][:60]}' (yours: {have[:300]})")
         # a newly picked grid sensor may not be one a socket measures

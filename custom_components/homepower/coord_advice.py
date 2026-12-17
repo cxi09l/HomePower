@@ -477,11 +477,12 @@ class AdviceMixin:
         """Each battery with warranty terms (#291): its limits, how much is used and when each would be reached."""
         from .core.warranty import status
 
+        from .core.baddata import who_is
+
         names = {a.config.device_id: a.config.name for a in self.adapters}
-        lookup = {k.lower(): k for k in names} | {v.lower(): k for k, v in names.items()}
         today, out, unmatched = now.date(), {}, []
         for t in self.settings.warranty:
-            did = lookup.get(t.who.lower())
+            did = who_is(t.who, names)
             if did is None:
                 unmatched.append(t.who)
                 continue

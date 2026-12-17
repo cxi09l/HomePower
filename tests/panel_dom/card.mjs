@@ -38,6 +38,8 @@ must("one battery: its charge, power, mode and why", /71%/.test(h1) && /Charging
 two.setConfig({ battery: "Shed", title: "Shed battery" });
 h1 = two.shadowRoot.innerHTML;
 must("found by name; offline and monitor-only say so", /Shed battery/.test(h1) && /Offline/.test(h1) && /monitor-only/.test(h1) && /class="top off"/.test(h1), h1.slice(0, 400));
+two.setConfig({ battery: " garden x1 " });
+must("found by name in any case", /<h2>Garden X1<\/h2>/.test(two.shadowRoot.innerHTML), two.shadowRoot.innerHTML.slice(0, 300));
 two.setConfig({ battery: "Nope" });
 must("an unknown battery is named in the message", /No HomePower battery called “Nope”/.test(two.shadowRoot.innerHTML));
 two.setConfig({ battery: "x1" });

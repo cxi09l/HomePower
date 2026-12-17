@@ -275,6 +275,19 @@ async def main():
     coord._house_load = lambda *_a, **_k: 1000.0
     rd = coord.readiness()
     assert rd is not None and rd["basis"] == "the load right now" and abs(rd["hours"] - min(rd["usable_kwh"], 72.0)) <= 0.1, rd
+    # the same usable energy as Overview's total beside it (rounded the same way; a reading over 100 % counted as 100 %)
+    real_sa = coord.shown_actual
+    from dataclasses import replace as _rep
+    from custom_components.homepower.core.models import Actual
+    def usable(soc):
+        return sum(max(0.0, min(100.0, soc) - a.config.caps.min_soc) / 100 * a.config.caps.capacity_wh for a in coord.adapters) / 1000
+    edge = next(x / 1000 for x in range(30000, 90000) if round(usable(x / 1000), 1) != round(round(usable(x / 1000), 2), 1))   # (rounding once and twice differ)
+    for soc in (101.0, 47.3, edge):
+        coord.shown_actual = lambda did, s=soc: _rep(real_sa(did) or Actual(online=True), online=True, soc=s)
+        acts = {a.config.device_id: coord.shown_actual(a.config.device_id) for a in coord.adapters}
+        comb = coord._combined(acts)
+        assert f"{coord.readiness()['usable_kwh']:.1f}" == f"{comb['usable_kwh']:.1f}", (soc, coord.readiness(), comb)
+    coord.shown_actual = real_sa
     coord.profile.expected_wh, coord._house_load = real_exp, real_hl
     print("new      : registers, labels, what-if, readiness, decisions, backups OK |", dig[:60])
     # suppress and snooze one alert for one battery, and bring it back; a snooze of a silly length is refused by the schema

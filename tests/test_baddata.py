@@ -4,7 +4,7 @@ from datetime import datetime
 import pytest
 
 from core.advice import LossLog
-from core.baddata import NONE, BadData, parse
+from core.baddata import NONE, BadData, parse, who_is
 from core.capacity import CapacityLog
 from core.insights import Health
 from core.settings import SettingsError, build, clean
@@ -61,6 +61,18 @@ def test_matching_and_overlaps():
     v = bad.view({"bat_1": "X1"})
     assert v["periods"]["bat_1"] == [{"start": "2026-11-20T00:00", "end": "2026-12-03T13:00", "note": "", "name": "X1"}]
     assert v["periods"]["bat_2"][0]["name"] == "bat_2" and v["unmatched"] == ["nobody"]
+
+
+def test_part_of_a_name_matches_one_battery():
+    """#566: 'X1' for a battery called 'Anker X1' (whole words, any case); a part two batteries have, or a part of a word, is none."""
+    names = {"x1_a": "Anker X1", "e5": "Anker E5000 Pro", "es": "EcoFlow ES5000", "ux": "EcoFlow Ultra X", "blank": ""}
+    assert who_is("X1", names) == "x1_a" and who_is(" anker x1 ", names) == "x1_a" and who_is("X1_A", names) == "x1_a"
+    assert who_is("ultra x", names) == "ux" and who_is("E5000 Pro", names) == "e5"
+    assert who_is("Anker", names) is None and who_is("EcoFlow", names) is None      # (two batteries)
+    assert who_is("X", names) == "ux" and who_is("E500", names) is None and who_is("", names) is None and who_is("blank", names) == "blank"
+    assert who_is("x1 (old)", {"a": "Anker x1 (old)", "b": "x1 old"}) == "a"                            # (typed text is not a pattern)
+    bad = BadData(parse("X1: 01-11-2026 to 03-12-2026 13:00\nAnker: 01-12-2026 to 02-12-2026"), names)
+    assert bad.day("x1_a", "2026-11-20") and bad.unmatched == ["Anker"]
 
 
 def test_health_leaves_bad_weeks_out():

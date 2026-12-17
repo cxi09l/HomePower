@@ -102,6 +102,8 @@ def test_sample_lines():
     # renamed: a line in use, and a note, both follow; others stay as written
     assert renamed(text, "SHED", "Barn") == "Garage: 1 MWh\n# Barn: from 01-01-2026, 10 years\n# note: anything\nother"
     assert renamed("  Garage: 1 MWh", "garage", "Loft") == "  Loft: 1 MWh"
+    # a line naming it by part of its old name follows too, when the caller says it is that battery (#566)
+    assert renamed("X1: 1 MWh\nY: 2 MWh", "Anker X1", "Garage", lambda who: who == "X1") == "Garage: 1 MWh\nY: 2 MWh"
     # removed: its notes go, a line in use stays (Insights then says no battery is called that)
     assert without_samples(text + "\n# Garage: 5 MWh", {"garage", "shed"}) == "Garage: 1 MWh\n# note: anything\nother"
 

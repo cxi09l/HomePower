@@ -421,6 +421,11 @@ def decode_anker_meter(regs: dict[int, int], order: str | None = None) -> tuple[
         v = regs.get(a)
         return None if v is None else round((v - 0x10000 if v & 0x8000 else v) * scale, 3)
 
+    def pf(a: int) -> float | None:
+        """A power factor; 0 is a register the meter leaves empty (the X1's copy of its meter: 0 while 1.5 kW flows), not a
+        reading (#570)."""
+        return i16(a, 0.001) or None
+
     fw = regs.get(10696), regs.get(10697)
     phases = u16(10630)
     info = {
@@ -430,7 +435,7 @@ def decode_anker_meter(regs: dict[int, int], order: str | None = None) -> tuple[
         "voltage": [None if regs.get(a) is None else round((regs.get(a) or 0) / 10, 1) for a in (10632, 10633, 10634)],
         "ct1_phase_w": [i32(a) for a in ANKER_METER["ct1_phases"]], "ct2_phase_w": [i32(a) for a in ANKER_METER["ct2_phases"]],
         "ct1_current": [i16(a, 0.01) for a in (10635, 10636, 10637)], "ct2_current": [i16(a, 0.01) for a in (10666, 10667, 10668)],
-        "ct1_pf": i16(10648, 0.001), "ct2_pf": i16(10679, 0.001),
+        "ct1_pf": pf(10648), "ct2_pf": pf(10679),
         "ct1_import_kwh": kwh(10656), "ct1_export_kwh": kwh(10664), "ct2_import_kwh": kwh(10686), "ct2_export_kwh": kwh(10694),
     }
     return {"ct1": i32(10644), "ct2": i32(10675)}, info

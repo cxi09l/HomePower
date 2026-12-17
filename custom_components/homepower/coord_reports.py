@@ -155,7 +155,7 @@ class ReportsMixin:
         for a in self.adapters:
             act = self.shown_actual(a.config.device_id)       # a battery read a moment ago still counts
             if act and act.online and act.soc is not None:
-                wh += max(0.0, act.soc - a.config.caps.min_soc) / 100 * a.config.caps.capacity_wh
+                wh += max(0.0, min(100.0, act.soc) - a.config.caps.min_soc) / 100 * a.config.caps.capacity_wh     # (as the total does)
                 n += 1
         if not n:
             return None
@@ -179,7 +179,8 @@ class ReportsMixin:
             now_w = self._house_load(acts, self.last_grid, self._solar_total(acts) or 0.0)
             basis = "the load right now"
             hours = wh / now_w if now_w and now_w > 0 else None
-        return {"usable_kwh": round(wh / 1000, 1), "hours": None if hours is None else round(min(hours, 72.0), 1),
+        # (rounded as Overview's total usable is shown, to 0.01 then 0.1, so the two figures side by side agree)
+        return {"usable_kwh": round(round(wh / 1000, 2), 1), "hours": None if hours is None else round(min(hours, 72.0), 1),
                 "capped": bool(hours is not None and hours >= 72), "basis": basis}
 
     def _cover_text(self) -> str:

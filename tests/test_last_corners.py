@@ -25,6 +25,15 @@ def test_x1_meter_voltage_not_read_is_none():
     assert _x1_volts(240) == 240.0 and _x1_volts(2401) == 240.1
 
 
+def test_an_anker_meters_empty_power_factor_is_none():
+    """#570: the X1's copy of its meter leaves the power factor at 0 while 1.5 kW flows: not shown as 0.00."""
+    from core.meters import decode_anker_meter, decode_x1_meter
+    assert decode_x1_meter({10648: 0})[1]["ct1_pf"] is None
+    _raw, info = decode_anker_meter({10648: 973, 10679: 0x10000 - 950})
+    assert (info["ct1_pf"], info["ct2_pf"]) == (0.973, -0.95)
+    assert decode_anker_meter({})[1]["ct1_pf"] is None
+
+
 def test_health_trend_drops_a_damaged_day_key():
     days = {f"2026-03-{d:02d}": {"tmax": 30, "spread": 1.0} for d in range(1, 20)}
     trend = HealthTrend({"a": {**days, "junk": {"tmax": 30, "spread": 9.0}, "2026-3-20": {"tmax": 30, "spread": 9.0}}})

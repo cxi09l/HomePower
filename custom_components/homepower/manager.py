@@ -690,10 +690,13 @@ class HomePowerManager(MetersMixin, SocketsMixin, AnkerMixin, EcoFlowAppMixin, I
             await self._hand_back(d["device_id"])   # control is being revoked: don't leave it forced
         self.devices[d["device_id"]] = d
         if old and str(old.get("name") or "") not in ("", d["name"]):   # its warranty line (or sample) follows the new name
+            from .core.baddata import who_is
             from .core.warranty import renamed
+            did, was = d["device_id"], {k: str(x.get("name") or "") for k, x in self.devices.items()} | {d["device_id"]: str(old["name"])}
+            part = lambda who: who.lower() != did.lower() and who_is(who, was) == did      # (a line by part of its old name, #566)
             for key in ("warranty", "bad_data"):             # its bad-data periods too: else they would no longer be left out
-                self._set_warranty(renamed(self._warranty_text(key), self._warranty_who(str(old["name"]), d["device_id"]),
-                                           self._warranty_who(d["name"], d["device_id"])), key)
+                self._set_warranty(renamed(self._warranty_text(key), self._warranty_who(str(old["name"]), did),
+                                           self._warranty_who(d["name"], did), part), key)
         await self._apply()
         if new:                                    # (one added another way gets its sample when HomePower next starts)
             await self.seed_warranty()
