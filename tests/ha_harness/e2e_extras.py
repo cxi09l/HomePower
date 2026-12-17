@@ -280,6 +280,11 @@ async def main():
     hass.states.async_set("switch.immersion", "off", {})
     hass.states.async_set("input_number.diverter", "0", {"min": 0, "max": 3000, "step": 100})
     save(divert_entity="switch.immersion", divert_power_entity="input_number.diverter", divert_export_w=500, divert_min_soc=50)
+    # the batteries exporting (paid export at a peak): that export is theirs, not spare solar, so the load stays off (#610)
+    selling = {"a": Actual(online=True, soc=99, power_w=-2500.0)}
+    await coord._divert(4700.0, selling, -2400.0); await coord._divert(4830.0, selling, -2400.0)
+    await hass.async_block_till_done()
+    assert not coord.diverter.on and not calls, (coord.diverter.on, calls)
     on = {"a": Actual(online=True, soc=99, power_w=0.0)}
     await coord._divert(5000.0, on, -900.0); await coord._divert(5130.0, on, -900.0)
     await hass.async_block_till_done()

@@ -218,6 +218,23 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
             return self.manager.away or self._entity_on(ent, ("0",))
         return self.manager.away or self._entity_on(ent, ("on", "away", "not_home"))
 
+    def _away_long(self, now: datetime) -> bool:
+        """Away long enough to rest the batteries (#608): when away began is kept with the event state (over a restart)."""
+        from .core.wear import away_long
+
+        away = self.away
+        if not away:
+            self._event_state.pop("away_since", None)
+            return False
+        try:
+            since: datetime | None = datetime.fromisoformat(str(self._event_state["away_since"]))
+        except (KeyError, ValueError):
+            since = None
+        if since is None or since.tzinfo is None:
+            since = now
+            self._event_state["away_since"] = now.isoformat()
+        return away_long(away, bool(self.manager.away), since, now)
+
     def _entity_on(self, entity_id: str, states: tuple[Any, ...] = ("on",)) -> bool:
         st = self.hass.states.get(entity_id) if entity_id else None
         return bool(st and st.state in states)
@@ -542,7 +559,7 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
             export_keep_pct=(0 if not self.settings.engine.export_discharge else int(self.settings.export_keep_pct or 0) if self.day_plan
                              else self._export_keep_pct(rates, now)), grid_event=event,
             overrides=self._active_overrides(now), grid_w=grid, condition_ok=self._condition_ok, usage_wh=self._usage_wh,
-            backup_active=self.backup_active, away=self.away, load_blocks=self._load_blocks(), reserve_floor_pct=max(self._forecast_floor(now), self._frost_floor(now)),
+            backup_active=self.backup_active, away=self.away, away_long=self._away_long(now), load_blocks=self._load_blocks(), reserve_floor_pct=max(self._forecast_floor(now), self._frost_floor(now)),
             grid_fresh=self.grid_age_s is None or self.grid_age_s <= GRID_STALE_AFTER_S,
             rates=rates, forecast_kwh=self._goal_forecast(now), forecast_by_day=self._forecast_by_day(now), sunsets=self._sunsets(now), cheap_now=self._is_cheap(rates, now, self._price_now(rates, now)),
             devices=[DevIn(self._effective_config(a.config), actuals[a.config.device_id],

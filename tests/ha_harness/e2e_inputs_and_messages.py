@@ -274,6 +274,8 @@ async def messages(h):
     day = coord._daily_summary(monday, {"soc": 50, "stored_kwh": 5, "runtime_h": 4})
     for words in ("Yesterday: charged 5.0", "saved about £0.80", "70% of your solar", "60% of grid energy", "lasts about 4 h"):
         assert words in day, (words, day)
+    several = coord._daily_summary(monday, {"soc": 50, "stored_kwh": 5, "runtime_h": 4, "total": 3, "online": 3})
+    assert "the batteries last about 4 h" in several and "the battery lasts about 4 h" in day, (several, day)
     # ...and the alerts happening now (not a suppressed one) and anything unusual about each battery's day
     did, bname = coord.adapters[0].config.device_id, coord.adapters[0].config.name
     coord.alerts.observe(f"stuck:{did}", True, 0, 0); coord.alerts.observe(f"protect:{did}", True, 0, 0)
@@ -300,7 +302,7 @@ async def messages(h):
     coord._event_state.clear(); coord._event_state["tariff_m200001"] = True; sent.clear()
     await coord._check_events(monday, 0.0, {}, coord._rates())
     coord._combined = real_comb
-    assert any(m.endswith("and the battery is at 40%; 2 batteries not reading.") for _, m, _ in sent), sent
+    assert any(m.endswith("and the home battery is at 40%; 2 batteries not reading.") for _, m, _ in sent), sent
     coord.tariff_comparison = lambda days: (_ for _ in ()).throw(ValueError("none listed"))
     coord._event_state.clear()
     await coord._check_events(monday, 0.0, {}, None)

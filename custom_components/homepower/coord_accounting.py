@@ -99,6 +99,9 @@ class AccountingMixin:
             return
         # While paused HomePower switches nothing on, and lets go of the load if it is running.
         soc = None if self.paused else self._combined(self.shown_actuals())["soc"]   # a short read failure does not flip the load
+        # what the batteries export (paid export at a peak) is not spare solar: added back, so only solar's export runs the load (#610)
+        if grid is not None:
+            grid += sum(max(0.0, -(a.power_w or 0.0)) for a in actuals.values() if a.online)
         cheap = bool((s.divert_cheap and self._cheap_now or self._paid_now) and not self.paused)
         act = self.diverter.decide(now_s, soc, grid, s.divert_export_w, s.divert_min_soc, cheap=cheap)
         if act:

@@ -294,6 +294,9 @@ def test_green_and_surplus():
     assert goodtime.green_now(lambda t: 100 if t == now else None, now) is None      # too little of a forecast
     assert goodtime.surplus(-500, None, None) is True and goodtime.surplus(100, 200, 100) is False and goodtime.surplus(0, 2000, 500) is True
     assert goodtime.surplus(None, 2000, 500) is True and goodtime.surplus(None, None, 500) is None
+    # exporting from the batteries (paid export at a peak) is not spare solar (#610); solar exported beside it still is
+    assert goodtime.surplus(-2500, 0, 400, battery_out_w=2900) is False
+    assert goodtime.surplus(-2500, 900, 400, battery_out_w=2000) is True
 
 
 # ---------------------------------------------------------------- dirty or shaded panels (#415)

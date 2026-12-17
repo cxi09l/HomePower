@@ -211,6 +211,22 @@ async def main():
     assert coord.away
     hass.states.async_set("zone.home", "2")
     assert not coord.away
+    # ...and the rest level only once nobody has been home for a day (#608); HomePower's own Away switch at once
+    import datetime as _dt
+    t0 = _dt.datetime(2026, 12, 17, 13, tzinfo=_dt.timezone.utc)
+    hass.states.async_set("zone.home", "0")
+    assert not coord._away_long(t0) and coord._event_state["away_since"] == t0.isoformat()          # away from now
+    assert not coord._away_long(t0 + _dt.timedelta(hours=5))                                         # an afternoon out
+    assert coord._away_long(t0 + _dt.timedelta(hours=24))                                            # a day: rested
+    coord._event_state["away_since"] = "not a time"
+    assert not coord._away_long(t0) and coord._event_state["away_since"] == t0.isoformat()          # a damaged one: from now
+    coord._event_state["away_since"] = "2026-12-16T13:00:00"
+    assert not coord._away_long(t0) and coord._event_state["away_since"] == t0.isoformat()          # (no zone: from now)
+    mgr.away = True
+    assert coord._away_long(t0)                                                                      # the own switch: at once
+    mgr.away = False
+    hass.states.async_set("zone.home", "2")
+    assert not coord._away_long(t0) and "away_since" not in coord._event_state                     # home again: forgotten
 
     # ---- the hourly forecast: gusts, tonight's low, the Energy dashboard's price
     calls = []

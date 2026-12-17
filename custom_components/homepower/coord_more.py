@@ -380,7 +380,8 @@ class MoreMixin:
         acts = self.shown_actuals()
         age = self.grid_age_s
         grid = self.last_grid if age is None or age <= 120 else None
-        out["surplus"] = surplus(grid, self._solar_total(acts), self._house_now(acts))
+        out["surplus"] = surplus(grid, self._solar_total(acts), self._house_now(acts),
+                                 sum(max(0.0, -(a.power_w or 0.0)) for a in acts.values() if a.online))   # (their export is not solar's, #610)
         return out
 
     # ------------------------------------------------------------------ the Insights view

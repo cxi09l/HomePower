@@ -25,7 +25,9 @@ export default (U) => {
 
   // An entry matches the search when every word typed is in its question or answer (tags left out, case ignored).
   _helpMatch(q, a, typed) {
-    const hay = (q + " " + a).replace(/<[^>]*>/g, " ").toLowerCase();
+    // searched as it reads: tags out, and entities as the characters they show ("Settings &gt; Tariff &amp; prices")
+    const ent = { gt: ">", lt: "<", amp: "&", quot: '"', apos: "'", nbsp: " ", "#39": "'" };
+    const hay = (q + " " + a).replace(/<[^>]*>/g, " ").replace(/&(gt|lt|amp|quot|apos|nbsp|#39);/g, (_, k) => ent[k]).toLowerCase();
     return String(typed || "").toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
   },
 

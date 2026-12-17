@@ -82,6 +82,7 @@ class World:
     backup_active: bool = False
     reserve_floor_pct: int = 0                     # never discharge below this (set ahead of a poor solar day)
     away: bool = False
+    away_long: bool = True      # away for long enough to rest the batteries (the coordinator: a day, or HomePower's own Away switch, #608)
     load_blocks: set[str] = field(default_factory=set)
     rates: RateTable | None = None
     forecast_kwh: float | None = None              # solar forecast for the coming day (today until sunset, then tomorrow)
@@ -241,7 +242,7 @@ def _plan_goals(w: World, res: Result, show_watched: bool = False) -> dict[str, 
             if pts and min(top, target + pts) > target:
                 target = min(top, target + pts)
                 res.notes.append(f"goal '{g.id}': target raised to {target}% for the cold ({w.cold_note}: about {w.cold_extra_wh / 1000:.1f} kWh more use)")
-        rested = rest_target(target, w.away, w.settings.away_rest_pct)
+        rested = rest_target(target, w.away and w.away_long, w.settings.away_rest_pct)
         if rested < target and g.id != EVENT_GOAL_ID:          # (a saving session's charge is sold: not kept at rest)
             target = rested
             res.notes.append(f"goal '{g.id}': away, so it charges no higher than the rest level, {rested}%")

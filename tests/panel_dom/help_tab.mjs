@@ -48,6 +48,10 @@ check(shown().includes("offline") && shown().includes("other-integration") && !s
 check(R.getElementById("help-q") === box && R.getElementById("help-none").hidden, "the box is not redrawn while typing; no 'nothing matches'");
 box.value = "zebra crossing"; box.dispatchEvent(new w.Event("input", { bubbles: true }));
 check(shown().length === 0 && !R.getElementById("help-none").hidden, "nothing matching: said so");
+box.value = "tariff & prices"; box.dispatchEvent(new w.Event("input", { bubbles: true }));
+check(shown().includes("tariffs"), `the search reads "&amp;" as the & it shows: ${shown()}`);
+box.value = "amp gt"; box.dispatchEvent(new w.Event("input", { bubbles: true }));
+check(shown().length === 0, `nor finds the entities' own letters: ${shown()}`);
 box.value = "dismiss"; box.dispatchEvent(new w.Event("input", { bubbles: true }));
 el._lastHtml = null; el._render();
 check(JSON.stringify(shown()) === JSON.stringify(["dismiss-fix"]) && R.getElementById("help-q").value === "dismiss", "a redraw keeps the search and what it hides");

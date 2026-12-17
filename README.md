@@ -458,7 +458,9 @@ before the deadline, re-planning every cycle as prices and the charge level chan
   recorded charging half-hours). It says when the middle of the range falls short of the target, and that it is still
   learning until a few half-hours of charging are recorded.
 - **Rest level while away** (Settings > Backup & away, 0 = off): while away mode is on, goals charge no higher than this
-  level (50-60% is typical for a long absence: cells age slowest about half full).
+  level (50-60% is typical for a long absence: cells age slowest about half full). Your own Away switch rests them at
+  once; away read from an entity (a person, `zone.home`) only once it has lasted a day, so a day out does not leave the
+  batteries short for the evening.
 
 The Plan tab shows the goals, a **price chart for the next 24 hours** with the half-hours HomePower will charge in, and a
 timeline of what each battery will do.
@@ -1388,7 +1390,7 @@ does not take in time is tried again: the next minute, or at the next start). Wi
   [Plug-in solar](#plug-in-solar) and [docs/solar/limiting-output.md](docs/solar/limiting-output.md).
 - **Good time to use power** (Settings > Advice and extras, #414): three binary sensors, *Cheap rate now*, *Low-carbon
   power now* (the lowest third of the coming day, with a carbon intensity forecast) and *Solar surplus now* (exporting
-  at least 300 W, or solar at least 300 W above what the house uses: with batteries holding the grid at 0, the spare
+  at least 300 W more than the batteries are discharging, so their paid export is not counted, or solar at least 300 W above what the house uses: with batteries holding the grid at 0, the spare
   solar goes into them rather than out), and a *Next cheap rate* timestamp sensor, for your own automations (a dishwasher, an EV charger).
   They are unavailable while the setting is off.
 

@@ -2051,7 +2051,7 @@ export default {
  "settings.release": " release",
  "settings.reserve_kwh_its_power_for_6": "Reserve: {reserve_kwh} kWh (its power for 6 hours, until a cold night is recorded).",
  "settings.reserve_kwh_what_it_used_on": "Reserve: {reserve_kwh} kWh (what it used on {nights} nights as cold).",
- "settings.rest_level_hint": "While away mode is on, goals charge no higher than this: cells age slowest about half full. 50-60 is typical for a long absence.",
+ "settings.rest_level_hint": "While away, goals charge no higher than this: cells age slowest about half full. 50-60 is typical for a long absence. HomePower's own Away switch rests them at once; away read from an entity (a person, zone.home) once it has lasted a day, so an afternoon out does not cut the cheap-rate charge short.",
  "settings.rest_level_while_away": "Rest level while away (%, 0 = off)",
  "settings.restore": "Restore",
  "settings.restore_from_a_backup_file": "Restore from a backup file",
