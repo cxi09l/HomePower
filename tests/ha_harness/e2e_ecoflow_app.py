@@ -204,6 +204,16 @@ async def main():
     reader._read = -1e18
     await reader.poll()
     assert reader.error == ""
+    real_read = reader.client.read                                     # an account of one battery that did not answer
+
+    async def one_silent():
+        return [app.Battery("solo", "x", "bkw")]
+    reader.client.read, reader._read = one_silent, -1e18
+    await reader.poll()
+    assert reader.error == "the battery did not send its schedule", reader.error
+    reader.client.read, reader._read = real_read, -1e18
+    await reader.poll()
+    assert reader.error == ""
     print("refresh  : reads again; a battery that did not answer keeps what it said before")
 
     # ---- a failure: said, the schedules read before kept, tried again in five minutes

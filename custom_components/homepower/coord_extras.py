@@ -178,7 +178,7 @@ class ExtrasMixin:
             if s.full_charge_days and self.full_charge.overdue(did, today, s.full_charge_days) and self._event_state.get(f"full_day:{did}") != today:
                 self._event_state[f"full_day:{did}"] = today
                 n = self.full_charge.days_since(did, today)
-                msg = (f"{name} has not been full for {n} days. A full charge now and then keeps its charge reading true"
+                msg = (f"{name} has not been full for {n} day{'' if n == 1 else 's'}. A full charge now and then keeps its charge reading true"
                        + (": the room kept for solar is let off it until it gets there." if s.full_charge_lift else "."))
                 self._log(did, msg)
                 await self._notify(f"fullcharge:{did}", msg, True)

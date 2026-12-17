@@ -60,6 +60,11 @@ intents:
 '''
 
 
+def _n(v: float, unit: str) -> str:
+    """A figure and its unit, as said: "1 hour", "2.5 hours"."""
+    return f"{v:g} {unit}{'' if v == 1 else 's'}"
+
+
 def reply(kind: str, coord: HomePowerCoordinator, state: str | None = None) -> str:
     """What HomePower says back."""
     if kind == LEVEL:
@@ -75,8 +80,8 @@ def reply(kind: str, coord: HomePowerCoordinator, state: str | None = None) -> s
         if not r or r.get("hours") is None:
             return "HomePower does not know yet how long the batteries would last."
         more = "more than " if r.get("capped") else ""
-        return (f"If the grid went down now, the batteries would last about {more}{r['hours']:g} hours at {r['basis']}, "
-                f"from {r['usable_kwh']:g} kilowatt hours, ignoring solar.")
+        return (f"If the grid went down now, the batteries would last about {more}{_n(r['hours'], 'hour')} at {r['basis']}, "
+                f"from {_n(r['usable_kwh'], 'kilowatt hour')}, ignoring solar.")
     if kind == BACKUP:
         if state == "on":
             return "Backup mode is on."

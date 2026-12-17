@@ -108,7 +108,7 @@ class EcoFlowAppSchedules:
                     self._kept()
                 if silent:                             # said; and tried again soon, unless it has never given one
                     first = not self._tried
-                    self._failed(app.EcoFlowAppError(f"{silent} of {len(found)} batteries did not send a schedule"))
+                    self._failed(app.EcoFlowAppError("the battery did not send its schedule" if len(found) == 1 else f"{silent} of {len(found)} batteries did not send a schedule"))
                     if not (first or known):
                         self._next = self._read + app.POLL_S
                 else:

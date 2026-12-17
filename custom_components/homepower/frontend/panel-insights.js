@@ -60,7 +60,7 @@ export default (U) => {
     const ms = this.live.monthly || [], cur = esc(this.live.currency || "");
     if (!ms.length) return "";
     const pct = (v) => (v == null ? "–" : `${v}%`);
-    const rows = ms.map((m) => `<tr><td>${esc(fmtDay(m.month))}${m.days < 28 ? ` <span class="sub">(${_t("insights.days_n", { p0: m.days })})</span>` : ""}</td><td>${cur}${m.saved.toFixed(2)}${m.co2_kg != null ? ` <span class="sub">${_t("insights.month_co2", { kg: m.co2_kg })}</span>` : ""}</td><td>${m.charged_kwh} / ${m.discharged_kwh}</td><td>${m.cycles == null ? "–" : m.cycles}</td><td>${m.import_kwh} / ${m.export_kwh}</td><td>${pct(m.cheap_pct)}</td><td>${m.pv_kwh}</td><td>${pct(m.self_use_pct)}</td></tr>`).join("");
+    const rows = ms.map((m) => `<tr><td>${esc(fmtDay(m.month))}${m.days < 28 ? ` <span class="sub">(${m.days === 1 ? _t("insights.days_n_one") : _t("insights.days_n", { p0: m.days })})</span>` : ""}</td><td>${cur}${m.saved.toFixed(2)}${m.co2_kg != null ? ` <span class="sub">${_t("insights.month_co2", { kg: m.co2_kg })}</span>` : ""}</td><td>${m.charged_kwh} / ${m.discharged_kwh}</td><td>${m.cycles == null ? "–" : m.cycles}</td><td>${m.import_kwh} / ${m.export_kwh}</td><td>${pct(m.cheap_pct)}</td><td>${m.pv_kwh}</td><td>${pct(m.self_use_pct)}</td></tr>`).join("");
     const keys = ["month", "days", "saved", "value", "bought", "charged_kwh", "discharged_kwh", "cycles", "pv_kwh", "import_kwh", "export_kwh", "self_use_pct", "cheap_pct", ...(ms.some((m) => m.co2_kg != null) ? ["co2_kg"] : [])];
     return `<div class="card" style="margin-top:16px"><h2><ha-icon icon="mdi:calendar-month"></ha-icon>${_t("insights.month_by_month")}</h2>
       <div class="tblw"><table class="tbl"><tr><th>${_t("insights.month")}</th><th>${_t("insights.saved")}</th><th>${_t("insights.battery_in_out_kwh")}</th><th>${_t("insights.full_cycles")}</th><th>${_t("insights.grid_in_out_kwh")}</th><th>${_t("insights.at_the_cheap_rate")}</th><th>${_t("insights.solar_kwh")}</th><th>${_t("insights.solar_used_at_home")}</th></tr>${rows}</table></div>
@@ -127,7 +127,8 @@ export default (U) => {
     if (A.full_charge) {   // the full-charge reminder (#360)
       const rows = Object.entries(A.full_charge).map(([did, x]) => `<tr><td>${name(did)}</td><td>${x.last ? esc(x.last) : _t("insights.full_not_yet")}</td><td>${x.days == null ? "–" : x.days}${x.overdue ? ` <span style="color:var(--hp-warn)">${_t("insights.full_overdue")}</span>` : ""}</td></tr>`).join("");
       out += card("mdi:battery-check-outline", _t("insights.full_title"), `<div class="tblw"><table class="tbl"><tr><th>${_t("insights.battery")}</th><th>${_t("insights.full_last")}</th><th>${_t("insights.full_days")}</th></tr>${rows}</table></div>`,
-        A.full_charge_lift ? _t("insights.full_foot_lift", { n: A.full_charge_days }) : _t("insights.full_foot", { n: A.full_charge_days }));
+        A.full_charge_days === 1 ? (A.full_charge_lift ? _t("insights.full_foot_lift_one") : _t("insights.full_foot_one"))
+          : A.full_charge_lift ? _t("insights.full_foot_lift", { n: A.full_charge_days }) : _t("insights.full_foot", { n: A.full_charge_days }));
     }
     if (A.payback) {       // payback (#362)
       const P = A.payback;
@@ -345,7 +346,7 @@ export default (U) => {
     if (w.error) res = `<div class="err">${esc(w.error)}</div>`;
     else if (w.result) {
       const r = w.result, d = r.alt.cost - r.base.cost, row = (l, x) => `<tr><td>${l}</td><td>${cur}${x.cost.toFixed(2)}</td><td>${x.import_kwh} kWh</td><td>${x.export_kwh} kWh</td></tr>`;
-      res = `<div class="tblw"><table class="tbl"><tr><th></th><th>${_t("insights.cost_over_days", { days: r.days })}</th><th>${_t("insights.imported")}</th><th>${_t("insights.exported")}</th></tr>
+      res = `<div class="tblw"><table class="tbl"><tr><th></th><th>${r.days === 1 ? _t("insights.cost_over_days_one") : _t("insights.cost_over_days", { days: r.days })}</th><th>${_t("insights.imported")}</th><th>${_t("insights.exported")}</th></tr>
         ${row(_t("insights.now_reserve_cheap_top_up", { br: w.in.br, bc: w.in.bc }), r.base)}${row(_t("insights.what_if_reserve_cheap_top_up", { ar: w.in.ar, ac: w.in.ac }) + (w.in.ak ? `, ${_t("insights.whatif_plus_kwh", { kwh: w.in.ak })}` : "") + ((w.in.as ?? 100) !== 100 ? `, ${_t("insights.whatif_solar_pct", { pct: w.in.as })}` : ""), r.alt)}</table></div>
         <p style="margin:8px 0"><b>${d < -0.004 ? _t("insights.the_what_if_would_have_saved", { cur, p0: (-d).toFixed(2) }) : d > 0.004 ? _t("insights.the_what_if_would_have_cost", { cur, p0: d.toFixed(2) }) : _t("insights.no_difference")}</b> ${_t("insights.over_those_days_on_for_kwh", { days: r.days, p0: esc(r.tariff), capacity_kwh: r.capacity_kwh, max_kw: r.max_kw })}</p>`;
     }
@@ -475,7 +476,7 @@ export default (U) => {
     const both = c.days.filter((r) => r.day !== today && r.forecast != null && r.actual != null && r.forecast > 0);
     const sumF = both.reduce((a, r) => a + r.forecast, 0), sumA = both.reduce((a, r) => a + r.actual, 0);
     const verdict = both.length >= 3 && sumF > 0
-      ? `<p style="margin:4px 0">${_t("insights.over_the_last_days_with_both", { length: both.length, p0: Math.round((100 * sumA) / sumF), p1: esc(src) })}</p>` : "";
+      ? `<p style="margin:4px 0">${_t(both.length === 1 ? "insights.over_the_last_days_with_both_one" : "insights.over_the_last_days_with_both", { length: both.length, p0: Math.round((100 * sumA) / sumF), p1: esc(src) })}</p>` : "";
     const yday = c.days.length > 1 ? c.days[c.days.length - 2].day : null;
     const dayBtn = (d, label) => (d ? `<button class="btn sm ${c.day === d ? "pri" : ""}" data-act="solar-day" data-day="${esc(d)}">${label}</button>` : "");
     const md = (s) => { const [, m, dd] = String(s).split("-"); return `${+dd}/${+m}`; };

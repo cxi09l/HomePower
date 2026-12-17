@@ -51,7 +51,7 @@ export default (U) => {
     const week = days.map((d, i) => `<rect x="${(i * dw + 1).toFixed(1)}" y="${(H - (d.kwh / dm) * H).toFixed(1)}" width="${(dw - 2).toFixed(1)}" height="${((d.kwh / dm) * H).toFixed(1)}" fill="var(--secondary-text-color, #6b7280)" opacity=".7"><title>${esc(fmtDay(d.day))}: ${kwh(d.kwh)}</title></rect>`).join("");
     return `<div style="display:flex;gap:12px;margin-top:10px;align-items:end;font-size:11px;color:var(--secondary-text-color)">
       <div style="flex:3"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:40px" role="img" aria-label="${_t("sockets.today_by_half_hour")}">${today}</svg>${_t("sockets.today")}</div>
-      <div style="flex:1.2"><svg viewBox="0 0 100 ${H}" preserveAspectRatio="none" style="width:100%;height:40px" role="img" aria-label="${_t("sockets.the_last_days", { length: days.length })}">${week}</svg>${_t("sockets.days", { length: days.length })}</div></div>`;
+      <div style="flex:1.2"><svg viewBox="0 0 100 ${H}" preserveAspectRatio="none" style="width:100%;height:40px" role="img" aria-label="${days.length === 1 ? _t("sockets.the_last_days_one") : _t("sockets.the_last_days", { length: days.length })}">${week}</svg>${days.length === 1 ? _t("sockets.days_one") : _t("sockets.days", { length: days.length })}</div></div>`;
   },
 
   _socketModal(s, isNew) {

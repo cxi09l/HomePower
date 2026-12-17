@@ -76,7 +76,7 @@ export default (U) => {
       <td class="sub" style="color:var(--secondary-text-color)">${lv.last_began ? _t("ihd.last_began", { p0: t(lv.last_began, { weekday: "short", hour: "2-digit", minute: "2-digit" }) }) : ""}</td></tr>`).join("");
     const body = b.varies ? `<p>${_t("ihd.the_price_changes_through_the_day")}</p>`
       : `<div class="tblw"><table class="tbl"><tr><th>${_t("ihd.rate")}</th><th>${_t("ihd.times")}</th><th>${_t("ihd.price")}</th><th>${_t("ihd.a_day")}</th><th></th></tr>${rows}</table></div>`;
-    const gaps = b.known_slots < 48 ? ` ${_t("ihd.hours_of_the_day_have_not", { p0: (48 - b.known_slots) / 2 })}` : "";
+    const gaps = b.known_slots < 48 ? ` ${b.known_slots === 46 ? _t("ihd.hours_of_the_day_have_not_one") : _t("ihd.hours_of_the_day_have_not", { p0: (48 - b.known_slots) / 2 })}` : "";
     return `<div class="card" style="margin-bottom:12px"><div class="nm" style="display:flex;gap:8px;align-items:center"><ha-icon icon="mdi:cash-clock"></ha-icon><b>${_t("ihd.tariff")}</b></div>${body}
       ${hint(_t("ihd.from_the_price_history_of_over", { p0: esc(b.entity), p1: t(b.last_change, { weekday: "short", hour: "2-digit", minute: "2-digit" }), gaps }))}</div>`;
   },

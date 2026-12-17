@@ -112,6 +112,8 @@ el.live = { ...el.live, monthly: [{ month: "2026-12", days: 3, saved: 1.2, value
 el._render();
 const mc = card("Month by month");
 check(!!mc && mc.textContent.includes("11-2026") && !mc.textContent.includes("2026-11 ") && mc.textContent.includes("£21.50") && mc.textContent.includes("(3 days)") && mc.querySelector("a[download]"), "Insights: month by month with a CSV, a month so far marked by its days");
+el.live = { ...el.live, monthly: [{ ...el.live.monthly[0], days: 1 }, el.live.monthly[1]] }; el._lastHtml = null; el._render();
+check(card("Month by month").textContent.includes("(1 day)"), "a month on its first day: '(1 day)'");
 // ---- the what-if with more battery and solar (#363): the boxes go in the request; an emptied solar box is no change
 el._render();
 $("#wi-ak").value = "5"; $("#wi-as").value = "";

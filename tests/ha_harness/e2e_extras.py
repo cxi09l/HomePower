@@ -104,6 +104,13 @@ async def main():
     coord.full_charge.observe("a", 100, today)                        # full again: the reminder is taken down
     await coord._advice_messages(now)
     assert "full_day:a" not in coord._event_state
+    save(full_charge_days=1)                                          # one day: "1 day", not "1 days"
+    coord.full_charge.first["a"], coord.full_charge.last["a"] = (now.date() - timedelta(days=1)).isoformat(), None
+    await coord._advice_messages(now)
+    assert any("not been full for 1 day." in m["message"] for m in sent), [m["message"] for m in sent][-2:]
+    save(full_charge_days=3)
+    coord.full_charge.observe("a", 100, today)
+    await coord._advice_messages(now)
     await coord._advice_messages(now)
     coord.losses.days.clear()
     coord._event_state.pop("idle_day:a", None)
