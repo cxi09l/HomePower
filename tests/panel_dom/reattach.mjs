@@ -52,4 +52,29 @@ if (fld) {
   must("an unsaved Settings edit survives the panel being detached and attached again", el.shadowRoot.getElementById(fld.id).value === "654321",
     el.shadowRoot.getElementById(fld.id).value);
 }
+// Detached and attached again while the first load is still running: one timer and one live feed afterwards, not two; and
+// detached when the load finishes: nothing left running for a hidden panel
+{
+  const realSet = globalThis.setInterval, realClear = globalThis.clearInterval, live = new Set();
+  globalThis.setInterval = (...a) => { const id = realSet(...a); live.add(id); return id; };
+  globalThis.clearInterval = (id) => { live.delete(id); realClear(id); };
+  const slow = (subsN) => ({ states: {}, callWS: async (m) => { if (m.type === "homepower/get") { await wait(150); return payload.get; } return {}; },
+    connection: { subscribeMessage: () => { subsN.n++; return Promise.resolve(() => { subsN.n--; }); } } });
+  const s1 = { n: 0 }, p1 = document.createElement("homepower-panel"); document.body.appendChild(p1); p1.hass = slow(s1);
+  await wait(40); p1.remove(); await wait(10); document.body.appendChild(p1);
+  await wait(400);
+  const mine = [...live].filter((id) => id === p1._timer).length;
+  must("attached again during the first load: one timer, one live feed", live.size === 1 && mine === 1 && s1.n === 1,
+    `${live.size} timers started since (one is the panel's: ${mine}), feeds ${s1.n}`);
+  p1.remove(); await wait(20);
+  const s2 = { n: 0 }, p2 = document.createElement("homepower-panel"); document.body.appendChild(p2); p2.hass = slow(s2);
+  const before = live.size;
+  await wait(40); p2.remove(); await wait(400);
+  must("detached when the first load ends: no timer and no live feed left", live.size === before && !p2._timer && s2.n === 0,
+    `${live.size} vs ${before} timers, feeds ${s2.n}`);
+  document.body.appendChild(p2); await wait(100);
+  must("...and attached again it starts both", !!p2._timer && s2.n === 1, `${s2.n}`);
+  p2.remove();
+  globalThis.setInterval = realSet; globalThis.clearInterval = realClear;
+}
 process.exit(failures ? 1 : 0);

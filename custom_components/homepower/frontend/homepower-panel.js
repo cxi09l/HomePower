@@ -136,8 +136,11 @@ class HomePowerPanel extends HTMLElement {
     this._parts = true;
     this._render();                                  // the page with 'Loading' until the data arrives, never a blank one
     await this._reload(first);
-    if (this._loaded) this._subscribe();             // otherwise the retry in _tick subscribes once a load works
-    this._timer = setInterval(() => this._tick(false), 2000);
+    // Detached while that load ran: nothing starts now (connectedCallback does it on the way back). Attached again meanwhile:
+    // connectedCallback already started the timer, so a second one is not started beside it.
+    if (!this.isConnected) return;
+    if (this._loaded) this._subscribeIfNeeded();     // otherwise the retry in _tick subscribes once a load works
+    if (!this._timer) this._timer = setInterval(() => this._tick(false), 2000);
   }
 
   _subscribe() {
