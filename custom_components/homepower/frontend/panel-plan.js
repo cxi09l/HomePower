@@ -264,9 +264,9 @@ export default (U) => {
     return on.length ? _t("plan.rate_in_slot", { p0: [...new Set(on)].join(", ") }) : "";
   },
 
-  _ankerRates(b, p) {
+  _ankerRates(b, p) {      // (a price as money: 0.1 as 0.10, 0.2735 kept)
     if (!(b.rates || []).length) return "";
-    const cur = this.live.currency || "", money = (v) => `${cur}${v}`, month = (m) => new Date(2026, m - 1, 1).toLocaleDateString(U.loc(), { month: "long" });
+    const cur = this.live.currency || "", money = (v) => `${cur}${(+v).toFixed(Math.min(4, Math.max(2, (String(v).split(".")[1] || "").length)))}`, month = (m) => new Date(2026, m - 1, 1).toLocaleDateString(U.loc(), { month: "long" });
     const line = (q) => `<li>${q.start} – ${q.end} <b>${this._ankerRate(q.rate)}</b>${q.buy == null ? "" : `, ${esc(_t("plan.rate_buy", { p0: money(q.buy) }))}`}${q.sell == null ? "" : `, ${esc(_t("plan.rate_sell", { p0: money(q.sell) }))}`}</li>`;
     const seasons = b.rates.map((s) => `<div style="margin-top:6px"><b>${esc(s.name)}</b> ${s.from === 1 && s.to === 12 ? _t("plan.rate_all_year") : `${month(s.from)} – ${month(s.to)}`}${s.now ? "" : ` (${_t("plan.rate_not_now")})`}
       ${s.groups.map((g) => `<div style="margin-top:4px">${g.days.length === 7 ? _t("plan.anker_every_day") : g.days.includes(0) ? _t("plan.rate_weekdays") : _t("plan.rate_weekends")}<ul style="margin:2px 0;padding-left:20px">${g.periods.map(line).join("")}</ul></div>`).join("")}</div>`).join("");

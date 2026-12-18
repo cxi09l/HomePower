@@ -120,7 +120,7 @@ const rates = [{ name: "Win <b>", from: 1, to: 12, now: true, groups: [{ days: [
 const weekdays = [{ days: [0, 1, 2, 3, 4], slots }];
 set({ ...read, batteries: { [d0.device_id]: { ...plan, week: weekdays, rates }, ctl: { ...plan, x1: false, editable: true, key: "ctl", rates: [] } }, others: [{ ...plan, editable: true, key: "#1", week: weekdays }] });
 const rc = $("[data-rates]").textContent.replace(/\s+/g, " ");
-check($$("[data-rates]").length === 1 && /Win <b> all year/.test(rc) && /Other April – September \(not in use now\)/.test(rc) && /Monday to Friday ?00:00 – 07:00 Super off-peak, buy .?0.15 per kWh ?07:00 – 24:00 Peak, buy .?0.28 per kWh, sell .?0.1 per kWh/.test(rc)
+check($$("[data-rates]").length === 1 && /Win <b> all year/.test(rc) && /Other April – September \(not in use now\)/.test(rc) && /Monday to Friday ?00:00 – 07:00 Super off-peak, buy .?0.15 per kWh ?07:00 – 24:00 Peak, buy .?0.28 per kWh, sell .?0.10 per kWh/.test(rc)
   && /Saturday and Sunday ?00:00 – 24:00 Off-peak ?Other/.test(rc) && /Every day ?00:00 – 24:00 Mid-peak/.test(rc), "the X1's rate plan: seasons, days, types and prices");
 const c2 = $$(".card.sch").map((c) => c.textContent.replace(/\s+/g, " "));
 check(/rate: Super off-peak, Peak/.test(c2[0]) && /rate: Peak/.test(c2[1]) && !/Super/.test(c2[1]) && !/Off-peak|Mid-peak/.test(c2.join()) && !/rate:/.test(c2[2]), "each slot says the rates it runs in, on its days and in this season");
