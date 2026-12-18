@@ -602,6 +602,10 @@ a reading is used, and an unticked one is never used:
   a burst of power). Tick *positive when exporting* if it is the other way round. With an export sensor set,
   both must have a reading: while one is missing the next source is used.
 - **A smart meter** added on the Meters tab (see [Smart meters](#smart-meters)) with a channel on the grid connection.
+  One that Diagnostics' comparison of the grid readings finds does not measure the whole house (it disagrees with the
+  readings that agree, or reads the wrong way round) is passed over, and the next one is used: a clamp on the house's own
+  circuits taken for the grid would count the house's use twice. With only two readings to compare and no Glow display,
+  HomePower cannot tell which is wrong, so the meter is still used.
 - **A battery that measures the whole house.** Each battery has a setting for this. An Anker X1 sits at the grid connection
   and does; plug-in batteries normally only measure themselves and are not used unless you say so.
 - **Hildebrand Glow**: the [IHD tab](#in-home-displays-ihd)'s Glow account, or the Hildebrand Glow (DCC) integration,
