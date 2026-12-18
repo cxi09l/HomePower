@@ -223,23 +223,23 @@ class InputsMixin:
         the readings that agree, or reads the wrong way round): such a meter must not stand for the grid, or what it measures
         is added in twice. A clamp on the house's circuits reads the house's use, and the house figure (the grid plus what the
         batteries give) would count that use once more (#630).
-        Judged over the last hour, counting an X1 and the meter wired to it as one reading (it is the same clamp: two votes
-        for it would outvote a meter that is right, #633). Only a judgement that can tell decides: one with a Glow display
-        (the supplier's own meter) or three readings or more; two alone could each be the wrong one. What it found holds
-        until another judgement that can tell, so a Glow that stops for more than the hour does not let the meter back."""
+        Judged over the last hour, and only when it can tell: with a Glow display (the supplier's own meter) among the
+        readings, or three readings or more (two alone could each be the wrong one). What the Glow found holds after it goes
+        quiet, until it is heard again (#633): a Glow stopped for over the hour does not let the meter back. What three
+        readings found by agreeing holds only while they do (one of them set not to measure the house: not any more)."""
         from .core.sanity import judge_grid_sources
 
-        twins = {f"bat.{(m.get('connection') or {}).get('battery')}" for m, _src in getattr(self, "meters", [])
-                 if m.get("kind") == "anker_x1_meter"}
-        samples = [{k: w for k, w in smp.items() if k not in twins} for _t, smp in self.__dict__.get("_grid_samples", [])]
+        samples = [smp for _t, smp in self.__dict__.get("_grid_samples", [])]
         keys = {k for smp in samples for k in smp}
         held: set[str] = self.__dict__.setdefault("_grid_meters_off", set())
+        if "glow" not in keys and len(keys) < 3:
+            return set(held)
         view = judge_grid_sources(samples, getattr(self, "_grid_names", {}))
-        if view["reference"] is not None and ("glow" in keys or len(keys) >= 3):
+        off = {x["key"][len("meter."):] for x in view["sources"] if x["key"].startswith("meter.") and not x["ok"] and x["agree_pct"] is not None}
+        if "glow" in keys:
             held.clear()
-            held |= {x["key"][len("meter."):] for x in view["sources"] if x["key"].startswith("meter.") and not x["ok"]
-                     and x["agree_pct"] is not None}
-        return set(held)
+            held |= off
+        return off
 
     def _grid_silent(self, actuals: dict[str, Actual], cfgs: dict[str, Any]) -> list[str]:
         """The grid sources in the user's order that are set up but gave nothing this cycle, by name, in that order (#536,

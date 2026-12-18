@@ -55,6 +55,7 @@ class AlertsMixin:
         async_request_refresh: Any
         _alert_msgs: dict[str, str]
         _grid_names: dict[str, str]
+        _meters_not_whole_house: Any
         _check_meter_alerts: Any
         _check_meters_reversed: Any
         _combined: Any
@@ -669,7 +670,12 @@ class AlertsMixin:
         """Diagnostics: which whole-house grid reading is right (core/sanity.judge_grid_sources) over the last hour."""
         key = str(getattr(self, "grid_source_key", "") or "")
         prefer = "glow" if key == "glow" else key if key.startswith(("bat.", "cloud.", "meter.")) else "inuse" if key == "sensor" else None
-        return judge_grid_sources([s for _t, s in self.__dict__.get("_grid_samples", [])], self._grid_names, prefer, self._grid_flipped())
+        view = judge_grid_sources([s for _t, s in self.__dict__.get("_grid_samples", [])], self._grid_names, prefer, self._grid_flipped())
+        off = {f"meter.{m}" for m in self._meters_not_whole_house()}      # (coord_inputs: passed over for the grid, #630)
+        for x in view["sources"]:
+            if x["key"] in off:
+                x["verdict"] += " (HomePower leaves it out of the grid reading meanwhile)"
+        return view
 
     def _grid_flipped(self) -> set[str]:
         """The whole-house grid readings set to read reversed now (core/sanity.reverse_fix): a smart meter whose grid part has

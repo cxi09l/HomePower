@@ -569,17 +569,37 @@ async def main():
     assert coord._grid_w({}) is not None and coord.grid_source_key == "meter.house", coord.grid_source_key
     saved = coord.__dict__.get("_grid_samples")
     try:
+        coord._grid_meters_off = set()
         coord._grid_samples = [(base + i, {"meter.house": 700.0, "bat.x": 0.0, "meter.other": 5.0}) for i in range(5)]
         assert coord._meters_not_whole_house() == {"house"}
         coord._grid_w({})
         assert coord.grid_source_key != "meter.house", coord.grid_source_key
-        # two readings and no supplier's meter: either could be wrong, so the meter is kept
+        assert "leaves it out of the grid reading" in next(x["verdict"] for x in coord.grid_compare()["sources"] if x["key"] == "meter.house")
+        # found by three readings agreeing: holds only while they do (one set not to measure the house: two left, kept, #633)
         coord._grid_samples = [(base + i, {"meter.house": 700.0, "bat.x": 0.0}) for i in range(5)]
         assert coord._meters_not_whole_house() == set()
-        coord._grid_samples = []                                     # nothing compared yet: kept
+        # found against the Glow display: holds after it goes quiet for over the hour, until it is heard again
+        coord._grid_samples = [(base + i, {"meter.house": 700.0, "bat.x": 0.0, "glow": 3.0}) for i in range(5)]
+        assert coord._meters_not_whole_house() == {"house"}
+        coord._grid_samples = [(base + i, {"meter.house": 700.0, "bat.x": 0.0}) for i in range(5)]
+        assert coord._meters_not_whole_house() == {"house"}
+        coord._grid_samples = []
+        assert coord._meters_not_whole_house() == {"house"}
+        coord._grid_w({})
+        assert coord.grid_source_key != "meter.house", coord.grid_source_key
+        coord._grid_samples = [(base + i, {"meter.house": 5.0, "glow": 3.0}) for i in range(5)]      # the Glow agrees with it now
         assert coord._meters_not_whole_house() == set()
+        coord._grid_samples = []
+        assert coord._meters_not_whole_house() == set()
+        assert not any("leaves it out" in x["verdict"] for x in coord.grid_compare()["sources"])
+        # the user's house: an X1, the meter wired to it and a meter on the house's circuits, the Glow quiet since the start
+        coord._grid_samples = [(base + i, {"meter.house": 700.0, "bat.x": 0.0, "meter.x1m": -19.0}) for i in range(5)]
+        assert coord._meters_not_whole_house() == {"house"}
     finally:
         coord._grid_samples = saved if saved is not None else []
+        coord._grid_meters_off = set()
+        coord.set_meters(mgr.build_meters())
+        await coord._read_meters()
     # the registries failing never stops the meters' sensors: renaming, describing and removing are only tidying
     import custom_components.homepower.sensor as S_mod
     real_dr, real_er = S_mod.dr.async_get, er.async_get
