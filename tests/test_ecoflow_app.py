@@ -238,7 +238,7 @@ def test_kept_over_a_restart():
     found = [battery("bkw"), battery("stream"), app.Battery("OTHER", "Glacier", online=False)]
     saved = json.loads(json.dumps(app.pack(found)))
     back = app.unpack(saved)
-    assert [(b.sn, b.family, b.scheduled, b.online) for b in back] == [(b.sn, b.family, b.scheduled, b.online) for b in found]
+    assert [(b.sn, b.family, b.scheduled, b.online, b.mode) for b in back] == [(b.sn, b.family, b.scheduled, b.online, b.mode) for b in found]
     assert [t.view() for t in back[0].tasks] == [t.view() for t in found[0].tasks] and back[2].tasks is None
     good = saved[0]
     for bad in (None, 5, [5], [{}], [{**good, "family": "moon"}], [{**good, "family": ""}], [{**good, "tasks": ["zz"]}]):
@@ -535,3 +535,16 @@ def test_a_chatty_battery_does_not_stop_the_other_being_asked_again(quick):
         c = C.EcoFlowAppCloud(Session(DEVICES, CERT), "m", "p", auth={"token": "t", "user_id": "42"}, connect=connector(link, []))
         assert all(b.tasks for b in (await c.read())[:2])
     asyncio.run(go())
+
+
+def test_every_mode():
+    b = app.Battery("S", "n")
+    for n, mode in ((0, "self"), (1, "ai"), (2, "scheduled"), (3, "tou"), (4, "stop"), (9, "")):
+        app.read_report(b, app.Message(254, 39, False, E([(25, 0, n)])))
+        assert (b.mode, b.scheduled) == (mode, n == 2)
+    for flags, mode in (((1,), "self"), ((2,), "scheduled"), ((3,), "tou"), ((4,), "ai"), ((1, 2), "scheduled"), ((), "")):
+        app.read_report(b, app.Message(254, 21, False, E([(393, 2, E([(f, 0, 1) for f in flags]))])))
+        assert (b.mode, b.scheduled) == (mode, 2 in flags)
+    old = app.pack([b])
+    old[0].pop("mode")                                # (saved by an earlier release)
+    assert app.unpack(old)[0].mode == ""

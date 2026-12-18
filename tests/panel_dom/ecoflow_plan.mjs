@@ -110,6 +110,10 @@ el._closeModal(); el._ecoTaskModal("nope", 1); el._ecoTaskModal(d0.device_id, 99
 check(!$("#eco-on"), "a task no longer there: no form");
 
 // ---- Refresh
+const was = el.live;
+el.live = { ...was, ecoflow_app: { ...read, batteries: { [d0.device_id]: { ...bat, mode: "scheduled" } }, others: [{ ...bat, key: "#1", scheduled: false, custom: false, mode: "ai" }] } }; el._render();
+check(/Mode in the app: Scheduled\./.test(text()) && /in AI mode, so these tasks are not in use/.test(text()) && !/not in its scheduled mode/.test(text()), "the mode the app has the battery in is named");
+el.live = was; el._render();
 answer = { ...read, batteries: { [d0.device_id]: { ...bat, scheduled: false, custom: false, segments: [], tasks: [] } }, others: [] };
 $('[data-act="eco-refresh"]').click();
 check($('[data-act="eco-refresh"]').disabled, "Refresh: busy while it reads");

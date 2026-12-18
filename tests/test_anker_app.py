@@ -60,6 +60,13 @@ def test_days_modes_and_damaged_rows():
     assert app.sites(None) == [] and app.sites({"site_list": 3}) == []
 
 
+def test_every_mode_by_its_number():
+    assert {n: app.x1_plan({"electricity_strategy": {"mode": n}}).mode for n in (0, 1, 2, 11, 16, 20, 21, 51, 52, 7, None, "x")} == {
+        0: "self", 1: "tou", 2: "offgrid", 11: "bill", 16: "slots", 20: "smart", 21: "custom", 51: "tou", 52: "tou", 7: "other", None: "other", "x": "other"}
+    assert [app.solarbank_plan({"mode_type": n}).mode for n in (1, 3, 4, 5, 7, 8, 9, 10, 12, 6, 0)] == [
+        "self", "custom", "backup", "tou", "smart", "slots", "storm", "offgrid", "normal", "other", "other"]
+
+
 def test_kept_over_a_restart():
     import json
     found = [app.Site("s1", "Home", [("AE103", "SN")], app.solarbank_plan(E5000)), app.Site("s2", "House", [("A5102", "X")], app.x1_plan(X1)),

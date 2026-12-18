@@ -245,8 +245,8 @@ export default (U) => {
   },
 
   _ankerCards(name, b, known, p) {
-    const modes = { self: _t("plan.anker_self_consumption"), backup: _t("plan.anker_mode_backup"), tou: _t("plan.anker_mode_tou"), smart: _t("plan.anker_mode_smart"), slots: _t("plan.anker_mode_slots"), storm: _t("plan.anker_mode_storm"), offgrid: _t("plan.anker_mode_offgrid") };
-    const state = !b.custom ? _t("plan.anker_not_in_use", { p0: modes[b.mode] || _t("plan.anker_mode_other") }) : known ? "" : _t("plan.anker_not_in_homepower");
+    const modes = { self: _t("plan.anker_self_consumption"), backup: _t("plan.anker_mode_backup"), tou: _t("plan.anker_mode_tou"), smart: _t("plan.anker_mode_smart"), slots: _t("plan.anker_mode_slots"), storm: _t("plan.anker_mode_storm"), offgrid: _t("plan.anker_mode_offgrid"), bill: _t("plan.anker_mode_bill"), normal: _t("plan.anker_mode_normal") };
+    const state = !b.custom ? _t("plan.anker_not_in_use", { p0: modes[b.mode] || _t("plan.anker_mode_other") }) : `${_t("plan.app_mode", { p0: _t("plan.anker_mode_custom") })}${known ? "" : ` ${_t("plan.anker_not_in_homepower")}`}`;
     const edit = (g, i) => !b.editable ? "" : `<div><button class="btn sm" data-act="anker-edit" data-key="${esc(b.key)}" data-group="${g}" data-index="${i}"><ha-icon icon="mdi:pencil" style="--mdc-icon-size:16px"></ha-icon>${_t("plan.edit")}</button></div>`;
     return this._appGroup(name, state, b.week.flatMap((g, n) => g.slots.map((sl, i) => this._appCard({ ...sl, days: g.days, edit: edit(n, i),
       what: [this._ankerSlot(sl, b.x1), this._ankerSlotRates(b, g.days, sl)].filter(Boolean).join(" · ") }))).join(""), p(_t("plan.anker_no_slots"))) + this._ankerRates(b, p);
@@ -289,7 +289,8 @@ export default (U) => {
 
   // the EcoFlow app's tasks, on or off, each with Edit
   _ecoCards(name, b, known, p) {
-    const state = `${b.scheduled === false ? _t("plan.eco_not_in_use") : known ? "" : _t("plan.anker_not_in_homepower")}${b.online === false ? ` ${_t("plan.eco_offline")}` : ""}`;
+    const mode = { self: _t("plan.eco_mode_self"), ai: _t("plan.eco_mode_ai"), tou: _t("plan.anker_mode_tou"), stop: _t("plan.eco_mode_stop"), scheduled: _t("plan.eco_mode_scheduled") }[b.mode];
+    const state = `${b.scheduled === false ? (mode ? _t("plan.eco_other_mode", { p0: mode }) : _t("plan.eco_not_in_use")) : `${mode ? _t("plan.app_mode", { p0: mode }) : ""}${known ? "" : ` ${_t("plan.anker_not_in_homepower")}`}`}${b.online === false ? ` ${_t("plan.eco_offline")}` : ""}`;
     return this._appGroup(name, state, b.tasks.map((t) => this._appCard({ start: t.start, end: t.end, mode: t.kind, on: t.enabled, days: t.days, once: t.once,
       what: this._ecoSlot({ mode: t.kind, soc: t.soc, power_w: t.kind === "charge" ? t.limit_w : t.home_w }),
       edit: `<div><button class="btn sm" data-act="eco-edit" data-key="${esc(b.key)}" data-index="${t.index}" ${b.online === false ? "disabled" : ""}><ha-icon icon="mdi:pencil" style="--mdc-icon-size:16px"></ha-icon>${_t("plan.edit")}</button></div>` })).join(""), p(_t("plan.eco_no_tasks")));

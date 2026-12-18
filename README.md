@@ -396,8 +396,9 @@ email address and password you use in the Anker app (and the account's region).
   and prices) is shown under its slots, and each slot says which rates it runs in. HomePower plans with its own prices, not these.
 - Unless you press Edit and Save nothing in the app or the battery is changed, and what HomePower sends to batteries does not
   depend on any of this: control works as before, with or without the login.
-- If the app has the battery in another mode (self-consumption, smart...), the Schedules tab says the schedule is not in
-  use and the timelines show HomePower's plan.
+- The mode the app has the battery in is shown. In any other than *Custom* (self-consumption, time of use, smart (AI), bill
+  saving, time slot, backup, severe weather, off-grid) the Schedules tab says the schedule is not in use and the timelines show
+  HomePower's plan: what the battery decides for itself in those modes is not shown.
 - On the X1 a charge slot's power is what it takes from the grid: any solar is charged on top of it.
 - The login is kept in Home Assistant's storage and sent only to Anker, the password encrypted; it is not in HomePower's
   backup files or the debug file. Anker blocks a login for a day after repeated failures, so one that is refused is not
@@ -429,8 +430,8 @@ from HomePower does not log the app out.
 - A change is sent to the battery the way the EcoFlow app sends it, and HomePower waits for the battery to show it (the
   STREAM 5000 answers at once; the Ultra X shows it in its next full report, within about a minute) before saying it is
   done. The app shows the change too.
-- If the app has the battery in another mode than its scheduled one, the Schedules tab says the tasks are not in use and
-  the timelines show HomePower's plan.
+- The mode the app has the battery in is shown. In any other than *Scheduled* (self-powered, AI, time of use) the Schedules tab
+  says the tasks are not in use and the timelines show HomePower's plan, not what the battery decides for itself.
 - What HomePower itself sends to batteries does not depend on any of this. If HomePower controls a battery, its own
   instructions come first, as they would over a schedule you set in the app.
 - The login is kept in Home Assistant's storage and sent only to EcoFlow; it is not in HomePower's backup files or the

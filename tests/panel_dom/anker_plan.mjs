@@ -80,7 +80,7 @@ check($('[data-act="anker-refresh"]').textContent.trim() === "Refresh Anker" && 
 check(!/No schedules yet/.test(text()) && today(0).length === 2 && today(0)[0] === "Anker app: Charge at 2490 W from the grid (plus any solar), up to 98%" && today(1).length === 2, "today's timeline has the app's schedule, also with none of HomePower's");
 const cards = $$(".card.sch").map((c) => c.textContent.replace(/\s+/g, " "));
 check(cards.length === 5 && /00:00 – 07:30 ?Charge at 2490 W from the grid/.test(cards[0]) && $$(".card.sch")[0].querySelectorAll(".dayrow .on").length === 7 && $$(".card.sch")[4].querySelectorAll(".dayrow .on").length === 2, "a card for each slot, with its days");
-check(/Home <b>/.test(text()) && /in Smart mode, so this schedule is not in use/.test(text()), "a battery not in HomePower by its name; a mode that does not use the schedule says so");
+check(/Home <b>/.test(text()) && /in Smart \(AI\) mode, so this schedule is not in use/.test(text()) && /Mode in the app: Custom\./.test(text()), "a battery not in HomePower by its name; a mode that does not use the schedule says so");
 el.data.schedules = [{ id: "Mine", device_ids: [], start: "01:00", end: "05:00", mode: "hold", days: [0, 1, 2, 3, 4, 5, 6], enabled: true, priority: 0 }]; el._render();
 const own = (n) => $$(".tl .row")[n].querySelectorAll(".seg").length;
 check(own(0) === 0 && today(0).length === 2 && own(1) === 1 && today(1).length === 2 && $$(".card.sch").length === 6, "a schedule of HomePower's: on the timeline only where HomePower controls the battery, over the app's");

@@ -36,9 +36,10 @@ RATE_DAYS = {2: [0, 1, 2, 3, 4], 1: [5, 6]}
 
 # charging_type of a slot, as HomePower's own modes
 SLOT_MODES = {0: "discharge", 1: "charge", 2: "auto", 3: "hold"}
-# the app's mode, by its number: the Solarbank's, and the X1's (only its custom mode's number is known)
-MODES = {1: "self", 3: "custom", 4: "backup", 5: "tou", 7: "smart", 8: "slots", 9: "storm", 10: "offgrid"}
-X1_MODES = {21: "custom"}
+# the app's mode, by its number: the Solarbank's (EmsModeType; 8: time slot, or backup only), and the X1's (ControlModel; its time
+# of use by the rates typed in is also 51, by a tariff fetched 52) (#616)
+MODES = {1: "self", 3: "custom", 4: "backup", 5: "tou", 7: "smart", 8: "slots", 9: "storm", 10: "offgrid", 12: "normal"}
+X1_MODES = {0: "self", 1: "tou", 2: "offgrid", 11: "bill", 16: "slots", 20: "smart", 21: "custom", 51: "tou", 52: "tou"}
 MODEL_NAMES = {"AE103": "Solarbank 4 E5000 Pro", "A5101": "X1", "A5102": "X1", "A17E1": "Solarbank Max", "A17E2": "Solarbank Max AC"}
 
 
@@ -192,7 +193,7 @@ def solarbank_plan(data: Any) -> Plan:
 
 def x1_plan(data: Any) -> Plan:
     s = _dict(_dict(data).get("electricity_strategy"))
-    return Plan(X1_MODES.get(_int(s.get("mode")) or 0, "other"), _days(s.get("custom_rate_plan_info")))
+    return Plan(X1_MODES.get(-1 if (m := _int(s.get("mode"))) is None else m, "other"), _days(s.get("custom_rate_plan_info")))
 
 
 def _price(value: Any) -> float | None:

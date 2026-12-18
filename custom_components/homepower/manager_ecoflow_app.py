@@ -98,7 +98,8 @@ class EcoFlowAppSchedules:
                     had = old.get(b.sn)
                     if had is not None:
                         b.family = b.family or had.family
-                        b.scheduled = had.scheduled if b.scheduled is None else b.scheduled
+                        if b.scheduled is None:
+                            b.scheduled, b.mode = had.scheduled, had.mode
                     if b.tasks is None:
                         b.tasks = had.tasks if had is not None else None
                         if b.online and b.family:
@@ -173,7 +174,7 @@ class EcoFlowAppMixin:
         for n, b in enumerate(running.batteries):
             plan = b.plan(now.date())
             views.append(None if b.tasks is None else {
-                "key": f"#{n}", "device_name": b.name, "family": b.family, "online": b.online, "scheduled": b.scheduled, "custom": plan.custom,
+                "key": f"#{n}", "device_name": b.name, "family": b.family, "online": b.online, "scheduled": b.scheduled, "mode": b.mode, "custom": plan.custom,
                 "tasks": sorted((t.view() for t in b.tasks), key=lambda t: (t["start"], t["index"])),
                 "week": plans.week_view(plan), "segments": plans.segments(plan, now, 24, dt_util.DEFAULT_TIME_ZONE)})
         out["batteries"] = {did: {**v, "key": did} for did, n in where.items() if (v := views[n]) is not None}
