@@ -1,4 +1,5 @@
-"""A battery going offline and coming back (sensors, log), and EcoFlow refusing the account keys (re-authentication)."""
+"""A battery going offline and coming back (sensors, log), a read that ends in an error or never ends said in the log and on
+the battery's Details, and EcoFlow refusing the account keys (re-authentication)."""
 import _home  # noqa: F401 - sets up the paths first
 import asyncio, logging
 from types import SimpleNamespace
@@ -75,6 +76,59 @@ async def sensors_and_log():
     await h.stop()
 
 
+async def read_errors():
+    """A read that ends in an error of HomePower's own, or runs out of time, is logged at warning (once for each reason) and is
+    the battery's failure on its Details and in the debug report; a read that works again clears it (beta.358's outage left none)."""
+    from custom_components.homepower import coordinator as C
+    h = await _home.Home().start(batteries=("a",))
+    coord, a = h.coord, h.coord.adapters[0]
+    lines = []
+
+    class Keep(logging.Handler):
+        def emit(self, record):
+            lines.append((record.levelname, record.getMessage(), record.exc_info is not None))
+    log = logging.getLogger("custom_components.homepower.coordinator")
+    keep = Keep()
+    log.addHandler(keep)
+    log.setLevel(logging.INFO)
+    real = a.read
+
+    async def broken():
+        raise RuntimeError("boom")
+    a.read = broken
+    for _ in range(3):
+        await coord.async_refresh()
+    why = "HomePower could not read it (RuntimeError: boom)"
+    assert lines == [("WARNING", f"a: {why}", True)], lines
+    view = coord.devices_view()["a"]
+    assert view["stale"] and view["stale_reason"] == why and coord.read_failure(a) == why      # (its last reading, and why)
+    assert coord.diagnostics()["a"]["driver_error"] == why
+    coord._snap.devices["a"].link = "offline"                    # failing long enough: offline, with the same reason
+    coord._snap.devices["a"].last_good = None
+    view = coord.devices_view()["a"]
+    assert not view["online"] and view["offline_reason"] == why, view
+
+    async def stuck():
+        await asyncio.sleep(5)
+    a.read, was = stuck, C.READ_TIMEOUT_S
+    C.READ_TIMEOUT_S = 0.05
+    try:
+        await coord.async_refresh()
+        await coord.async_refresh()
+    finally:
+        C.READ_TIMEOUT_S = was
+    assert [x[:2] for x in lines[1:]] == [("WARNING", "a: reading it took longer than 0.05 s, so it was stopped")], lines
+    a.driver.last_error = "the battery closed the connection"          # the driver's own words come first
+    assert coord.read_failure(a) == "the battery closed the connection"
+    a.driver.last_error = None
+    a.read = real
+    await coord.async_refresh()
+    assert [x[:2] for x in lines[2:]] == [("INFO", "a: can be read again")] and coord.read_failure(a) is None and coord.devices_view()["a"]["online"]
+    log.removeHandler(keep)
+    print("read     : an error or a time-out logged once and shown as the battery's failure; cleared when it reads again")
+    await h.stop()
+
+
 async def keys():
     h = await _home.Home().start()
     coord, mgr = h.coord, h.mgr
@@ -146,6 +200,7 @@ async def keys():
 
 async def main():
     await sensors_and_log()
+    await read_errors()
     await keys()
     print("E2E OFFLINE OK")
 

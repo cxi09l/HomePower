@@ -59,6 +59,7 @@ _TAB_NAMES = {"settings": "Settings", "meters": "Meters", "inverters": "Inverter
 class ReportsMixin:
     if TYPE_CHECKING:    # used here but defined on the class this is mixed into: declared for the type checker only
         own_counters: Any
+        read_failure: Any
         availability: Any
         grid_compare: Any
         _setup_hints: Any
@@ -550,7 +551,7 @@ class ReportsMixin:
                 "last_command": st.last_command if st else None, "last_error": st.last_error if st else None,
                 "unconfirmed": st.unconfirmed if st else 0, "release_pending": bool(st and st.release_pending),
                 "word_order": getattr(getattr(a, "driver", None), "_order", None),
-                "driver_error": getattr(getattr(a, "driver", None), "last_error", None),
+                "driver_error": self.read_failure(a),
                 "recent_outages": getattr(getattr(a, "driver", None), "outages", None) or None,
                 "live_feed": (lambda h: {"on": bool(getattr(h, "enabled", False)), "connected": bool(h.connected),
                                          "messages": int(getattr(h, "messages", 0) or 0), "problem": getattr(h, "error", None)}
@@ -581,7 +582,7 @@ class ReportsMixin:
                     "online": bool(act and act.online),
                     "stale": stale,                 # shown as online with the last reading, but this cycle's read failed
                     "link": link,
-                    "stale_reason": getattr(getattr(a, "driver", None), "last_error", None) if stale else None,
+                    "stale_reason": self.read_failure(a) if stale else None,
                     "soc": act.soc if act else None,
                     "power_w": act.power_w if act else None,
                     "pv_w": act.pv_w if act and act.online else None, "has_solar": self._has_solar(a.config),
@@ -618,7 +619,7 @@ class ReportsMixin:
                     "measured_charge_w": self.rate_learner.rates.get(did) if not a.config.caps.power_control else None,
                     "last_read_ok": datetime.fromtimestamp(st.last_read_ok, dt_util.UTC).isoformat() if st.last_read_ok else None,
                     "offline_hint": self._offline_hint(a) if not (act and act.online) else None,
-                    "offline_reason": (getattr(getattr(a, "driver", None), "last_error", None) if not (act and act.online) else None),
+                    "offline_reason": (self.read_failure(a) if not (act and act.online) else None),
                     "why": explain_idle(control_enabled=bool(a.config.extra.get("control_enabled", True)), paused=self.paused, hint=self._offline_hint(a) if not (act and act.online) else None,
                                         dry_run=self.settings.dry_run, online=bool(act and act.online), off_grid=bool(act and act.off_grid),
                                         protected=bool(act and act.protected), last_error=st.last_error, guard_held=st.guard_held,

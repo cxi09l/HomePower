@@ -139,6 +139,7 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
         self._solar_at, self._solar_busy, self._solar_pruned = -1e9, False, ""
         self._started = False
         self._began = _time.monotonic()   # a battery not read since start-up counts its failed reads from here
+        self._read_fails: dict[str, str] = {}   # why a battery's read last ended in an error or ran out of time (_read)
         self.rate_learner = RateLearner(manager.charge_rates)   # real charge rate of batteries that pick their own
         self.budget = CommandBudget()                       # daily cap on commands to cloud batteries
         self.charge_watch = ChargeWatch()                    # told to charge but nothing happens
@@ -430,11 +431,25 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
         st = self._snap.devices.get(a.config.device_id)
         if st is not None and a.config.device_id in self.testing and st.actual is not None:
             return st.actual
+        did = a.config.device_id
         try:
-            return self._finite(await asyncio.wait_for(a.read(), READ_TIMEOUT_S))
-        except Exception:  # noqa: BLE001 - one device must not stop the others
-            _LOGGER.debug("read failed for %s", a.config.device_id, exc_info=True)
+            got = self._finite(await asyncio.wait_for(a.read(), READ_TIMEOUT_S))
+        except Exception as err:  # noqa: BLE001 - one device must not stop the others
+            # Said in the log (once for each reason) and on the battery's Details, not only at debug level: a read that never
+            # ends, or ends in an error of HomePower's own, otherwise leaves a battery shown offline with no reason anywhere.
+            why = (f"reading it took longer than {READ_TIMEOUT_S} s, so it was stopped" if isinstance(err, asyncio.TimeoutError)
+                   else f"HomePower could not read it ({type(err).__name__}: {str(err)[:200]})")
+            if self._read_fails.get(did) != why:
+                _LOGGER.warning("%s: %s", did, why, exc_info=not isinstance(err, asyncio.TimeoutError))
+            self._read_fails[did] = why
             return Actual(online=False)
+        if self._read_fails.pop(did, None) is not None:
+            _LOGGER.info("%s: can be read again", did)
+        return got
+
+    def read_failure(self, a: DeviceAdapter) -> str | None:
+        """Why the battery's last read failed: its driver's own words, else the read's own failure (above)."""
+        return getattr(getattr(a, "driver", None), "last_error", None) or self._read_fails.get(a.config.device_id)
 
     def _log_link(self, a: DeviceAdapter, was: str, now: str) -> None:
         if getattr(getattr(a, "driver", None), "logs_link", False) or (was == "offline") == (now == "offline"):
