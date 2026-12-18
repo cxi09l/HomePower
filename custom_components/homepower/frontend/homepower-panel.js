@@ -448,7 +448,7 @@ ${esc(where)}</pre></div>`;
     if (!u) return "";
     const bar = (html) => `<div style="background:#047857;color:#fff;padding:10px 20px;font-weight:500;display:flex;gap:12px;align-items:center;flex-wrap:wrap">${html}</div>`;
     if (u.restart) return bar(`${_t("panel.homepower_is_installed_restart_home_assistant", { p0: esc(u.restart) })} <button class="btn sm" data-act="update-restart">${_t("panel.restart_now")}</button>`);
-    if (this._updBusy || u.installing) return bar(_t("panel.installing_homepower_through_hacs", { p0: esc(this._updBusy || u.installing) }));
+    if (this._updBusy || u.installing) return bar(_t("panel.installing_homepower_through_hacs", { p0: esc(u.installing || this._updBusy) }));   // (a later one than shown may be what is installed, #614)
     if (!u.latest) return "";
     const l = u.latest, notes = l.url ? `<a href="${esc(l.url)}" target="_blank" rel="noreferrer" style="color:#fff">${_t("panel.release_notes")}</a>` : "";
     const act = u.can_install ? `<button class="btn sm" data-act="update-install" data-v="${esc(l.version)}">${_t("panel.install")}</button>`

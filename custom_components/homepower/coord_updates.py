@@ -38,13 +38,16 @@ class UpdatesMixin:
         self._upd_restart = ""                       # installed, waiting for Home Assistant to restart
         self._upd_etag = ""                          # the list's tag: an unchanged list costs nothing of GitHub's hourly allowance
 
-    async def _refresh_updates(self) -> None:
+    async def _refresh_updates(self, force: bool = False) -> None:
         """With Settings > offer updates on, every Settings > check every (15 minutes unless set), each cycle and when the
-        panel is opened, and at once when switched on: the project's list of releases (#284)."""
+        panel is opened, and at once when switched on: the project's list of releases (#284). `force`: now, however
+        lately it looked (Install was pressed, #614)."""
         if not self.settings.update_button:
             self._upd_at = -1e18                     # switched off: switched on again, it looks at once (#284)
             return
-        if self._upd_busy or _time.monotonic() - self._upd_at < max(1, self.settings.update_check_min) * 60:
+        while force and self._upd_busy:              # a look under way: its answer first, then a new one
+            await asyncio.sleep(0.05)
+        if self._upd_busy or (not force and _time.monotonic() - self._upd_at < max(1, self.settings.update_check_min) * 60):
             return
         self._upd_busy, self._upd_at = True, _time.monotonic()
         try:
@@ -107,23 +110,35 @@ class UpdatesMixin:
                 "checked": self._upd_at > 0 and not self._upd_error}
 
     async def install_update(self, version: str) -> dict[str, Any]:
-        """Install `version` (the one offered) through HACS's update entity; Home Assistant must restart afterwards."""
+        """Install the update on offer through HACS's update entity; Home Assistant must restart afterwards. The releases are
+        looked at again first (#614): the latest there is now is installed (betas only with Settings > include beta versions),
+        which may be later than `version`, the one the panel showed. The look failing, the one known already is installed."""
         view = self.update_view()
         if view is None:
             raise ValidationError("updates are not offered: switch on Settings > offer HomePower's updates")
-        if not view["latest"] or view["latest"]["version"] != version:
-            raise ValidationError(f"{version} is not the update on offer")
-        if not view["can_install"]:
-            raise ValidationError("HACS cannot install it from here: install it from HACS")
         if self._upd_installing:
             raise ValidationError(f"{self._upd_installing} is already being installed")
-        st = self._hacs_entity()
-        data: dict[str, Any] = {"entity_id": st.entity_id}
-        if int(st.attributes.get("supported_features") or 0) & FEATURE_VERSION:
-            data["version"] = version
-        self._upd_installing = version
+        self._upd_installing = version               # (from here on: a second press does not start another)
         try:
+            shown = view["latest"]["version"] if view["latest"] and view["can_install"] else ""
+            await self._refresh_updates(force=True)
+            view = self.update_view() or {}
+            if not view.get("latest"):
+                raise ValidationError(f"{version} is not the update on offer")
+            if view["can_install"]:
+                version = view["latest"]["version"]
+            elif shown and shown == version:         # HACS does not know the later one yet: the one it offers
+                _LOGGER.debug("%s cannot be installed from here yet: installing %s", view["latest"]["version"], version)
+            else:
+                raise ValidationError("HACS cannot install it from here: install it from HACS")
+            self._upd_installing = version
+            st = self._hacs_entity()
+            data: dict[str, Any] = {"entity_id": st.entity_id}
+            if int(st.attributes.get("supported_features") or 0) & FEATURE_VERSION:
+                data["version"] = version
             await asyncio.wait_for(self.hass.services.async_call("update", "install", data, blocking=True), INSTALL_TIMEOUT_S)
+        except ValidationError:
+            raise
         except Exception as err:  # noqa: BLE001 - said in the panel
             raise ValidationError(f"the install failed: {err_words(err)}") from err
         finally:

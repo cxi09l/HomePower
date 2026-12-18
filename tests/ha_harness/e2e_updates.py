@@ -93,12 +93,14 @@ async def main():
         if hass.data.get("fail_install"):
             raise RuntimeError("download failed")
     hass.services.async_register("update", "install", install)
-    for bad, why in (("v0.3.20", "not the update on offer"),):
-        try:
-            await coord.install_update(bad)
-            raise AssertionError("installed a version not on offer")
-        except ValidationError as err:
-            assert why in str(err), err
+    answer["r"] = Resp(200, [])                                      # the release withdrawn since: nothing installed
+    try:
+        await coord.install_update("v0.3.21-beta.206")
+        raise AssertionError("installed a version not on offer")
+    except ValidationError as err:
+        assert "not the update on offer" in str(err) and not calls and coord._upd_installing == "", err
+    answer["r"] = Resp(200, RELEASES)
+    await coord._refresh_updates(force=True)
     hass.data["fail_install"] = True
     try:
         await coord.install_update("v0.3.21-beta.206")
@@ -118,6 +120,49 @@ async def main():
     assert any("installed through HACS" in str(e) for e in coord.view()["events"]), coord.view()["events"][-3:]
     coord._upd_restart = ""
     print("install  : exact version asked, restart offered")
+
+    # ---- Install looks again first (#614): a later release out since is the one installed
+    later = [{"tag_name": "v0.3.21-beta.207", "html_url": "https://example.invalid/b207", "draft": False}, *RELEASES]
+    answer["r"], n = Resp(200, later), len(asked)
+    assert coord.update_view()["latest"]["version"] == "v0.3.21-beta.206"         # (what the panel shows still)
+    r = await coord.install_update("v0.3.21-beta.206")
+    assert len(asked) == n + 1 and calls[-1]["version"] == r["restart"] == "v0.3.21-beta.207", (calls[-1], r)
+    coord._upd_restart = ""
+    # betas off: a later beta is not taken, only a later release
+    hass.states.async_set(ent, "off", {"installed_version": "v0.3.19", "supported_features": 23})
+    coord.apply_settings({"update_button": True, "update_betas": False})
+    assert (await coord.install_update("v0.3.20"))["restart"] == "v0.3.20" and calls[-1]["version"] == "v0.3.20", calls[-1]
+    coord._upd_restart = ""
+    answer["r"] = Resp(200, [{"tag_name": "v0.3.21", "html_url": "", "draft": False}, *later])
+    assert (await coord.install_update("v0.3.20"))["restart"] == "v0.3.21", calls[-1]
+    coord._upd_restart = ""
+    coord.apply_settings({"update_button": True, "update_betas": True})
+    hass.states.async_set(ent, "off", {"installed_version": "v0.3.21-beta.203", "latest_version": "v0.3.20", "supported_features": 23})
+    # the look failing: the one known already is installed
+    coord._releases, answer["r"] = RELEASES, OSError("no connection")
+    assert (await coord.install_update("v0.3.21-beta.206"))["restart"] == "v0.3.21-beta.206", calls[-1]
+    coord._upd_restart = ""
+    # HACS can only install its own latest, not yet the later one: the one it offers
+    hass.states.async_set(ent, "on", {"installed_version": "v0.3.21-beta.203", "latest_version": "v0.3.21-beta.206", "supported_features": 1})
+    answer["r"] = Resp(200, later)
+    assert (await coord.install_update("v0.3.21-beta.206"))["restart"] == "v0.3.21-beta.206" and calls[-1] == {"entity_id": ent}, calls[-1]
+    coord._upd_restart = ""
+    hass.states.async_set(ent, "off", {"installed_version": "v0.3.21-beta.203", "latest_version": "v0.3.20", "supported_features": 23})
+    # a look already under way is waited for, then it looks again; a second press meanwhile is refused
+    coord._releases, coord._upd_busy, n = RELEASES, True, len(asked)
+    first = asyncio.ensure_future(coord.install_update("v0.3.21-beta.206"))
+    await asyncio.sleep(0.12)
+    assert len(asked) == n and not first.done()
+    try:
+        await coord.install_update("v0.3.21-beta.206")
+        raise AssertionError("two installs at once")
+    except ValidationError as err:
+        assert "already" in str(err)
+    coord._upd_busy = False
+    assert (await first)["restart"] == "v0.3.21-beta.207" and len(asked) == n + 1
+    coord._upd_restart, answer["r"] = "", Resp(200, RELEASES)
+    await coord._refresh_updates(force=True)
+    print("later    : looked again first, the latest installed")
 
     # ---- HACS without SPECIFIC_VERSION: only when its own latest is the one offered (then no version is passed)
     hass.states.async_set(ent, "off", {"installed_version": "v0.3.21-beta.203", "latest_version": "v0.3.20", "supported_features": 1})
@@ -143,12 +188,14 @@ async def main():
     out = {}
     conn = SimpleNamespace(user=SimpleNamespace(is_admin=True), send_result=lambda i, r=None: out.update(r=("ok", r)),
                            send_error=lambda i, c, m: out.update(r=("err", m)), async_handle_exception=lambda m, e: out.update(r=("exc", e)))
+    answer["r"] = Resp(200, [])
     H.ws_update_install(hass, conn, {"id": 1, "type": "homepower/update/install", "version": "v9.9.9"})
     for _ in range(100):
         if "r" in out:
             break
         await asyncio.sleep(0.02)
     assert out["r"][0] == "err" and "not the update on offer" in out["r"][1], out
+    answer["r"] = Resp(200, RELEASES)
     print("websocket: a version not on offer refused")
 
     # ---- the release list failing, or not a list: said, kept trying

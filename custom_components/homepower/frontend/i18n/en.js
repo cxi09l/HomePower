@@ -1426,7 +1426,7 @@ export default {
  "panel.ihd": "IHD",
  "panel.insights": "Insights",
  "panel.install": "Install",
- "panel.install_homepower_home_assistant_needs_a": "Install HomePower {v}? Home Assistant needs a restart afterwards to use it.",
+ "panel.install_homepower_home_assistant_needs_a": "Install HomePower {v}, or a later version if one has come out since? Home Assistant needs a restart afterwards to use it.",
  "panel.install_it_from_hacs_its_update": "install it from the Marketplace (HACS): its update entity cannot be asked for this version.",
  "panel.installing_homepower_through_hacs": "Installing HomePower {p0} through the Marketplace (HACS)…",
  "panel.inverters": "Inverters",
