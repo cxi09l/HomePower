@@ -182,7 +182,7 @@ export default (U) => {
       const verdict = c < -0.004 ? `<span class="ok">${_t("insights.would_have_saved_about", { cur, p0: (-c).toFixed(2) })}</span>` : c > 0.004 ? `<span class="bad">${_t("insights.would_have_cost_about_more", { cur, p0: c.toFixed(2) })}</span>` : _t("insights.no_difference");
       const held = Math.abs(x.held_kwh) >= 0.05 ? (x.held_kwh > 0 ? _t("insights.would_hold_more_now", { p0: fmtKwh(Math.abs(x.held_kwh) * 1000) }) : _t("insights.would_hold_less_now", { p0: fmtKwh(Math.abs(x.held_kwh) * 1000) })) : "";
       const days = x.days.map((r) => `${fmtDM(r[0])}: ${r[1] < 0 ? "−" : r[1] > 0 ? "+" : ""}${cur}${Math.abs(r[1]).toFixed(2)}`).join(" · ");
-      return `<tr><td>${esc(d.name)}</td><td>${verdict}</td><td>${_t("insights.kwh_moved_differently_over_hours", { p0: x.kwh.toFixed(1), hours: x.hours })}${held ? `<br><small>${held}</small>` : ""}</td><td class="sub" style="font-size:12px;color:var(--secondary-text-color)">${days}</td></tr>`;
+      return `<tr><td>${esc(d.name)}</td><td>${verdict}</td><td>${_t("insights.kwh_moved_differently_over_hours", { p0: x.kwh == null ? "–" : (+x.kwh).toFixed(1), hours: x.hours ?? "–" })}${held ? `<br><small>${held}</small>` : ""}</td><td class="sub" style="font-size:12px;color:var(--secondary-text-color)">${days}</td></tr>`;
     }).join("");
     if (!rows) return "";
     return `<div class="card" style="margin-top:16px"><h2><ha-icon icon="mdi:crystal-ball"></ha-icon>${_t("insights.if_homepower_had_controlled_them")}</h2>
@@ -193,13 +193,13 @@ export default (U) => {
   // Each battery's own lifetime counters against what HomePower counted for it, day by day: a battery whose readings are
   // being missed (dropping off the network while it works) shows here first.
   _energyCheckCard() {
-    const oc = this.live.own_check || {};
+    const oc = this.live.own_check || {}, k1 = (v) => (v == null ? "–" : (+v).toFixed(1));     // (a figure missing: a dash, #629)
     const rows = this.data.devices.filter((d) => oc[d.device_id]).map((d) => {
       const x = oc[d.device_id], days = x.days.slice(-3).reverse();
       return days.map((r, i) => {
         // (charging alone short is energy missed too: AC-side charging reads more than at the cells, never less)
         const cls = r.counted_pct == null ? "" : r.counted_pct >= 80 && r.counted_pct <= 120 && !(r.in_pct != null && r.in_pct < 80) ? "ok" : "bad";
-        return `<tr><td>${i ? "" : esc(d.name)}</td><td>${esc(fmtDay(r.day))}</td><td>${_t("insights.kwh", { p0: r.own_in.toFixed(1), p1: r.own_out.toFixed(1) })}</td><td>${_t("insights.kwh", { p0: r.hp_in.toFixed(1), p1: r.hp_out.toFixed(1) })}</td><td class="${cls}">${r.counted_pct == null ? _t("insights.too_little_to_judge") : r.counted_pct + "%"}</td><td>${i || x.round_trip == null ? "" : x.round_trip + "%"}</td></tr>`;
+        return `<tr><td>${i ? "" : esc(d.name)}</td><td>${esc(fmtDay(r.day))}</td><td>${_t("insights.kwh", { p0: k1(r.own_in), p1: k1(r.own_out) })}</td><td>${_t("insights.kwh", { p0: k1(r.hp_in), p1: k1(r.hp_out) })}</td><td class="${cls}">${r.counted_pct == null ? _t("insights.too_little_to_judge") : r.counted_pct + "%"}</td><td>${i || x.round_trip == null ? "" : x.round_trip + "%"}</td></tr>`;
       }).join("");
     }).join("");
     if (!rows) return "";

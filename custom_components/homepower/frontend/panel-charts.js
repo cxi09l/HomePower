@@ -337,7 +337,7 @@ export default (U) => {
       const app = this._appPlan(d), own = app && this._ankerRuns(d) ? [] : this.data.schedules;
       const mine = own.filter((s) => s.enabled && (!s.device_ids.length || s.device_ids.includes(d.device_id)));
       const ownSpans = mine.flatMap((s) => this._segmentsToday(s).map(([a, b]) => ({ a, b, s })));
-      const appSpans = !app ? [] : app.week.filter((g) => g.days.includes(day)).flatMap((g) => g.slots).map((sl) => ({ a: h(sl.start), b: h(sl.end), sl }));
+      const appSpans = !app ? [] : this._appDaySlots(app, day).map((sl) => ({ a: h(sl.start), b: h(sl.end), sl }));
       return { d, ownSpans, appSpans };
     });
     const cuts = [...new Set([0, 24, ...per.flatMap((p) => [...p.ownSpans, ...p.appSpans].flatMap((x) => [x.a, x.b]))])].sort((x, y) => x - y);

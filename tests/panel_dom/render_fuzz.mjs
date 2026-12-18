@@ -17,6 +17,21 @@ globalThis.alert = () => {}; globalThis.confirm = () => true;
 let drawErr = null;
 console.error = (...a) => { drawErr = a.find((x) => x instanceof Error) || drawErr; };   // _render's report of a drawing error
 await import(`${PANEL}?v=f`); await customElements.get("homepower-panel").ready;
+// what a real home sends that the generated payload may not have (#629): the makers' apps' schedules and the battery's own
+// counters check, shaped as the backend sends them, on the first battery, so the fuzz reaches those parts of the panel too
+{
+  const g = payload.get, d0 = (g.devices[0] || {}).device_id || "b0", L = g.live = g.live || {};
+  const slots = [{ start: "00:00", end: "07:30", mode: "charge", power_w: 2000, soc: 99 }, { start: "07:30", end: "24:00", mode: "auto", power_w: 0, soc: null }];
+  const seg = [{ start: "2026-12-18T07:30:00+00:00", end: "2026-12-18T23:30:00+00:00", mode: "auto", power_w: 0, soc: null }];
+  const rates = [{ name: "Season1", from: 1, to: 12, now: true, groups: [{ days: [0, 1, 2, 3, 4], periods: [{ start: "00:00", end: "07:00", rate: "super_off_peak", buy: 0.15, sell: null }, { start: "07:00", end: "24:00", rate: "peak", buy: 0.28, sell: 0.1 }] }] }];
+  const anker = { site_name: "Home", model: "X1", x1: true, mode: "custom", custom: true, week: [{ days: [0, 1, 2, 3, 4, 5, 6], slots }], segments: seg, key: d0, editable: true, rates };
+  if (!(L.anker_app && Object.keys(L.anker_app.batteries || {}).length)) L.anker_app = { login: true, username: "me@example.com", server: "eu", error: "", auth_failed: false, read_at: "2026-12-18T16:20:07+00:00",
+    batteries: { [d0]: anker }, others: [{ ...anker, key: "#1", x1: false, model: "Solarbank 4 E5000 Pro", rates: [] }] };
+  if (!(L.ecoflow_app && Object.keys(L.ecoflow_app.batteries || {}).length)) L.ecoflow_app = { login: true, username: "me@example.com", error: "", auth_failed: false, read_at: "2026-12-18T16:20:40+00:00", batteries: {},
+    others: [{ key: "#0", device_name: "STREAM", family: "bkw", online: true, scheduled: true, mode: "scheduled", custom: true, week: [{ days: [0, 1, 2, 3, 4, 5, 6], slots }], segments: seg,
+      tasks: [{ index: 4, enabled: true, running: false, kind: "charge", days: [0, 1, 2, 3, 4, 5, 6], once: null, start: "00:00", end: "01:00", soc: 100, limit_w: 1000, home_w: 0 }] }] };
+  if (!(L.own_check && Object.keys(L.own_check).length)) L.own_check = { [d0]: { round_trip: 85, days: [{ day: "2026-12-12", own_in: 6.3, own_out: 9.67, hp_in: 6.9, hp_out: 8.32, counted_pct: 95, in_pct: 109, out_pct: 86 }] } };
+}
 const el = document.createElement("homepower-panel"); document.body.appendChild(el);
 const clone = (x) => JSON.parse(JSON.stringify(x));
 el.hass = { states: {}, language: "en", callWS: async (m) => m.type === "homepower/get" ? clone(payload.get) : {}, connection: { subscribeMessage: () => Promise.resolve(() => {}) } };

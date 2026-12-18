@@ -175,7 +175,7 @@ export default (U) => {
 
   // ---- the Anker app's own schedules (#554): read from Anker's cloud; its slots can be changed from here (#613)
   _ankerMode(m) {
-    const label = { charge: _t("plan.anker_charge"), discharge: _t("plan.anker_discharge"), auto: _t("plan.anker_self_consumption"), hold: _t("plan.anker_standby"), idle: _t("plan.anker_idle") }[m] || m;
+    const label = { charge: _t("plan.anker_charge"), discharge: _t("plan.anker_discharge"), auto: _t("plan.anker_self_consumption"), hold: _t("plan.anker_standby"), idle: _t("plan.anker_idle") }[m] || String(m ?? "");      // (none: no word, #629)
     return { label, color: (MODES[m] || MODES.hold).color };
   },
 
@@ -204,7 +204,13 @@ export default (U) => {
   // Today's part of it (the Schedules tab's and the Overview's timeline).
   _appToday(b) {
     const day = (this._haNow().getDay() + 6) % 7, h = (t) => { const [x, y] = t.split(":").map(Number); return (x + y / 60) / 24; };
-    return b.week.filter((g) => g.days.includes(day)).flatMap((g) => g.slots).map((sl) => this._appBar(sl, b, h(sl.start), h(sl.end))).join("");
+    return this._appDaySlots(b, day).map((sl) => this._appBar(sl, b, h(sl.start), h(sl.end))).join("");
+  },
+
+  // An app schedule's slots on a day (0 = Monday): only those with both times (one with a part missing is left out, #629).
+  _appDaySlots(b, day) {
+    return (b.week || []).filter((g) => g && (g.days || []).includes(day)).flatMap((g) => g.slots || [])
+      .filter((sl) => sl && typeof sl.start === "string" && typeof sl.end === "string" && /^\d\d:\d\d$/.test(sl.start) && /^\d\d:\d\d$/.test(sl.end));
   },
 
   // ---- the Schedules tab's part for each maker's app: its login and Refresh, and every slot as a card, as HomePower's own are
@@ -241,7 +247,7 @@ export default (U) => {
     return `<div class="card sch ${x.on === false ? "off" : ""}"><div class="meta">
       <div class="when">${x.start} – ${x.end} <span class="chip m" style="background:${m.color};color:${U.onFill(m.color)};vertical-align:middle;margin-left:6px"><ha-icon icon="${icon}" style="--mdc-icon-size:14px"></ha-icon>${esc(m.label)}</span></div>
       ${sub ? `<div class="sub">${esc(sub)}</div>` : ""}
-      <div class="dayrow">${x.days.length ? DAYS.map((d, i) => `<span class="${x.days.includes(i) ? "on" : ""}">${d.slice(0, 2)}</span>`).join("") : `<span style="width:auto;padding:2px 6px">${x.once ? esc(new Date(`${x.once}T12:00`).toLocaleDateString(U.loc(), { weekday: "short", day: "numeric", month: "short", year: "numeric" })) : _t("plan.eco_other_days")}</span>`}</div></div>${x.edit || ""}</div>`;
+      <div class="dayrow">${(x.days || []).length ? DAYS.map((d, i) => `<span class="${x.days.includes(i) ? "on" : ""}">${d.slice(0, 2)}</span>`).join("") : `<span style="width:auto;padding:2px 6px">${x.once ? esc(new Date(`${x.once}T12:00`).toLocaleDateString(U.loc(), { weekday: "short", day: "numeric", month: "short", year: "numeric" })) : _t("plan.eco_other_days")}</span>`}</div></div>${x.edit || ""}</div>`;
   },
 
   _ankerCards(name, b, known, p) {
