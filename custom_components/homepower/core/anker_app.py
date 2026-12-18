@@ -233,8 +233,13 @@ def rates_view(raw: Any, month: int) -> list[dict[str, Any]]:
             found = []
             for r in _rows(s.get("peak_valley_prices")):
                 x, y, rate = _minutes(r.get("start_time_period")), _minutes(r.get("end_time_period")), RATE_TYPES.get(_int(r.get("peak_type")) or 0)
-                if _int(r.get("day_type")) == kind and x is not None and y is not None and x < y and rate is not None:
-                    found.append((x, {"start": hhmm(x), "end": hhmm(y), "rate": rate, "buy": _price(r.get("buy")), "sell": _price(r.get("sell"))}))
+                if _int(r.get("day_type")) != kind or x is None or y is None or rate is None:
+                    continue
+                y = 1440 if y == 0 else y                    # (00:00 as the end: midnight, as a slot's; #627)
+                # one through midnight (22:00-06:00): its two parts of the day
+                for p, q in ((x, y),) if x < y else ((x, 1440), (0, y)) if x < 1440 else ():
+                    if p < q:
+                        found.append((p, {"start": hhmm(p), "end": hhmm(q), "rate": rate, "buy": _price(r.get("buy")), "sell": _price(r.get("sell"))}))
             periods = [p for _, p in sorted(found, key=lambda f: f[0])]
             if periods and groups and groups[0]["periods"] == periods:
                 groups[0]["days"] = [*groups[0]["days"], *days]

@@ -91,7 +91,7 @@ RATES = {"peak_sessions": [
         rate(4, 2, "07:00", "24:00", 0.28), rate(1, 2, "00:00", "07:00", "0.15"), rate(1, 1, "00:00", "07:00", "0.15"), rate(4, 1, "07:00", "24:00", 0.28)]},
     {"name": "Season2", "start_time": "2026-04-01 00:00:00", "end_time": "2026-10-01 00:00:00", "peak_valley_prices": [
         rate(2, 2, "00:00", "16:00", None, 0.1), rate(3, 1, "00:00", "24:00", "x", True), rate(9, 1, "00:00", "24:00", 1), rate(1, 3, "00:00", "24:00", 1),
-        rate(1, 2, "05:00", "04:00", 1), rate(1, 2, None, "04:00", 1), rate(1, 2, "01:00", "", 1), rate(None, 2, "01:00", "02:00", 1)]},
+        rate(1, 2, "24:00", "04:00", 1), rate(1, 2, None, "04:00", 1), rate(1, 2, "01:00", "", 1), rate(None, 2, "01:00", "02:00", 1)]},
     {"name": "bad months", "start_time": "2026-13-01", "end_time": None}, {"name": "one", "start_time": "2026-01-01", "end_time": None},
     {"name": "empty", "start_time": "2026-01-01", "end_time": "2026-12-01", "peak_valley_prices": None}, 5], "nem_plan_info": None}
 
@@ -107,6 +107,15 @@ def test_the_x1s_rate_plan():
     nan = {"peak_sessions": [{"start_time": "2026-01-01", "end_time": "2026-12-01", "peak_valley_prices": [rate(2, 1, "00:00", "24:00", float("nan"))]}]}
     assert app.rates_view(nan, 5)[0]["groups"][0]["periods"][0]["buy"] is None
     assert app.rates_view(None, 5) == [] and app.rates_view({"peak_sessions": 3}, 5) == []
+    # an end of 00:00 is midnight; one through midnight is its two parts of the day; a start of 24:00 is nothing (#627)
+    def periods(*rows):
+        got = app.rates_view({"peak_sessions": [{"start_time": "2026-01-01", "end_time": "2026-12-01", "peak_valley_prices": list(rows)}]}, 5)
+        return [(p["start"], p["end"], p["rate"]) for p in got[0]["groups"][0]["periods"]] if got else []
+    assert periods(rate(4, 2, "07:00", "00:00", 0.3), rate(1, 2, "00:00", "07:00", 0.1)) == [("00:00", "07:00", "super_off_peak"), ("07:00", "24:00", "peak")]
+    assert periods(rate(2, 2, "22:00", "06:00", 0.1), rate(4, 2, "06:00", "22:00", 0.3)) == [
+        ("00:00", "06:00", "off_peak"), ("06:00", "22:00", "peak"), ("22:00", "24:00", "off_peak")]
+    assert periods(rate(2, 2, "00:00", "00:00", 0.1)) == [("00:00", "24:00", "off_peak")] and periods(rate(2, 2, "24:00", "24:00", 0.1)) == []
+    assert periods(rate(2, 2, "24:00", "06:00", 0.1)) == [] and periods(rate(2, 2, "07:00", "07:00", 0.1)) == [("00:00", "07:00", "off_peak"), ("07:00", "24:00", "off_peak")]
 
 
 WEEK = [0, 1, 2, 3, 4, 5, 6]
