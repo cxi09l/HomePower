@@ -26,7 +26,6 @@ if TYPE_CHECKING:
     from .core.energy import EnergyMeter
     from .core.energy import Ledger
     from .core.insights import DailyStats
-    from .core.insights import Diverter
     from .core.insights import Health
     from .core.insights import LoadProfile
     from .core.insights import PlanLog

@@ -144,10 +144,10 @@ def hhmm(minutes: int) -> str:
 
 
 def _minutes(value: Any) -> int | None:
-    try:
-        h, m = (int(x) for x in str(value).split(":")[:2])
-    except ValueError:
+    parts = [x.strip() for x in str(value).split(":")[:2]]
+    if len(parts) < 2 or not all(x.isdecimal() for x in parts):      # (digits only: "-0:30" is no time)
         return None
+    h, m = (int(x) for x in parts)
     return h * 60 + m if 0 <= m < 60 and 0 <= h * 60 + m <= 1440 else None
 
 
@@ -279,19 +279,22 @@ def _new_slot(raw: Any, limits: dict[str, int], min_w: int, x1: bool) -> Slot:
 
 def set_week(info: Any, week: Any, limits: dict[str, int], min_w: int = 1, x1: bool = False) -> dict[str, Any]:
     """custom_rate_plan_info with its week replaced by week: [{days: [0-6, Monday first], slots: [{start, end, mode, power_w,
-    soc}]}], limits: the most watts for "charge" and for "discharge". A day in no group has no slots. A slot as it already was
+    soc}]}], limits: the most watts for "charge" and for "discharge". Every day must be in a group with slots (a group with none and
+    no days is left out). A slot as it already was
     keeps what else the cloud gave with it, and everything beside the week stays as it came. ValueError, in words, when it cannot be."""
     if not isinstance(week, list) or len(week) > 7:
         raise ValueError("the schedule sent is not a week")
     groups: list[tuple[list[int], list[Slot]]] = []
     seen: set[int] = set()
+    bare: set[int] = set()                                           # the days of groups given no slots
     for g in week:
         g = _dict(g)
         raw_slots, raw_days = g.get("slots"), g.get("days")
         slots = [_new_slot(x, limits, min_w, x1) for x in (raw_slots if isinstance(raw_slots, list) else [])]
-        if not slots:
-            continue                                                 # (its days are left with none)
         days = {d for x in (raw_days if isinstance(raw_days, list) else []) if (d := _int(x)) is not None and 0 <= d <= 6}
+        if not slots:
+            bare |= days
+            continue
         if not days:
             raise ValueError("choose the days for each group of slots")
         if days & seen:
@@ -309,6 +312,8 @@ def set_week(info: Any, week: Any, limits: dict[str, int], min_w: int = 1, x1: b
         raise ValueError("a schedule needs at least one slot")
     if x1 and (len(groups) > 1 or groups[0][0] != list(range(7))):
         raise ValueError("the X1's slots must be the same every day: different days can only be set in the Anker app for now")
+    if bare - seen:                                                  # (ticked, but in a group with no slots, #622)
+        raise ValueError("a group of days has no slots: add a slot to it, or take that group away")
     if seen != set(range(7)):                                        # (a week with a day left out was never seen from the app)
         raise ValueError("tick every day in one group or another: each day needs its slots")
     new = copy.deepcopy(_dict(info))

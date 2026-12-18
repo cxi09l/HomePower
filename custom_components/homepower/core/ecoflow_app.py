@@ -409,10 +409,10 @@ def _minutes(value: Any) -> int:
 def change(bat: Battery, index: int, raw: dict[str, Any], today: date | None = None) -> tuple[Task, bytes, int]:
     """The task as changed and the message that changes it (and its command): ValueError, in words, when it cannot be."""
     if not bat.tasks or bat.family not in ROW:
-        raise ValueError("this battery's schedule has not been read yet: press Refresh")
+        raise ValueError("this battery's schedule has not been read yet: press Refresh EcoFlow")
     old = next((t for t in bat.tasks if t.index == index), None)
     if old is None:
-        raise ValueError(f"the battery has no task {index}: press Refresh, it may have been changed in the app")
+        raise ValueError(f"the battery has no task {index}: press Refresh EcoFlow, it may have been changed in the app")
     start, end = _minutes(raw.get("start")), _minutes(raw.get("end")) or 1440      # (an end of 00:00 is midnight)
     if start >= end and (start, end) != old.times:          # (one set so in the app can still be switched off)
         raise ValueError("the task must start before it ends (it cannot run on past midnight)")

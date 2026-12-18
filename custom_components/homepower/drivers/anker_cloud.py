@@ -275,4 +275,4 @@ class AnkerCloud:
 
 def _same(s: app.Site, raw: dict[str, Any]) -> None:
     if s.plan is None or app.week_view(s.plan) != raw.get("was"):
-        raise ValueError("the schedule was changed in the Anker app meanwhile: it is shown as it is now")
+        raise ValueError("the schedule was changed in the Anker app meanwhile, so nothing was sent: close this and press Edit again to change it as it is now")

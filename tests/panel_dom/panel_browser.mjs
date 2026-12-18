@@ -34,7 +34,8 @@ const server = http.createServer((req, res) => {
   requests.push({ path: url.pathname, query: url.search });
   if (url.pathname === "/") {
     res.writeHead(200, { "content-type": types[".html"] });
-    return res.end(`<!doctype html><html><body style="margin:0;background:#fff"><script type="module">
+    return res.end(`<!doctype html><html><head><style>/* Home Assistant's default light theme, as the panel finds it there (without it a dialog has no background in the screenshots) */
+      :root{--card-background-color:#fff;--primary-background-color:#fafafa;--secondary-background-color:#e5e5e5;--primary-text-color:#212121;--secondary-text-color:#727272;--primary-color:#03a9f4;--divider-color:rgba(0,0,0,.12)}</style></head><body style="margin:0;background:#fff"><script type="module">
       window.__calls = [];
       const get = ${JSON.stringify(payload.get)}, diag = ${JSON.stringify(payload.diag)}, preview = ${JSON.stringify(payload.preview)}, tariffs = ${JSON.stringify(payload.tariffs)};
       const reply = (m) => ({ "homepower/get": get, "homepower/diagnostics": diag, "homepower/preview": preview, "homepower/tariffs/compare": tariffs, "homepower/backups": { backups: [] } }[m.type] ?? {});
@@ -217,6 +218,15 @@ for (const x1 of [false, true]) {
   }, x1);
   await page.locator(".modal").first().screenshot({ path: path.join(SHOTS, `phone-anker-editor${x1 ? "-x1" : ""}.png`) });
   must(`phone, the Anker schedule editor${x1 ? " (X1)" : ""}: every field fits`, fit.n === 4 && !fit.over.length, JSON.stringify(fit));
+  // a slot's kind changed far down the form: drawn again where it was, the same field focused (#625)
+  const kept = await page.evaluate(() => {
+    const p = window.__panel, r = p.shadowRoot, box = r.querySelector("#modal .overlay"), sel = r.getElementById("aw-0-1-mode");
+    box.scrollTop = box.scrollHeight; const top = box.scrollTop;
+    sel.focus(); sel.value = "charge"; sel.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
+    const now = r.querySelector("#modal .overlay");
+    return { top, after: now.scrollTop, fresh: now !== box, focus: r.activeElement && r.activeElement.id, power: !r.getElementById("aw-0-1-power").disabled };
+  });
+  must(`phone, the Anker schedule editor${x1 ? " (X1)" : ""}: drawn again in place`, kept.fresh && kept.power && kept.top > 0 && Math.abs(kept.after - kept.top) < 2 && kept.focus === "aw-0-1-mode", JSON.stringify(kept));
   await page.evaluate(() => window.__panel._closeModal());
 }
 await page.setViewportSize({ width: 1280, height: 900 });                      // on a computer a slot's fields share one line

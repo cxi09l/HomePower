@@ -267,5 +267,5 @@ class EcoFlowAppCloud:
         if refused:
             raise app.EcoFlowAppError(refused[0])
         if not shown():
-            raise app.EcoFlowAppError("the battery did not show the change within two minutes: press Refresh to see what it has")
+            raise app.EcoFlowAppError("the battery did not show the change within two minutes: press Refresh EcoFlow to see what it has")
         return new

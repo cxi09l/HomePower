@@ -138,6 +138,7 @@ check($("#aw-mode").value === "custom" && $("#aw-0-0-start").value === "00:00" &
 $("#aw-0-1-end").value = "17:00";
 await click('[data-act="anker-ed-add"][data-g="0"]');
 check($$('[data-act="anker-ed-del"]').length === 3 && $("#aw-0-1-end").value === "17:00" && $("#aw-0-2-mode").value === "charge" && $("#aw-0-2-start").value === "17:00", "a slot added, starting where the last ends; what was typed is kept");
+check(!$('[data-act="anker-ed-add"][data-g="0"]'), "3 slots, as many as the E5000 Pro takes in a day: no more offered");
 $("#aw-0-2-start").value = "17:00"; $("#aw-0-2-end").value = "00:00";
 await change("#aw-0-2-mode", "hold");
 check($("#aw-0-2-power").disabled && $("#aw-0-2-end").value === "00:00", "a standby slot: no power to set");

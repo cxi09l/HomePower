@@ -144,7 +144,7 @@ def test_a_week_set():
     rows = app.set_week(two, [{"days": [5, 6], "slots": [sl("00:00", "01:00", "auto")]}, {"days": [0, 1, 2, 3, 4], "slots": [sl("01:00", "02:00", "auto")]},
                               {"days": [], "slots": []}], LIM)["custom_data_list"]
     assert [(r["week"], r["x"]) for r in rows] == [([1, 2, 3, 4, 5], "weekdays"), ([6, 0], "weekend")], "each row matched by its days"
-    for week, why in (([{"days": WEEK, "slots": [sl("02:15", "03:00", "auto")]}], "half hour"), ([{"days": WEEK, "slots": [sl("x", "03:00", "auto")]}], "a start"),
+    for week, why in (([{"days": WEEK, "slots": [sl("02:15", "03:00", "auto")]}], "half hour"), ([{"days": WEEK, "slots": [sl("x", "03:00", "auto")]}], "a start"), ([{"days": WEEK, "slots": [sl("-0:30", "03:00", "auto")]}], "a start"),
                       ([{"days": WEEK, "slots": [sl("03:00", "02:00", "auto")]}], "end after it starts"), ([{"days": WEEK, "slots": [sl("02:00", "03:00", "fly")]}], "what each slot does"),
                       ([{"days": WEEK, "slots": [sl("02:00", "03:00", "charge", 2501)]}], "from 1 to 2500 W for each charging"),
                       ([{"days": WEEK, "slots": [sl("02:00", "03:00", "discharge", 2001)]}], "from 1 to 2000 W for each discharging"),
@@ -153,7 +153,10 @@ def test_a_week_set():
                       ([{"days": WEEK, "slots": [sl(f"0{n}:00", f"0{n}:30", "auto") for n in range(4)]}], "up to 3 slots"),
                       ([{"days": [], "slots": [sl("02:00", "03:00", "auto")]}], "choose the days"),
                       ([{"days": [0, 1], "slots": [sl("02:00", "03:00", "auto")]}, {"days": [1], "slots": [sl("02:00", "03:00", "auto")]}], "two groups"),
-                      ([{"days": [0, 1, 2, 3, 4], "slots": [sl("02:00", "03:00", "auto")]}, {"days": [5, 6], "slots": []}], "tick every day"),
+                      ([{"days": [0, 1, 2, 3, 4], "slots": [sl("02:00", "03:00", "auto")]}, {"days": [5, 6], "slots": []}], "has no slots: add a slot"),
+                      ([{"days": [0, 1, 2, 3, 4], "slots": [sl("02:00", "03:00", "auto")]}, {"days": [5], "slots": []}], "has no slots"),
+                      ([{"days": [0, 1, 2, 3, 4], "slots": [sl("02:00", "03:00", "auto")]}, {"days": [], "slots": []}], "tick every day"),
+                      ([{"days": [0, 1, 2, 3, 4, 5], "slots": [sl("02:00", "03:00", "auto")]}, {"days": [5], "slots": []}], "tick every day"),
                       ([{"days": WEEK, "slots": []}], "at least one slot"), ([], "at least one slot"), (None, "not a week"), ([{}] * 8, "not a week")):
         with pytest.raises(ValueError, match=why):
             app.set_week(info, week, LIM)

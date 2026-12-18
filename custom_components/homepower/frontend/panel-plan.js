@@ -309,8 +309,11 @@ export default (U) => {
     const group = (g, gi) => `<div class="card" style="margin:8px 0;padding:8px">
       <div class="dayrow" role="group" aria-label="${_t("plan.anker_days")}">${DAYS.map((d, i) => `<label style="margin-right:6px"><input type="checkbox" id="aw-${gi}-d${i}" aria-label="${d}" ${g.days.includes(i) ? "checked" : ""} ${e.x1 ? "disabled" : ""}> ${d.slice(0, 2)}</label>`).join("")}</div>
       ${g.slots.map((sl, i) => row(sl, gi, i)).join("") || `<p class="sub">${_t("plan.anker_no_slots")}</p>`}
-      <div style="display:flex;gap:6px;margin-top:4px"><button class="btn sm" data-act="anker-ed-add" data-g="${gi}"><ha-icon icon="mdi:plus" style="--mdc-icon-size:16px"></ha-icon>${_t("plan.anker_add_slot")}</button>
+      <div style="display:flex;gap:6px;margin-top:4px">${g.slots.length >= (e.x1 ? 24 : 3) ? "" /* (as many as the battery takes: core/anker_app.py DAY_SLOTS, X1_SLOTS) */ : `<button class="btn sm" data-act="anker-ed-add" data-g="${gi}"><ha-icon icon="mdi:plus" style="--mdc-icon-size:16px"></ha-icon>${_t("plan.anker_add_slot")}</button>`}
         ${e.week.length < 2 ? "" : `<button class="btn sm" data-act="anker-ed-delgroup" data-g="${gi}">${_t("plan.anker_remove_days")}</button>`}</div></div>`;
+    // drawn again (a slot's kind changed, a slot or days added or taken away): where the form was scrolled to, and what had
+    // the focus, are kept, so a phone's long form does not jump back to the top (#625)
+    const was = this.shadowRoot.querySelector("#modal .overlay"), top = was ? was.scrollTop : 0, focus = was && this.shadowRoot.activeElement ? this.shadowRoot.activeElement.id : "";
     this._openModal(`<div class="overlay"><div class="modal" role="dialog" aria-label="${_t("plan.anker_week_title")}" style="max-width:760px">
       <h2>${_t("plan.anker_week_title")}</h2><p class="lead">${_t("plan.anker_week_lead")}</p>
       ${e.x1 ? "" : `<div class="f"><label for="aw-mode">${_t("plan.anker_app_mode")}</label><select id="aw-mode"><option value="custom" ${e.mode === "custom" ? "selected" : ""}>${_t("plan.anker_mode_custom")}</option><option value="self" ${e.mode === "self" ? "selected" : ""}>${_t("plan.anker_self_consumption")}</option></select></div>`}
@@ -320,6 +323,9 @@ export default (U) => {
       <div class="err" id="m-err"></div>
       <div class="foot"><span></span><div class="r"><button class="btn" data-act="close">${_t("plan.cancel")}</button>
         <button class="btn pri" data-act="anker-week-save">${_t("plan.save")}</button></div></div></div></div>`);
+    const box = this.shadowRoot.querySelector("#modal .overlay"), back = focus && this.shadowRoot.getElementById(focus);
+    if (box && top) box.scrollTop = top;
+    if (back) back.focus({ preventScroll: true });
   },
 
   // the EcoFlow app's tasks, on or off, each with Edit

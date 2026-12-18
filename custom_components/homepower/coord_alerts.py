@@ -28,7 +28,6 @@ PHONE_TIMEOUT_S = 10.0      # a phone notify service that hangs must not hold up
 if TYPE_CHECKING:
     from homeassistant.core import Event, HomeAssistant
 
-    from .adapters.base import DeviceAdapter
     from .coord_base import Snapshot
     from .core.alerts import AlertTracker
     from .core.capacity import CapacityLog

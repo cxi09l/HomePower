@@ -127,7 +127,7 @@ class EcoFlowAppSchedules:
         async with self._lock:
             bat = next((b for b in self.batteries if b.sn == sn), None)
             if bat is None:
-                raise ValidationError("that battery is no longer in the EcoFlow account: press Refresh")
+                raise ValidationError("that battery is no longer in the EcoFlow account: press Refresh EcoFlow")
             if self.auth_failed:                       # (not tried again with a login refused)
                 raise ValidationError(self.error)
             try:
@@ -220,7 +220,7 @@ class EcoFlowAppMixin:
         if n is None and key.startswith("#") and key[1:].isdigit() and int(key[1:]) not in where.values():
             n = int(key[1:])
         if n is None or n >= len(reader.batteries):
-            raise ValidationError("that battery is not in the EcoFlow account: press Refresh")
+            raise ValidationError("that battery is not in the EcoFlow account: press Refresh EcoFlow")
         await reader.write(reader.batteries[n].sn, int(raw.get("index") or 0), raw)
         return self.ecoflow_app_view()
 
