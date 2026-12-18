@@ -173,7 +173,7 @@ export default (U) => {
     return power ? `<span class="sg-n">${esc(name)}</span><span class="sg-p${power.length > 7 ? " sg-m" : ""}">${power}</span>` : `<span class="sg-l">${esc(name)}</span>`;
   },
 
-  // ---- the Anker app's own schedules (#554): read from Anker's cloud; the E5000 Pro's slots can be changed from here (#613)
+  // ---- the Anker app's own schedules (#554): read from Anker's cloud; its slots can be changed from here (#613)
   _ankerMode(m) {
     const label = { charge: _t("plan.anker_charge"), discharge: _t("plan.anker_discharge"), auto: _t("plan.anker_self_consumption"), hold: _t("plan.anker_standby"), idle: _t("plan.anker_idle") }[m] || m;
     return { label, color: (MODES[m] || MODES.hold).color };
@@ -278,10 +278,11 @@ export default (U) => {
     this._ankerEditing = { key, days: g.days, was: { start: sl.start, end: sl.end, mode: sl.mode, power_w: sl.power_w } };
     this._openModal(`<div class="overlay"><div class="modal" role="dialog" aria-label="${_t("plan.anker_slot_title")}">
       <h2>${_t("plan.anker_slot_title")}</h2><p class="lead">${esc(this._ankerMode(sl.mode).label)}, ${esc(g.days.length === 7 ? _t("plan.anker_every_day") : g.days.map((d) => DAYS[d]).join(", "))}. ${_t("plan.anker_slot_lead")}</p>
-      <div class="two"><div class="f"><label for="anker-start">${_t("plan.from")}</label><input type="time" id="anker-start" step="1800" value="${hm(sl.start)}"></div>
-        <div class="f"><label for="anker-end">${_t("plan.to")}</label><input type="time" id="anker-end" step="1800" value="${hm(sl.end)}"></div></div>
+      <div class="two"><div class="f"><label for="anker-start">${_t("plan.from")}</label><input type="time" id="anker-start" step="${b.x1 ? 60 : 1800}" value="${hm(sl.start)}"></div>
+        <div class="f"><label for="anker-end">${_t("plan.to")}</label><input type="time" id="anker-end" step="${b.x1 ? 60 : 1800}" value="${hm(sl.end)}"></div></div>
       ${power ? `<div class="f"><label for="anker-power">${_t("plan.anker_power")}</label><input type="number" id="anker-power" min="1" max="20000" step="1" value="${sl.power_w}"></div>` : ""}
-      <div class="f"><span class="hint">${_t("plan.anker_slot_hint")}</span></div>
+      ${b.x1 && sl.mode === "charge" ? `<div class="f"><label for="anker-soc">${_t("plan.eco_charge_to")}</label><input type="number" id="anker-soc" min="1" max="100" value="${sl.soc ?? 100}"></div>` : ""}
+      <div class="f"><span class="hint">${b.x1 ? _t("plan.anker_slot_hint_x1") : _t("plan.anker_slot_hint")}</span></div>
       <div class="err" id="m-err"></div>
       <div class="foot"><span></span><div class="r"><button class="btn" data-act="close">${_t("plan.cancel")}</button>
         <button class="btn pri" data-act="anker-slot-save">${_t("plan.save")}</button></div></div></div></div>`);
@@ -344,7 +345,7 @@ export default (U) => {
     if (act === "anker-slot-save") this._err(_t("plan.anker_sending"));
     t.disabled = true;
     const res = await this._call(act === "anker-remove" ? { type: "homepower/anker/remove" }
-      : act === "anker-slot-save" ? { type: "homepower/anker/slot", ...this._ankerEditing, start: v("anker-start"), end: v("anker-end"), power_w: v("anker-power") ? Math.round(+v("anker-power")) : null }
+      : act === "anker-slot-save" ? { type: "homepower/anker/slot", ...this._ankerEditing, start: v("anker-start"), end: v("anker-end"), power_w: v("anker-power") ? Math.round(+v("anker-power")) : null, soc: v("anker-soc") ? Math.round(+v("anker-soc")) : null }
       : { type: "homepower/anker/save", username: v("anker-user").trim(), password: v("anker-pass"), server: v("anker-server") }, null, true);
     t.disabled = false;
     if (res === false) return;                            // (why is in the form, which stays open)

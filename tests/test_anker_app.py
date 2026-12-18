@@ -4,7 +4,9 @@ token kept, renewed once when refused, and each kind of failure."""
 import asyncio
 import base64
 import hashlib
+import json
 import time
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -186,6 +188,176 @@ def test_a_change_is_saved_and_read_back(monkeypatch):
             await go(ok(E5000), ok({}), *[ok(E5000)] * A.SHOWN_TRIES)
         assert len(waits) == A.SHOWN_TRIES - 1
     asyncio.run(run())
+
+
+X1_NOW = {"main_sn": "x", "electricity_strategy": {"mode": 21, "min_charge_discharge_power": 500, "custom_rate_plan_info": {"custom_data_list": [
+    {"index": 1, "week": ALL, "ranges": [rng(1, "00:00", "02:00", 2000, 98), rng(1, "02:00", "07:30", 2490, 98), rng(2, "07:30", "24:00", 0, 0)]}]}}}
+
+
+def x1_info(now=X1_NOW):
+    return now["electricity_strategy"]["custom_rate_plan_info"]
+
+
+def test_the_x1s_plan_as_it_is_sent():
+    # byte for byte what Anker's cloud sent for this plan on 16 December 2026
+    assert base64.b64encode(app.ems_self(x1_info())).decode() == "oQEiogIBAaMDAX8DpBoAAQAAAgBi0AcAAAECAAceYroJAAACBx4YAA=="
+    day = x1_info()["custom_data_list"][0]
+    for rows, why in (([], "every day"), ([day, day], "every day"), ([{**day, "week": [1, 2]}], "every day"), ([{**day, "week": None}], "every day"),
+                      ([{**day, "ranges": [rng(0, "00:00", "24:00", 500)]}], "other slots"), ([{**day, "ranges": [rng(1, "00:00", "24:00", 500)]}], "other slots"),
+                      ([{**day, "ranges": [rng(1, "x", "24:00", 500)]}], "other slots"), ([{**day, "ranges": [rng(2, "00:00", "24:00", 0)] * 60}], "too many")):
+        with pytest.raises(ValueError, match=why):
+            app.ems_self({"custom_data_list": rows})
+    sent = json.loads(app.x1_request({"app_name": "a", "user_id": "u", "certificate_id": "c"}, "A5102", "SN", b"plan", 21, "mid", "ses", 5))
+    body = json.loads(sent["payload"])
+    trans = json.loads(base64.b64decode(body["trans"]))
+    assert sent["head"]["cmd"] == 9 and sent["head"]["client_id"] == "android-a-u-c" and sent["head"]["device_pn"] == "A5102" and body["account_id"] == "u"
+    assert trans["cmdId"] == 33 and trans["messageId"] == "mid" and trans["config"] == {"ems_self": base64.b64encode(b"plan").decode(), "m": 21} and trans["sn"] == "SN"
+    assert app.x1_answer(answer("mid", True), "mid") is True and app.x1_answer(answer("mid", False), "mid") is False
+    for other in (answer("another", True), b"junk", b"[]", b"{}", b'{"payload": "5"}', b'{"payload": "{\\"trans\\": 5}"}', b'{"payload": 5}'):
+        assert app.x1_answer(other, "mid") is None
+    # which plans can be changed from HomePower
+    def can(info, mode=21):
+        return app.Site("i", "n", [("A5102", "S")], app.x1_plan({"electricity_strategy": {"mode": mode, "custom_rate_plan_info": info}})).editable
+    assert can(x1_info()) and not can(x1_info(), 20) and not can({}) and not can({"custom_data_list": [{**day, "week": [1]}]})
+    assert not can({"custom_data_list": [{**day, "ranges": [rng(0, "00:00", "24:00", 500)]}]}) and not can({"custom_data_list": [{**day, "ranges": [rng(1, "00:00", "24:00", 500)]}]})
+    assert not app.Site("i", "n", [("AE103", "S")]).editable
+
+
+def answer(mid, result):
+    trans = base64.b64encode(json.dumps({"localTime": "x", "messageId": mid, "result": result}).encode()).decode()
+    return json.dumps({"head": {}, "payload": json.dumps({"trans": trans})}).encode()
+
+
+def x1_change(a="02:00", b="07:15", power=2400, soc=95, was=("02:00", "07:30", "charge", 2490)):
+    return {**change(a, b, power, was), "soc": soc}
+
+
+def test_an_x1_slot_changed():
+    def ranges(**kw):
+        return app.change_slot(x1_info(), x1_change(**kw), 6000, 500, x1=True)["custom_data_list"][0]["ranges"]
+    assert ranges() == [rng(1, "00:00", "02:00", 2000, 98), rng(1, "02:00", "07:15", 2400, 95), rng(2, "07:15", "24:00", 0, 0)]       # (any minute)
+    assert ranges(a="08:00", b="00:00", power=None, soc=None, was=("07:30", "24:00", "auto", 0))[2] == rng(2, "08:00", "24:00", 0, 0)
+    for kw, why in (({"power": 499}, "from 500 to 6000"), ({"soc": None}, "level to charge to"), ({"soc": 101}, "level to charge to"), ({"soc": 0}, "level to charge to")):
+        with pytest.raises(ValueError, match=why):
+            ranges(**kw)
+
+
+INFO = {"endpoint_addr": "mqtt.example", "app_name": "anker_power", "user_id": "u", "thing_name": "t", "certificate_id": "c",
+        "aws_root_ca1_pem": "ca", "certificate_pem": "cert", "private_key": "key"}
+
+
+def test_an_x1_is_told_then_saved(monkeypatch):
+    waits, sent = [], []
+
+    async def sleep(s):
+        waits.append(s)
+    monkeypatch.setattr(A.asyncio, "sleep", sleep)
+    new = json.loads(json.dumps(X1_NOW))
+    new["electricity_strategy"]["custom_rate_plan_info"] = happ.change_slot(x1_info(), x1_change(), 6000, 500, x1=True)
+
+    class Link:
+        def __init__(self, replies):
+            self.replies, self.topics = list(replies), []
+
+        async def subscribe(self, topics):
+            self.topics += topics
+
+        async def publish(self, topic, payload):
+            sent.append((topic, json.loads(base64.b64decode(json.loads(json.loads(payload)["payload"])["trans"]))))
+
+        async def recv(self, timeout):
+            r = self.replies.pop(0) if self.replies else None
+            if isinstance(r, Exception):
+                raise r
+            if r is None:
+                now[0] += timeout
+                return None
+            return "dt/x", r if isinstance(r, bytes) else answer(sent[-1][1]["messageId"], r)
+    now = [1000.0]
+    monkeypatch.setattr(A.time, "monotonic", lambda: now[0])
+
+    async def go(answers, replies=(), what=None, s=None):
+        ses, link = Session(*answers), Link(replies)
+
+        @asynccontextmanager
+        async def connect(mqtt):
+            assert mqtt == INFO
+            yield link
+        waits.clear()
+        sent.clear()
+        s = s or happ.Site("s2", "House", [("A5220", "PACK"), ("A5102", "SN")])
+        await A.AnkerCloud(ses, "m", "p", auth={"token": "t", "gtoken": "g", "expires": time.time() + 9e6}, connect=connect).change_slot(s, what or x1_change(), 6000)
+        return ses, s, link
+
+    async def run():
+        ses, s, link = await go([ok(X1_NOW), ok(INFO), ok({}), ok(X1_NOW), ok(new)], [b"telemetry", True])
+        assert [u.rsplit("/", 1)[1] for u, _ in ses.asked] == ["get_device_command", "get_user_mqtt_info", "device_command", "get_device_command", "get_device_command"]
+        assert link.topics == ["dt/anker_power/A5102/SN/#"] and [t for t, _ in sent] == ["cmd/anker_power/A5102/SN/req"] and sent[0][1]["config"]["m"] == 21
+        assert base64.b64decode(sent[0][1]["config"]["ems_self"]) == happ.ems_self(new["electricity_strategy"]["custom_rate_plan_info"])
+        body = ses.asked[2][1]["json"]
+        assert body["electricity_strategy"] == {"mode": 21, "custom_rate_plan_info": new["electricity_strategy"]["custom_rate_plan_info"]}
+        assert body["main_sn"] == "SN" and body["utility_rate_plan"] is None and len(body["time"]) == 19 and body["time"][10] == " "
+        assert s.plan == happ.x1_plan(new)
+        # "no" once (it was busy): asked again, as a new message
+        _, _, _ = await go([ok(X1_NOW), ok(INFO), ok({}), ok(new)], [False, True])
+        assert waits == [A.AGAIN_S] and len({t["messageId"] for _, t in sent}) == 2
+        # refused, silent or out of reach: nothing is saved in the cloud
+        for replies, why in (([False, False], "refused the change"), ([], "did not answer"), ([False], "did not answer"), ([ConnectionError("x")], "could not reach the X1")):
+            with pytest.raises(happ.AnkerError, match=why):
+                await go([ok(X1_NOW), ok(INFO)], replies)
+        with pytest.raises(happ.AnkerError, match="no way to reach"):
+            await go([ok(X1_NOW), ok({**INFO, "private_key": ""})])
+        assert not sent
+        # the X1 has it, the cloud does not take it: said so
+        with pytest.raises(happ.AnkerError, match="the X1 has the change"):
+            await go([ok(X1_NOW), ok(INFO), Resp(400, {})], [True])
+        # nothing to change, or no longer a plan HomePower can change: nothing sent
+        ses, _, _ = await go([ok(X1_NOW)], what=x1_change(b="07:30", power=2490, soc=98))
+        assert len(ses.asked) == 1
+        for got in ({"electricity_strategy": 5}, {"electricity_strategy": {**X1_NOW["electricity_strategy"], "mode": 20}}):
+            with pytest.raises(ValueError, match="no longer in its custom mode"):
+                await go([ok(got)])
+        assert not sent
+    asyncio.run(run())
+
+
+def test_the_certificate_for_ankers_mqtt(monkeypatch):
+    import os
+    import ssl
+    import sys
+    from types import SimpleNamespace
+    seen = {}
+
+    class Ctx:
+        def load_cert_chain(self, name):
+            with open(name, encoding="utf-8") as f:
+                seen["file"], seen["text"] = name, f.read()
+    monkeypatch.setattr(ssl, "create_default_context", lambda cadata=None: seen.update(ca=cadata) or Ctx())
+
+    class Client:
+        def __init__(self, host, port, **kw):
+            seen.update(host=host, port=port, **kw)
+            self.messages = self
+
+        def __aiter__(self):
+            return self
+
+        async def __anext__(self):
+            await asyncio.sleep(60)
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            seen["closed"] = True
+    monkeypatch.setitem(sys.modules, "aiomqtt", SimpleNamespace(Client=Client))
+
+    async def run():
+        async with A.mqtt_link(INFO) as link:
+            assert link.client.messages is link.client
+    asyncio.run(run())
+    assert seen["ca"] == "ca" and seen["text"] == "cert\nkey\n" and seen["host"] == "mqtt.example" and seen["port"] == 8883
+    assert seen["identifier"].startswith("t_") and seen["closed"] and not os.path.exists(seen["file"]), "the key is not left on disk"
 
 
 def test_the_next_24_hours():

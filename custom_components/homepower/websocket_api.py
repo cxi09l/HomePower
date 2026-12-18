@@ -855,13 +855,14 @@ _HM = vol.All(str, vol.Length(max=5))
                                   vol.Required("days"): vol.All([vol.All(int, vol.Range(min=0, max=6))], vol.Length(min=1, max=7)),
                                   vol.Required("was"): {vol.Required("start"): _HM, vol.Required("end"): _HM, vol.Required("mode"): vol.All(str, vol.Length(max=12)),
                                                         vol.Required("power_w"): int},
-                                  vol.Required("start"): _HM, vol.Required("end"): _HM, vol.Optional("power_w"): vol.Any(None, int)})
+                                  vol.Required("start"): _HM, vol.Required("end"): _HM, vol.Optional("power_w"): vol.Any(None, int),
+                                  vol.Optional("soc"): vol.Any(None, int)})
 @websocket_api.require_admin
 @websocket_api.async_response
 @_guard
 async def ws_anker_slot(hass: HomeAssistant, msg: dict[str, Any]) -> Any:
-    """Change one slot of the Anker app's schedule on an E5000 Pro (checked first: slots must not overlap) (#613)."""
-    return await _mgr(hass).set_anker_slot({k: msg.get(k) for k in ("key", "days", "was", "start", "end", "power_w")})
+    """Change one slot of the Anker app's schedule on an E5000 Pro or an X1 (checked first: slots must not overlap) (#613)."""
+    return await _mgr(hass).set_anker_slot({k: msg.get(k) for k in ("key", "days", "was", "start", "end", "power_w", "soc")})
 
 
 @websocket_api.websocket_command({vol.Required("type"): "homepower/anker/remove"})

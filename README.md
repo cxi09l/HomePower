@@ -391,7 +391,9 @@ email address and password you use in the Anker app (and the account's region).
   Days, the kind of slot, and adding or deleting slots stay in the app. The schedule is read again before a change is made, so
   one made in the app since is not undone; then it is saved as the app saves it (Anker's cloud passes it on to the battery) and
   read back. HomePower sees that the cloud has the change, not the battery's own answer, so look at the battery after the first.
-- The **X1's** slots cannot be changed from HomePower yet: change them in the app.
+- **Edit** on the **X1** does the same, and the level a slot charges to; times can be any minute. The X1 is sent the plan and has
+  to accept it, then it is saved so that the app shows it too. Only a plan that is the same every day and has nothing but charge
+  and self-consumption slots can be changed here; there is no Edit on any other, which has to be changed in the app.
 - The **X1's rate plan** as entered in the app (super off-peak, off-peak, mid-peak and peak, with seasons, weekdays and weekends,
   and prices) is shown under its slots, and each slot says which rates it runs in. HomePower plans with its own prices, not these.
 - Unless you press Edit and Save nothing in the app or the battery is changed, and what HomePower sends to batteries does not

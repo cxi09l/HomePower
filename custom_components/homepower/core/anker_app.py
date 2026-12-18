@@ -1,7 +1,8 @@
 """The schedules set in the Anker app, as Anker's cloud keeps them, HA-free (drivers/anker_cloud.py asks for them) (#554).
 
-HomePower's own control of a battery does not go through here. A slot of the E5000 Pro's schedule can be changed from the
-Schedules tab (#613): set_ems_mode stores the week in the cloud, which passes it on to the battery.
+HomePower's own control of a battery does not go through here. A slot can be changed from the Schedules tab (#613). E5000 Pro:
+set_ems_mode stores the week in the cloud, which passes it on to the battery. X1: device_command only stores it, so the battery
+is first given it over Anker's MQTT (x1_request), as the app does, and its answer waited for.
 
 An account has sites, each with its devices (model and serial) and one schedule for the site:
   Solarbank 4 E5000 Pro and its kind   power_service/v2/ems/get_ems_mode   {mode_type, custom_rate_plan_info}
@@ -10,7 +11,9 @@ custom_rate_plan_info.custom_data_list is a list of {week: [days, 0 = Sunday], r
 power, soc}]}, its times on the home's clock."""
 from __future__ import annotations
 
+import base64
 import copy
+import json
 import math
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone, tzinfo
@@ -27,7 +30,8 @@ SERVERS = {"eu": "https://ankerpower-api-eu.anker.com", "com": "https://ankerpow
 # the countries whose accounts are on the other server; everywhere else is on the European one
 COM_COUNTRIES = frozenset("DZ LB SY EG LY TN MA JO PS AR AU BR HK IN MX NG NZ RU ZA KR TW US CA".split())
 SITES, EMS_MODE, X1_COMMAND = "power_service/v1/site/get_site_list", "power_service/v2/ems/get_ems_mode", "charging_hes_svc/get_device_command"
-SET_EMS_MODE = "power_service/v2/ems/set_ems_mode"
+SET_EMS_MODE, SET_X1_COMMAND = "power_service/v2/ems/set_ems_mode", "charging_hes_svc/device_command"
+MQTT_INFO = "app/devicemanage/get_user_mqtt_info"
 EDIT_MODELS = frozenset({"AE103"})      # those whose save has been seen to reach the battery
 SLOT_MAX_W = 6000                       # for a battery not in HomePower, whose own limit is not known
 # peak_type of a period of the X1's rate plan (the app's RatePlanType + 1), and day_type (#615)
@@ -89,7 +93,13 @@ class Site:
     @property
     def editable(self) -> bool:
         """A slot of its schedule can be changed from HomePower."""
-        return self.plan is not None and self.plan.custom and any(m in EDIT_MODELS for m, _ in self.devices)
+        if self.plan is None or not self.plan.custom:
+            return False
+        if not self.x1:
+            return any(m in EDIT_MODELS for m, _ in self.devices)
+        # the X1: only the form of plan whose message is known, the same every day with charging and self-consumption
+        day = self.plan.days[0]
+        return bool(day) and all(d == day for d in self.plan.days) and all(s.mode == "auto" or (s.mode == "charge" and s.soc is not None) for s in day)
 
     @property
     def x1(self) -> bool:
@@ -235,22 +245,25 @@ def rates_view(raw: Any, month: int) -> list[dict[str, Any]]:
     return out
 
 
-def change_slot(info: Any, raw: dict[str, Any], max_w: int) -> dict[str, Any]:
+def change_slot(info: Any, raw: dict[str, Any], max_w: int, min_w: int = 1, x1: bool = False) -> dict[str, Any]:
     """custom_rate_plan_info with one slot changed: the one that was raw["was"] (start, end, mode, power_w) on raw["days"] gets
-    raw's start, end and power_w. A slot that met it at a time now moved moves with it, so a day filled from end to end
+    raw's start, end and power_w (and, on the X1, the level it charges to: soc). A slot that met it at a time now moved moves with it, so a day filled from end to end
     stays so. ValueError, in words, when it cannot be."""
     start, end = _minutes(raw.get("start")), _minutes(raw.get("end"))
     end = 1440 if end == 0 else end                                  # (00:00 as the end: the end of the day)
     if start is None or end is None:
         raise ValueError("enter a start and an end")
-    if start % 30 or end % 30:
+    if not x1 and (start % 30 or end % 30):
         raise ValueError("this battery takes times on the hour or half hour only")
     if end <= start:
         raise ValueError("the end must be after the start (a slot cannot run on past midnight: end it at 00:00)")
     was, days = raw["was"], {int(d) for d in raw["days"]}
     power = 0 if was["mode"] not in ("charge", "discharge") else _int(raw.get("power_w")) or 0
-    if was["mode"] in ("charge", "discharge") and not 1 <= power <= max_w:
-        raise ValueError(f"enter a power from 1 to {max_w} W")
+    if was["mode"] in ("charge", "discharge") and not min_w <= power <= max_w:
+        raise ValueError(f"enter a power from {min_w} to {max_w} W")
+    soc = _int(raw.get("soc")) if x1 and was["mode"] == "charge" else None
+    if x1 and was["mode"] == "charge" and (soc is None or not 1 <= soc <= 100):
+        raise ValueError("enter a level to charge to from 1 to 100 %")
     old = (_minutes(was["start"]), _minutes(was["end"]), was["mode"], was["power_w"])
     new, left = copy.deepcopy(_dict(info)), set(days)
     for row in _rows(new.get("custom_data_list")):
@@ -270,6 +283,8 @@ def change_slot(info: Any, raw: dict[str, Any], max_w: int) -> dict[str, Any]:
         hit.update(start_time=hhmm(start), end_time=hhmm(end))
         if was["mode"] in ("charge", "discharge"):
             hit["power"] = power
+        if soc is not None:
+            hit["soc"] = soc
         times = sorted((a, b) for r in _rows(row.get("ranges")) if (a := _minutes(r.get("start_time"))) is not None and (b := _minutes(r.get("end_time"))) is not None)
         if any(b <= a for a, b in times) or any(y < b for (_, b), (y, _) in zip(times, times[1:])):
             raise ValueError("that would overlap another slot, or leave one with no time: slots must not overlap")
@@ -284,6 +299,53 @@ def save_body(site_id: str, now: dict[str, Any], info: dict[str, Any]) -> dict[s
     return {"identifier_id": site_id, "scenario_type": 2, "region_type": 2, "mode_type": now["mode_type"], "is_off_grid": now.get("is_off_grid", False),
             "sub_mode": sub, "battery_reserve": sub.get("battery_reserve", 0), "use_time": now.get("use_time") or [],
             "custom_rate_plan_info": info, "last_mode_type": now["mode_type"], "enable_notify_device": True}
+
+
+def x1_body(site_id: str, serial: str, mode: int, info: dict[str, Any], stamp: str) -> dict[str, Any]:
+    """device_command's request as the app makes it for a custom plan: the mode and the plan alone, every other part null."""
+    return {"station_id": site_id, "main_sn": serial, "time": stamp, "electricity_strategy": {"mode": mode, "custom_rate_plan_info": info},
+            **dict.fromkeys(("add_diesel", "screen_setting", "utility_rate_plan", "ack_peak_valley", "advanced_setting", "heat_pump_setting",
+                             "cls_reset", "off_grid_switching", "evcharger_setting")), "accuracy": 5, "version": "1.0.0"}
+
+
+def ems_self(info: dict[str, Any]) -> bytes:
+    """The X1's plan as its message carries it (tag, length, type, data): the same slots every day, charging (1) and
+    self-consumption (2). ValueError for any other: how those are written is not known."""
+    rows = _rows(info.get("custom_data_list"))
+    week = rows[0].get("week") if len(rows) == 1 else None
+    if not isinstance(week, list) or {_int(d) for d in week} != set(range(7)):
+        raise ValueError("a plan that is not the same every day can only be changed in the Anker app")
+    out = b""
+    for r in _rows(rows[0].get("ranges")):
+        s = _slot(r)
+        if s is None or s.mode not in ("charge", "auto") or (s.mode == "charge" and s.soc is None):
+            raise ValueError("a plan with other slots than charging and self-consumption can only be changed in the Anker app")
+        out += bytes([1 if s.mode == "charge" else 2, *divmod(s.start_min, 60), *divmod(s.end_min, 60)])
+        if s.mode == "charge":
+            out += bytes([s.soc or 0]) + s.power_w.to_bytes(2, "little") + b"\0\0"
+    if len(out) > 254:
+        raise ValueError("the plan has too many slots")
+    return b"\xa1\x01\x22\xa2\x02\x01\x01\xa3\x03\x01\x7f\x03\xa4" + bytes([len(out) + 1, 0]) + out
+
+
+def x1_request(mqtt: dict[str, Any], model: str, serial: str, plan: bytes, mode: int, message_id: str, session: str, at: int) -> bytes:
+    """The message that gives an X1 its plan (cmdId 33)."""
+    trans = {"sn": serial, "subDeviceType": "ems", "subSn": serial, "messageId": message_id, "cmdId": 33,
+             "config": {"ems_self": base64.b64encode(plan).decode(), "m": mode}, "startTime": 0, "duration": 0, "primary": 0, "type": 0}
+    head = {"version": "1.0.0.1", "client_id": f"android-{mqtt['app_name']}-{mqtt['user_id']}-{mqtt.get('certificate_id')}", "sess_id": session, "msg_seq": 1,
+            "seed": "", "timestamp": at, "cmd_status": 2, "cmd": 9, "sign_code": 0, "device_pn": model, "device_sn": serial}
+    body = {"device_sn": serial, "account_id": mqtt["user_id"], "trans": base64.b64encode(json.dumps(trans, separators=(",", ":")).encode()).decode()}
+    return json.dumps({"head": head, "payload": json.dumps(body, separators=(",", ":"))}, separators=(",", ":")).encode()
+
+
+def x1_answer(payload: bytes, message_id: str) -> bool | None:
+    """The X1's answer to that message: did it take the plan? None for anything else it sends."""
+    try:
+        trans = json.loads(base64.b64decode(_dict(json.loads(_dict(json.loads(payload)).get("payload") or "{}")).get("trans") or b""))
+    except (ValueError, TypeError):
+        return None
+    got = _dict(trans)
+    return bool(got["result"]) if got.get("messageId") == message_id and "result" in got else None
 
 
 def _at(day: date, minutes: int, tz: tzinfo) -> datetime:

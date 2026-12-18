@@ -1,5 +1,5 @@
 """The Anker app's schedules on the Schedules and Plan tabs (#554): the login, reading them at every start and every half hour, and what
-the panel shows; and a slot of the E5000 Pro's changed from there (#613). What HomePower sends to a battery itself does not
+the panel shows; and a slot changed from there (#613). What HomePower sends to a battery itself does not
 depend on any of this."""
 from __future__ import annotations
 
@@ -191,7 +191,7 @@ class AnkerMixin:
 
     async def set_anker_slot(self, raw: dict[str, Any]) -> dict[str, Any] | None:
         """Change one slot of a battery's schedule in the Anker app, as set on the Schedules tab: key (its battery), days and was
-        (the slot as it was shown), start, end, power_w."""
+        (the slot as it was shown), start, end, power_w, and the X1's soc."""
         if self.anker is None:
             raise ValidationError("no Anker login is kept")
         key, sites = str(raw["key"]), self.anker.sites
