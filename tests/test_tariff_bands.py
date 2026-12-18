@@ -2,7 +2,7 @@
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from core.tariff_bands import _windows, bands
+from core.tariff_bands import _windows, as_tariff, bands
 
 LON = ZoneInfo("Europe/London")
 
@@ -66,3 +66,21 @@ def test_windows_helper():
     slots = [0.1] * 10 + [0.2] * 38
     assert _windows(slots, 0.1) == [["00:00", "05:00"]] and _windows(slots, 0.2) == [["05:00", "00:00"]]
     assert _windows([None] * 4 + [0.1] * 44, 0.1) == [["02:00", "00:00"]]
+
+
+def test_as_tariff_the_bands_to_plan_with():
+    """#612: the recorded levels as prices and hours to plan with, when the prices are left blank."""
+    two = [{"price": 0.1358, "windows": [["23:30", "07:30"]], "hours": 8.0}, {"price": 0.2886, "windows": [["07:30", "23:30"]], "hours": 16.0}]
+    assert as_tariff({"levels": two, "varies": False}) == {"offpeak": 0.1358, "cheap_windows": [("23:30", "07:30")], "peak": 0.2886,
+                                                          "dear": None, "dear_windows": []}
+    three = [{"price": 0.1, "windows": [["00:00", "06:00"]], "hours": 6.0}, {"price": 0.4, "windows": [["16:00", "19:00"]], "hours": 3.0},
+             {"price": 0.25, "windows": [["06:00", "16:00"], ["19:00", "00:00"]], "hours": 15.0}]
+    t = as_tariff({"levels": three, "varies": False})
+    assert t is not None and (t["offpeak"], t["peak"], t["dear"], t["dear_windows"]) == (0.1, 0.25, 0.4, [("16:00", "19:00")])
+    # the dearest with no times is weighted into the standard rate; levels with no hours: the dearest is the standard rate
+    t = as_tariff({"levels": [*three[:2], {**three[2], "price": 0.5, "windows": []}]})
+    assert t is not None and t["dear"] is None and t["peak"] == round((0.4 * 3 + 0.5 * 15) / 18, 4)
+    assert as_tariff({"levels": [{"price": 0.1, "hours": 0}, {"price": 0.3, "hours": 0}]})["peak"] == 0.3
+    # nothing to plan with: a market price, one level, damaged data
+    for bad in (None, "x", {"levels": two, "varies": True}, {"levels": two[:1]}, {"levels": [{"price": True}, {"price": "1"}, 3]}):
+        assert as_tariff(bad) is None, bad

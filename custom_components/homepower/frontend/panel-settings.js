@@ -53,6 +53,14 @@ export default (U) => {
     return o.active ? ` ${_t("settings.now_backup_mode_is_on_for", { when })}` : ` ${_t("settings.next", { when })}`;
   },
 
+  // Prices left blank, filled from the meter's price history (#612): what is used, and where it comes from.
+  _bandPricesText(s) {
+    const b = this.live.band_prices;
+    if (!b || (s.price_peak != null && s.price_offpeak != null)) return "";
+    const cur = this.live.currency || "", p = (v) => `${cur}${Number(v).toFixed(4)}`;
+    return ` ${_t("settings.band_prices_used", { peak: p(b.peak), cheap: p(b.offpeak) })}`;
+  },
+
   // Backup mode from a number (#261): what it reads now.
   _stormText() {
     const st = (this.live.advice || {}).storm;
@@ -117,7 +125,7 @@ export default (U) => {
         { k: "tariff_presets", t: "presets", label: _t("settings.quick_fill_the_cheap_rate_hours") },
         { k: "rates_entity", t: "entity", dom: ["sensor", "event"], label: _t("settings.tariff_sensor_octopus_agile_nord_pool"), hint: (this.live.rates_entity && !s.rates_entity ? `${_t("settings.using_automatically_2", { rates_entity: this.live.rates_entity })} ` : "") + _t("settings.a_list_of_start_end_value") },
         { k: "rates_unit", t: "select", label: _t("settings.rates_are_in"), options: [["auto", _t("settings.detect_automatically")], ["pence", _t("settings.pence_or_cents")], ["main", _t("settings.pounds_or_euros")]] },
-        num("price_peak", _t("settings.standard_rate"), _t("settings.used_when_there_is_no_rates"), "any"), num("price_offpeak", _t("settings.cheap_rate"), "", "any"),
+        num("price_peak", _t("settings.standard_rate"), _t("settings.used_when_there_is_no_rates") + this._bandPricesText(s), "any"), num("price_offpeak", _t("settings.cheap_rate"), "", "any"),
         num("export_price", _t("settings.export_price_what_you_are_paid"), _t("settings.same_unit_as_the_prices_above") + (this.live.export_better ? _t("settings.right_now_exporting_pays_more") : ""), "any"),
         num("export_price_dear", _t("settings.export_price_in_the_peak_hours"), _t("settings.flux_and_the_like_pay_more"), "any"),
         num("export_price_cheap", _t("settings.export_price_in_the_cheap_hours"), _t("settings.left_empty_the_export_price_above"), "any"),

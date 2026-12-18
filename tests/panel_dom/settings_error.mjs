@@ -111,4 +111,11 @@ el._backups = [{ name: "homepower-2026-12-15.json", size: 1000 }]; el._lastHtml 
 const bkText = el.shadowRoot.textContent;
 const bkOk = bkText.includes("15-12-2026") && !bkText.includes("2026-12-15");
 console.log(bkOk ? "ok   backups listed day first" : "FAIL backups list: " + bkText.slice(bkText.indexOf("2026") - 20, bkText.indexOf("2026") + 20));
-process.exit(ok && ok2 && ok3 && ok4 && onBackup && ok5 && kept && ok6 && ok7 && blankKept && redrawKeeps && eachOk && bkOk ? 0 : 1);
+// prices left blank, filled from the meter's price history (#612): said under the standard rate; not once both are typed
+const bandHint = (peak, off) => { el.data.settings.price_peak = peak; el.data.settings.price_offpeak = off; el.live.currency = "£";
+  el.live.band_prices = { peak: 0.2886, offpeak: 0.1358 }; el._lastHtml = null; el._render(); return el.shadowRoot.textContent; };
+const bandOk = bandHint(null, null).includes("£0.2886 standard and £0.1358 cheap are used") && bandHint(null, 9).includes("£0.1358 cheap")
+  && !bandHint(30, 9).includes("are used, from your meter");
+el.live.band_prices = null; bandHint(null, null);
+console.log(bandOk ? "ok   blank prices say they come from the meter's price history" : "FAIL band prices hint");
+process.exit(ok && ok2 && ok3 && ok4 && onBackup && ok5 && kept && ok6 && ok7 && blankKept && redrawKeeps && eachOk && bkOk && bandOk ? 0 : 1);

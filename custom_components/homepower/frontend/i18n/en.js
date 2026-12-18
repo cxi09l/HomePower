@@ -1841,6 +1841,7 @@ export default {
  "settings.backup_reserve": "Backup reserve (%)",
  "settings.backup_restore": "Backup & restore",
  "settings.bad_data": "Bad data",
+ "settings.band_prices_used": "Left blank: {peak} standard and {cheap} cheap are used, from your meter's price history (IHD tab > Tariff). Type a price to use your own.",
  "settings.battery_level_yesterday_s_charging_savings": "Battery level, yesterday's charging, savings and solar use. Leave empty for none.",
  "settings.battery_wear_per_kwh_optional": "Battery wear per kWh (optional)",
  "settings.before_midday_it_uses_today_s": "Before midday it uses today's forecast, after it tomorrow's. On a dull day the batteries are not drained below the reserve; on a sunny day they go down to their normal minimum. Needs a solar forecast.",

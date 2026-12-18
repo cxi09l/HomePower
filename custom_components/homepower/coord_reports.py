@@ -100,6 +100,7 @@ class ReportsMixin:
         octopus_lines: Any
         _unit: Any
         _rates_entity: Any
+        band_prices: Any
         _snap: Snapshot
         _tariff: Any
         tariff_bands: dict[str, Any] | None
@@ -256,7 +257,9 @@ class ReportsMixin:
         add("prices", ahead, "Electricity prices known", "" if ahead else
             "Pick a rates sensor or type your standard and cheap rate." if rates is None else
             "Only the price right now is known, so HomePower cannot plan ahead: type your standard and cheap rate, or tick "
-            "'Work out the night/cheap period from the tariff's price history' to have them filled in from this sensor's history.", "tab", "settings", "rates_entity")
+            "'Work out the night/cheap period from the tariff's price history' to have them filled in from this sensor's history. "
+            "Left blank, they are also filled in by themselves once a day or so of this sensor's prices is recorded (the IHD tab's "
+            "Tariff card).", "tab", "settings", "rates_entity")
         slots = bool(rates and rates.slots and len(rates.slots) > 2)
         exact = bool(s.offpeak_start and s.offpeak_end) or bool(s.offpeak_extra)
         add("tariff", exact or slots, "Cheap-rate hours confirmed", "" if exact or slots else
@@ -702,6 +705,7 @@ class ReportsMixin:
                                  "offpeak": self._tariff.offpeak, "peak": self._tariff.peak, "days": round(self._tariff.days, 1)}
                                 if self._tariff else None), "currency": self.settings.currency,
             "tariff_guess": self._tariff_guess(), "tariff_lines": self._tariff_lines(rates), "tariff_bands": self.tariff_bands,
+            "band_prices": self.band_prices(rates),     # blank prices filled from the meter's price history (#612)
             "octopus_regions": OCTOPUS_REGIONS,       # Settings > Compare tariffs: the regions for today's Octopus prices (#411)
             "savings": {"today": round(self.ledger.saved(day), 2) + 0.0, "month": round(self.ledger.saved(month), 2) + 0.0},
             "energy": {**{k: round(max(0.0, v - self.meter.totals.get("pv_wrong", 0.0)) if k == "pv_in" else v, 3)
@@ -754,33 +758,12 @@ class ReportsMixin:
             return None if p is None else round(to_main_units(p, unit), 4)
 
         dear_p = getattr(s, "price_dear", None)                     # the peak rate in its hours (#421)
+        if dear_p is None and rates is not None:
+            dear_p = rates.dear                                     # (from the meter's price history, #612)
         dear_w = [(a.strftime("%H:%M"), b.strftime("%H:%M")) for a, b in (rates.dear_windows if rates is not None else [])]
         if peak is None and rates is not None and len(rates.slots) <= 1:   # a plain "price now" sensor (a Glow's rate)
             # (with a table of half-hourly prices, Agile say, one half-hour's price is no flat tariff: no line of your own)
-            b = self.tariff_bands or {}
-            levels = ([x for x in b.get("levels") or [] if isinstance(x.get("price"), (int, float))]
-                      if not b.get("varies") and b.get("entity") == self._rates_entity() else [])     # (this sensor's)
-            if len(levels) > 1:
-                # its recorded levels (#339): the price now alone made the night rate "peak" at night and left the cheap rate
-                # out. Main units already. Dearer levels than the cheapest are one peak, weighted by their hours; with three levels
-                # or more (Flux, Cosy) the dearest is the peak rate in its own hours (#421), unless one is typed in
-                low = min(levels, key=lambda x: x["price"])
-                dear = [x for x in levels if x is not low]
-                own_dear = main(dear_p) if dear_p is not None and dear_w else None
-                if len(dear) >= 2:
-                    hi = max(dear, key=lambda x: x["price"])
-                    hi_w = [(w[0], w[1]) for w in hi.get("windows") or [] if len(w) == 2]
-                    if hi_w:                         # (out of the standard rate either way; the typed peak rate wins)
-                        dear = [x for x in dear if x is not hi]
-                        if own_dear is None:
-                            own_dear, dear_w = round(hi["price"], 4), hi_w
-                hours = sum(float(x.get("hours") or 0) for x in dear)
-                top = (sum(x["price"] * float(x.get("hours") or 0) for x in dear) / hours if hours > 0
-                       else max(x["price"] for x in dear))
-                wins = wins or [(w[0], w[1]) for w in low.get("windows") or [] if len(w) == 2]
-                return comparison_lines(round(top, 4), main(cheap) if cheap is not None else round(low["price"], 4), wins,
-                                        live=self.octopus_lines(), current_standing=getattr(self.settings, "bill_standing", None),
-                                        current_dear=own_dear, current_dear_windows=dear_w)
+            # its recorded levels (#339, #421) are in the rate table already, as its prices (#612): here none are known yet
             peak = rates.price_at(dt_util.now())                         # one level seen (or not yet known): a flat tariff
 
         return comparison_lines(main(peak), main(cheap), wins, live=self.octopus_lines(), current_standing=getattr(self.settings, "bill_standing", None),

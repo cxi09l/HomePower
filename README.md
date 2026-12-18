@@ -480,7 +480,9 @@ Prices are needed for goals, savings and the cheap-rate features. Any of these w
 - **A rates sensor** with a list of `{start, end, value}` in its attributes (Octopus, Agile, Nord Pool...) or a plain
   "price now" sensor. The Hildebrand Glow rate sensor is found automatically. With a price-now sensor (or a flat rate),
   the prices cannot say when the cheap rate is, so the cheap hours you type (or HomePower finds) decide it: for the
-  cheap-rate share, the month's cheap-rate column and diverting surplus at the cheap rate.
+  cheap-rate share, the month's cheap-rate column and diverting surplus at the cheap rate. Prices and cheap hours you leave
+  blank are filled in from that sensor's recorded history (the price levels the IHD tab's **Tariff** card shows) once a
+  day or so is recorded, so a Glow's rate alone is enough to plan with; what you type always wins.
 - **A simple two-rate tariff:** type the standard rate, the cheap rate and when the cheap rate starts and ends. Quick-fill
   buttons cover Octopus Go, Intelligent Octopus Go, Economy 7, 23:30 - 07:30 and Cosy Octopus.
 - **Several cheap periods a day:** add more windows, for example `13:00-16:00, 22:00-00:00`.

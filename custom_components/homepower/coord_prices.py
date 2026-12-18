@@ -190,12 +190,55 @@ class PricesMixin:
             peak = inf.peak if peak is None else peak
             off = inf.offpeak if off is None else off
         dear, dear_w = getattr(s, "price_dear", None), getattr(s, "dear_windows", None) or []      # the peak rate (#421)
+        if len(slots) <= 1:
+            # a "price now" sensor (a Glow's or the DCC's unit rate) with prices or hours left blank: the tariff its recorded
+            # history shows (the IHD tab's Tariff card) fills them, so there is something to plan with (#612). Typed wins.
+            peak, off, a, b, dear, dear_w, extra = self._band_fill(ent, slots, peak, off, a, b, dear, dear_w)
+        else:
+            extra = s.offpeak_extra
         if not slots and peak is None and off is None and (dear is None or not dear_w):
             return None
-        if (a is None or b is None) and s.offpeak_extra:      # only the extra windows were entered: the first is the main one
-            (a, b), rest = s.offpeak_extra[0], s.offpeak_extra[1:]
+        if (a is None or b is None) and extra:      # only the extra windows were entered: the first is the main one
+            (a, b), rest = extra[0], extra[1:]
             return RateTable(slots, peak, off, a, b, rest, dear=dear, dear_windows=dear_w)
-        return RateTable(slots, peak, off, a, b, s.offpeak_extra, dear=dear, dear_windows=dear_w)
+        return RateTable(slots, peak, off, a, b, extra, dear=dear, dear_windows=dear_w)
+
+    def band_prices(self, rates: RateTable | None) -> dict[str, Any] | None:
+        """For Settings: the tariff the price sensor's history shows (main units), while it fills blank prices (#612)."""
+        from .core.tariff_bands import as_tariff
+
+        found, ent = self.tariff_bands, self._rates_entity()
+        if rates is None or len(rates.slots) > 1 or not found or not ent or found.get("entity") != ent:
+            return None
+        return as_tariff(found)
+
+    def _band_fill(self, ent: str, slots: list[Slot], peak: Any, off: Any, a: Any, b: Any, dear: Any,
+                   dear_w: list[Any]) -> tuple[Any, Any, Any, Any, Any, list[Any], list[Any]]:
+        """Blank prices and hours filled from the tariff the price sensor's history shows (#612), in the sensor's own unit
+        (the bands are in main units: pence again for a sensor in p/kWh). What was typed is kept."""
+        from datetime import time as _tm
+
+        from .core.tariff_bands import as_tariff
+
+        s, found = self.settings, self.tariff_bands
+        extra = list(s.offpeak_extra or [])
+        t = as_tariff(found) if found and ent and found.get("entity") == ent else None
+        if t is None:
+            return peak, off, a, b, dear, dear_w, extra
+        st = self.hass.states.get(ent)
+        kind = s.rates_unit if s.rates_unit != "auto" else unit_kind(st.attributes.get("unit_of_measurement") if st is not None else None)
+        k = 100.0 if kind == "pence" or (kind is None and slots and abs(slots[0].price) >= 5) else 1.0
+
+        def times(ws: list[tuple[str, str]]) -> list[tuple[Any, Any]]:
+            return [(_tm.fromisoformat(x), _tm.fromisoformat(y)) for x, y in ws]
+
+        off = t["offpeak"] * k if off is None else off
+        peak = t["peak"] * k if peak is None else peak
+        if dear is None and t["dear"] is not None:
+            dear, dear_w = t["dear"] * k, dear_w or times(t["dear_windows"])
+        if (a is None or b is None) and not extra and t["cheap_windows"]:
+            (a, b), *extra = times(t["cheap_windows"])
+        return peak, off, a, b, dear, dear_w, extra
 
     async def _refresh_tariff(self) -> None:
         """Learn the cheap (night) window from the rates sensor's recorded price history (every few hours)."""
