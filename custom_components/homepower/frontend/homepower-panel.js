@@ -862,6 +862,8 @@ ${esc(where)}</pre></div>`;
   async _change(e) {
     const t = e.target;
     if (t.dataset && t.dataset.akind && this._ankerEd) { this._ankerEdRead(); return this._ankerWeekModal(); }   // an Anker slot's kind: its power and level fields follow (#613)
+    const day = /^aw-(\d+)-d(\d)$/.exec(t.id || "");                // a day ticked in one group of the Anker editor leaves the others
+    if (day && t.checked) { for (const box of this.shadowRoot.querySelectorAll(`[id$="-d${day[2]}"][id^="aw-"]`)) if (box !== t) box.checked = false; return; }
     if (t.dataset && t.dataset.gtoggle) {
       const g = (this.data.goals || []).find((x) => x.id === t.dataset.gtoggle);
       if (g) { await this._call({ type: "homepower/goal/save", goal: { ...g, enabled: t.checked } }, (m) => alert(m)); await this._reload(); this._tabLoad(); }

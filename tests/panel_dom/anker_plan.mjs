@@ -95,8 +95,15 @@ el.data.schedules = [{ id: "Grid", device_ids: ["ctl"], start: "01:00", end: "05
   { id: "Sun", device_ids: ["ctl"], start: "03:00", end: "04:00", mode: "charge", source: "solar", days: [0, 1, 2, 3, 4, 5, 6], enabled: true, priority: 9, power_w: 800 },
   { id: "Shared", device_ids: [], start: "20:00", end: "22:00", mode: "charge", days: [0, 1, 2, 3, 4, 5, 6], enabled: true, priority: 0, total_power_w: 1500 }]; el._render();
 check(tot().join("|") === "00:00–01:00: 4.98 kW of charging in all|01:00–03:00: 3.49 kW of charging in all|03:00–04:00: 2.49 kW of charging in all|04:00–05:00: 3.49 kW of charging in all|05:00–07:30: 4.98 kW of charging in all|20:00–22:00: 1.50 kW of charging in all",
-  "no power set: the battery's most; more than its most: its most; the highest priority wins; solar-only left out; a shared total counted once");
+  "no power set: the battery's most; more than its most: its most; the highest priority wins; solar-only left out");
 el.data.devices[1].max_charge_w = cap;
+el.data.devices[0].control_enabled = true; el._render();                     // (both batteries take the shared schedule now)
+check(tot().at(-1) === "20:00–22:00: 1.50 kW of charging in all", "a total shared across the batteries counted once");
+el.data.devices[0].control_enabled = false;
+const kept = el.data.schedules; el.data.schedules = [];
+set({ ...read, batteries: { [d0.device_id]: { ...plan, week: [{ days: [0, 1, 2, 3, 4, 5, 6], slots: [{ start: "00:00", end: "05:00", mode: "discharge", power_w: 700, soc: null }, { start: "05:00", end: "06:00", mode: "charge", power_w: 300, soc: 90 }] }] } } });
+check(tot().join("|") === "05:00–06:00: 300 W of charging in all", "the app's discharging slot adds nothing; its charging slot does");
+el.data.schedules = kept; set(read);
 el.data.schedules = [{ ...el.data.schedules[0], mode: "discharge" }]; el._render();
 check(tot().join("|") === "00:00–01:00: 4.98 kW of charging in all|01:00–05:00: 2.49 kW of charging in all|05:00–07:30: 4.98 kW of charging in all", "discharging adds nothing");
 el.data.devices = [el.data.devices[0]]; el._render();
@@ -116,8 +123,10 @@ check($$("[data-rates]").length === 1 && /Win <b> all year/.test(rc) && /Other A
 const c2 = $$(".card.sch").map((c) => c.textContent.replace(/\s+/g, " "));
 check(/rate: Super off-peak, Peak/.test(c2[0]) && /rate: Peak/.test(c2[1]) && !/Super/.test(c2[1]) && !/Off-peak|Mid-peak/.test(c2.join()) && !/rate:/.test(c2[2]), "each slot says the rates it runs in, on its days and in this season");
 check($$('[data-act="anker-edit"]:not([data-g])').length === 2 && $$('.card.sch [data-act="anker-edit"]').length === 4 && !$$(".card.sch")[0].querySelector('[data-act="anker-edit"]'), "Edit schedule on each schedule HomePower can save, and Edit on each of its slots; none on the X1's here");
+check($('.card.sch [data-act="anker-edit"][data-key="ctl"][data-i="1"]').getAttribute("aria-label") === "Edit the 07:30–24:00 slot", "each slot's Edit says which slot it is");
 await click('.card.sch [data-act="anker-edit"][data-key="ctl"][data-i="1"]');
-const ring = (id) => $(id).closest(".two").getAttribute("style").match(/outline:(\d)px/)[1];
+check($("#aw-0-d0").getAttribute("aria-label") === "Mon", "a day's box is named (Mon, not Mo)");
+const ring = (id) => $(id).closest(".aw-row").getAttribute("style").match(/outline:(\d)px/)[1];
 check(ring("#aw-0-1-start") === "2" && ring("#aw-0-0-start") === "0" &&el.shadowRoot.activeElement === $("#aw-0-1-start") && !!$("#aw-mode"), "a slot's Edit: the whole schedule, that slot picked out");
 el._closeModal();
 const change = (sel, value) => { const x = $(sel); x.value = value; x.dispatchEvent(new Event("change", { bubbles: true, composed: true })); return new Promise((r) => setTimeout(r, 0)); };
@@ -128,12 +137,12 @@ check($("#aw-mode").value === "custom" && $("#aw-0-0-start").value === "00:00" &
   && [0, 1, 2, 3, 4, 5, 6].every((d) => $(`#aw-0-d${d}`).checked), "the editor has the schedule as it is: its mode, its slots, its days; 24:00 as 00:00");
 $("#aw-0-1-end").value = "17:00";
 await click('[data-act="anker-ed-add"][data-g="0"]');
-check($$('[data-act="anker-ed-del"]').length === 3 && $("#aw-0-1-end").value === "17:00" && $("#aw-0-2-mode").value === "charge", "a slot added; what was typed is kept");
+check($$('[data-act="anker-ed-del"]').length === 3 && $("#aw-0-1-end").value === "17:00" && $("#aw-0-2-mode").value === "charge" && $("#aw-0-2-start").value === "17:00", "a slot added, starting where the last ends; what was typed is kept");
 $("#aw-0-2-start").value = "17:00"; $("#aw-0-2-end").value = "00:00";
 await change("#aw-0-2-mode", "hold");
 check($("#aw-0-2-power").disabled && $("#aw-0-2-end").value === "00:00", "a standby slot: no power to set");
 await click('[data-act="anker-ed-addgroup"]');
-tick("#aw-0-d5", false); tick("#aw-0-d6", false); tick("#aw-1-d5", true); tick("#aw-1-d6", true);
+for (const id of ["#aw-1-d5", "#aw-1-d6"]) { $(id).checked = true; $(id).dispatchEvent(new Event("change", { bubbles: true, composed: true })); }   // (they leave the first group by themselves)
 await click('[data-act="anker-ed-add"][data-g="1"]');
 check($("#aw-1-0-start").value === "00:00" && $$('[data-act="anker-ed-delgroup"]').length === 2 && !$("#aw-0-d5").checked && $("#aw-1-d6").checked, "other days with their own slots");
 $("#aw-1-0-end").value = "05:00"; await change("#aw-1-0-mode", "discharge"); $("#aw-1-0-power").value = "600";
@@ -176,6 +185,10 @@ check(!$("#aw-0-0-start"), "a battery gone meanwhile: no form");
 set({ ...read, batteries: { [d0.device_id]: { ...plan, key: d0.device_id, editable: true, week: [] } }, others: [] });
 await click('[data-act="anker-edit"]:not([data-g])');
 check($$('[data-act="anker-ed-del"]').length === 0 && [0, 1, 2, 3, 4, 5, 6].every((d) => $(`#aw-0-d${d}`).checked), "an empty schedule: every day, no slots yet");
+await click('[data-act="anker-ed-add"][data-g="0"]');
+const first = $("#aw-0-0-start").value; $("#aw-0-0-end").value = "00:00";
+await click('[data-act="anker-ed-add"][data-g="0"]');
+check(first === "00:00" && $("#aw-0-1-start").value === "", "the first slot starts at 00:00; one added after a slot to the end of the day has its start left to type");
 el._closeModal();
 set(read);
 

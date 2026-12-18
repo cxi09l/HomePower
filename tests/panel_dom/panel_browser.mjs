@@ -206,6 +206,32 @@ for (const tab of tabs) {
   await page.screenshot({ path: path.join(SHOTS, `phone-${tab}.png`), fullPage: true });
 }
 
+// the Anker app's schedule editor (#618) on a phone: every slot's fields fit the width, for an E5000 Pro and an X1
+for (const x1 of [false, true]) {
+  const fit = await page.evaluate((x1) => {
+    const p = window.__panel, slots = [{ start: "00:00", end: "07:30", mode: "charge", power_w: 2490, soc: x1 ? 98 : null }, { start: "07:30", end: "24:00", mode: "auto", power_w: 0, soc: null }];
+    p.live = { ...p.live, anker_app: { login: true, batteries: { [p.data.devices[0].device_id]: { key: "k", x1, mode: "custom", custom: true, editable: true, week: [{ days: [0, 1, 2, 3, 4, 5, 6], slots }], segments: [] } }, others: [] } };
+    p._ankerEdit(p.data.devices[0].device_id);
+    const m = p.shadowRoot.querySelector(".modal"), over = [...m.querySelectorAll("input, select, button")].filter((e) => e.getBoundingClientRect().right > Math.min(window.innerWidth, m.getBoundingClientRect().right) + 2);
+    return { n: m.querySelectorAll('input[type="time"]').length, over: over.map((e) => e.id || e.textContent.trim()).slice(0, 4) };
+  }, x1);
+  await page.locator(".modal").first().screenshot({ path: path.join(SHOTS, `phone-anker-editor${x1 ? "-x1" : ""}.png`) });
+  must(`phone, the Anker schedule editor${x1 ? " (X1)" : ""}: every field fits`, fit.n === 4 && !fit.over.length, JSON.stringify(fit));
+  await page.evaluate(() => window.__panel._closeModal());
+}
+await page.setViewportSize({ width: 1280, height: 900 });                      // on a computer a slot's fields share one line
+for (const x1 of [false, true]) {
+  const tops = await page.evaluate((x1) => {
+    const p = window.__panel, k = p.data.devices[0].device_id, b = p.live.anker_app.batteries[k];
+    p.live = { ...p.live, anker_app: { ...p.live.anker_app, batteries: { [k]: { ...b, x1 } } } };
+    p._ankerEdit(k);
+    return [...p.shadowRoot.querySelector(".aw-row").querySelectorAll("input, select, button")].map((e) => Math.round(e.getBoundingClientRect().bottom));
+  }, x1);
+  await page.locator(".modal").first().screenshot({ path: path.join(SHOTS, `anker-editor${x1 ? "-x1" : ""}.png`) });
+  must(`the Anker schedule editor${x1 ? " (X1)" : ""} on a computer: a slot on one line`, tops.length === (x1 ? 6 : 5) && Math.max(...tops) - Math.min(...tops) < 30, JSON.stringify(tops));
+  await page.evaluate(() => window.__panel._closeModal());
+}
+
 // an update while the page is open: Home Assistant loads the panel again under its new ?v= tag; nothing may throw
 const again = await page.evaluate(() => import("/homepower-panel.js?v=9.9.9-update").then(() => "ok", (e) => String(e)));
 must("the panel loaded again under a new version tag throws nothing", again === "ok", again);

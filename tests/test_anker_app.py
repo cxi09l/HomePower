@@ -140,6 +140,10 @@ def test_a_week_set():
     extra = {"custom_data_list": [{"index": 7, "week": ALL, "x": 1, "ranges": [{**rng(1, "00:00", "02:00", 1000), "y": 2}]}]}
     row = app.set_week(extra, [{"days": WEEK, "slots": [sl("00:00", "02:00", "charge", 1000), sl("03:00", "04:00", "auto")]}], LIM)["custom_data_list"][0]
     assert row["x"] == 1 and row["index"] == 1 and row["ranges"][0]["y"] == 2 and "y" not in row["ranges"][1]
+    two = {"custom_data_list": [{"week": [1, 2, 3, 4, 5], "x": "weekdays", "ranges": []}, {"week": [6, 0], "x": "weekend", "ranges": []}]}
+    rows = app.set_week(two, [{"days": [5, 6], "slots": [sl("00:00", "01:00", "auto")]}, {"days": [0, 1, 2, 3, 4], "slots": [sl("01:00", "02:00", "auto")]},
+                              {"days": [], "slots": []}], LIM)["custom_data_list"]
+    assert [(r["week"], r["x"]) for r in rows] == [([1, 2, 3, 4, 5], "weekdays"), ([6, 0], "weekend")], "each row matched by its days"
     for week, why in (([{"days": WEEK, "slots": [sl("02:15", "03:00", "auto")]}], "half hour"), ([{"days": WEEK, "slots": [sl("x", "03:00", "auto")]}], "a start"),
                       ([{"days": WEEK, "slots": [sl("03:00", "02:00", "auto")]}], "end after it starts"), ([{"days": WEEK, "slots": [sl("02:00", "03:00", "fly")]}], "what each slot does"),
                       ([{"days": WEEK, "slots": [sl("02:00", "03:00", "charge", 2501)]}], "from 1 to 2500 W for each charging"),
@@ -149,13 +153,14 @@ def test_a_week_set():
                       ([{"days": WEEK, "slots": [sl(f"0{n}:00", f"0{n}:30", "auto") for n in range(4)]}], "up to 3 slots"),
                       ([{"days": [], "slots": [sl("02:00", "03:00", "auto")]}], "choose the days"),
                       ([{"days": [0, 1], "slots": [sl("02:00", "03:00", "auto")]}, {"days": [1], "slots": [sl("02:00", "03:00", "auto")]}], "two groups"),
+                      ([{"days": [0, 1, 2, 3, 4], "slots": [sl("02:00", "03:00", "auto")]}, {"days": [5, 6], "slots": []}], "tick every day"),
                       ([{"days": WEEK, "slots": []}], "at least one slot"), ([], "at least one slot"), (None, "not a week"), ([{}] * 8, "not a week")):
         with pytest.raises(ValueError, match=why):
             app.set_week(info, week, LIM)
     # days outside 0-6 and junk are left out; a battery with no limits of its own known takes SLOT_MAX_W
     with pytest.raises(ValueError, match="from 1 to 2500"):
         app.set_week(info, [{"days": [0, 9, "x"], "slots": [sl("00:00", "01:00", "charge", 5000)]}], LIM)
-    assert app.set_week(None, [{"days": [0], "slots": [sl("00:00", "01:00", "charge", 5000)]}], {})["custom_data_list"][0]["week"] == [1]
+    assert app.set_week(None, [{"days": [0, 9, "x", 1, 2, 3, 4, 5, 6], "slots": [sl("00:00", "01:00", "charge", 5000)]}], {})["custom_data_list"][0]["week"] == ALL
 
 
 def test_an_x1_week_set():
@@ -343,6 +348,8 @@ def test_an_x1_is_told_then_saved(monkeypatch):
                 await go([ok(got)])
         with pytest.raises(ValueError, match="changed in the Anker app meanwhile"):
             await go([ok(X1_NOW)], what=edit(*want, was=[]))
+        with pytest.raises(ValueError, match="from 500 to 6000"):                 # (the X1's least, as its cloud gives it)
+            await go([ok(X1_NOW)], what=edit((WEEK, [sl("00:00", "01:00", "charge", 499, 90)]), was=was))
         assert not sent
     asyncio.run(run())
 

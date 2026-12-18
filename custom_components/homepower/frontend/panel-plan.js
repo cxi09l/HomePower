@@ -249,8 +249,8 @@ export default (U) => {
     const state = !b.custom ? _t("plan.anker_not_in_use", { p0: modes[b.mode] || _t("plan.anker_mode_other") }) : `${_t("plan.app_mode", { p0: _t("plan.anker_mode_custom") })}${known ? "" : ` ${_t("plan.anker_not_in_homepower")}`}`;
     const edit = !b.editable ? "" : ` <button class="btn sm" data-act="anker-edit" data-key="${esc(b.key)}"><ha-icon icon="mdi:pencil" style="--mdc-icon-size:16px"></ha-icon>${_t("plan.anker_edit_schedule")}</button>`;
     // Edit on each slot too: the same editor, that slot picked out (#619)
-    const one = (gi, i) => !b.editable ? "" : `<div><button class="btn sm" data-act="anker-edit" data-key="${esc(b.key)}" data-g="${gi}" data-i="${i}"><ha-icon icon="mdi:pencil" style="--mdc-icon-size:16px"></ha-icon>${_t("plan.edit")}</button></div>`;
-    return this._appGroup(name, state + edit, b.week.flatMap((g, gi) => g.slots.map((sl, i) => this._appCard({ ...sl, days: g.days, edit: one(gi, i),
+    const one = (gi, i, sl) => !b.editable ? "" : `<div><button class="btn sm" data-act="anker-edit" data-key="${esc(b.key)}" data-g="${gi}" data-i="${i}" aria-label="${_t("plan.anker_edit_slot", { p0: sl.start, p1: sl.end })}"><ha-icon icon="mdi:pencil" style="--mdc-icon-size:16px"></ha-icon>${_t("plan.edit")}</button></div>`;
+    return this._appGroup(name, state + edit, b.week.flatMap((g, gi) => g.slots.map((sl, i) => this._appCard({ ...sl, days: g.days, edit: one(gi, i, sl),
       what: [this._ankerSlot(sl, b.x1), this._ankerSlotRates(b, g.days, sl)].filter(Boolean).join(" · ") }))).join(""), p(_t("plan.anker_no_slots"))) + this._ankerRates(b, p);
   },
 
@@ -299,15 +299,15 @@ export default (U) => {
     // (the X1: a slot of a kind it can only be given in the app is listed as it is, never shown as another: it is refused if kept)
     const kinds = e.x1 ? [...new Set(["charge", "auto", ...e.week.flatMap((g) => g.slots.map((sl) => sl.mode))])] : ["charge", "discharge", "auto", "hold", "idle"];
     const row = (sl, gi, i) => { const id = `aw-${gi}-${i}`, power = sl.mode === "charge" || sl.mode === "discharge";
-      return `<div class="two" style="grid-template-columns:repeat(${e.x1 ? 6 : 5},auto);gap:6px;align-items:end;margin:4px 0;outline:${e.pick === `${gi}-${i}` ? 2 : 0}px solid var(--primary-color)">
-        <div class="f"><label for="${id}-start">${_t("plan.from")}</label><input type="time" id="${id}-start" step="${step}" value="${esc(hm(sl.start || ""))}"></div>
-        <div class="f"><label for="${id}-end">${_t("plan.to")}</label><input type="time" id="${id}-end" step="${step}" value="${esc(hm(sl.end || ""))}"></div>
-        <div class="f"><label for="${id}-mode">${_t("plan.anker_slot_does")}</label><select id="${id}-mode" data-akind="1">${kinds.map((k) => `<option value="${k}" ${k === sl.mode ? "selected" : ""}>${esc(this._ankerMode(k).label)}</option>`).join("")}</select></div>
-        <div class="f"><label for="${id}-power">${_t("plan.anker_power")}</label><input type="number" id="${id}-power" min="0" max="20000" step="1" value="${power ? sl.power_w ?? "" : ""}" ${power ? "" : "disabled"}></div>
-        ${e.x1 ? `<div class="f"><label for="${id}-soc">${_t("plan.eco_charge_to")}</label><input type="number" id="${id}-soc" min="1" max="100" value="${sl.mode === "charge" ? sl.soc ?? 100 : ""}" ${sl.mode === "charge" ? "" : "disabled"}></div>` : ""}
+      return `<div class="aw-row" style="display:flex;flex-wrap:wrap;gap:6px 10px;align-items:flex-end;margin:4px 0;padding:2px;outline:${e.pick === `${gi}-${i}` ? 2 : 0}px solid var(--primary-color)">
+        <div class="f" style="flex:1 1 6.5em;margin:4px 0"><label for="${id}-start">${_t("plan.from")}</label><input type="time" id="${id}-start" step="${step}" value="${esc(hm(sl.start || ""))}"></div>
+        <div class="f" style="flex:1 1 6.5em;margin:4px 0"><label for="${id}-end">${_t("plan.to")}</label><input type="time" id="${id}-end" step="${step}" value="${esc(hm(sl.end || ""))}"></div>
+        <div class="f" style="flex:2 1 10em;margin:4px 0"><label for="${id}-mode">${_t("plan.anker_slot_does")}</label><select id="${id}-mode" data-akind="1">${kinds.map((k) => `<option value="${k}" ${k === sl.mode ? "selected" : ""}>${esc(this._ankerMode(k).label)}</option>`).join("")}</select></div>
+        <div class="f" style="flex:1 1 6.5em;margin:4px 0"><label for="${id}-power">${_t("plan.anker_power")}</label><input type="number" id="${id}-power" min="0" max="20000" step="1" value="${power ? sl.power_w ?? "" : ""}" ${power ? "" : "disabled"}></div>
+        ${e.x1 ? `<div class="f" style="flex:1 1 6.5em;margin:4px 0"><label for="${id}-soc">${_t("plan.eco_charge_to")}</label><input type="number" id="${id}-soc" min="1" max="100" value="${sl.mode === "charge" ? sl.soc ?? 100 : ""}" ${sl.mode === "charge" ? "" : "disabled"}></div>` : ""}
         <button class="btn sm" data-act="anker-ed-del" data-g="${gi}" data-i="${i}" aria-label="${_t("plan.anker_remove_slot")}" title="${_t("plan.anker_remove_slot")}"><ha-icon icon="mdi:delete" style="--mdc-icon-size:16px"></ha-icon></button></div>`; };
     const group = (g, gi) => `<div class="card" style="margin:8px 0;padding:8px">
-      <div class="dayrow" role="group" aria-label="${_t("plan.anker_days")}">${DAYS.map((d, i) => `<label style="margin-right:6px"><input type="checkbox" id="aw-${gi}-d${i}" ${g.days.includes(i) ? "checked" : ""} ${e.x1 ? "disabled" : ""}> ${d.slice(0, 2)}</label>`).join("")}</div>
+      <div class="dayrow" role="group" aria-label="${_t("plan.anker_days")}">${DAYS.map((d, i) => `<label style="margin-right:6px"><input type="checkbox" id="aw-${gi}-d${i}" aria-label="${d}" ${g.days.includes(i) ? "checked" : ""} ${e.x1 ? "disabled" : ""}> ${d.slice(0, 2)}</label>`).join("")}</div>
       ${g.slots.map((sl, i) => row(sl, gi, i)).join("") || `<p class="sub">${_t("plan.anker_no_slots")}</p>`}
       <div style="display:flex;gap:6px;margin-top:4px"><button class="btn sm" data-act="anker-ed-add" data-g="${gi}"><ha-icon icon="mdi:plus" style="--mdc-icon-size:16px"></ha-icon>${_t("plan.anker_add_slot")}</button>
         ${e.week.length < 2 ? "" : `<button class="btn sm" data-act="anker-ed-delgroup" data-g="${gi}">${_t("plan.anker_remove_days")}</button>`}</div></div>`;
@@ -371,7 +371,7 @@ export default (U) => {
       const e = this._ankerEd, g = +t.dataset.g;
       this._ankerEdRead();
       e.pick = null;                                      // (the slots move along: none is picked out any more)
-      if (act === "anker-ed-add") { const last = e.week[g].slots.at(-1); e.week[g].slots.push({ start: last ? last.end : "00:00", end: "", mode: "charge", power_w: e.x1 ? 800 : 200, soc: e.x1 ? 100 : null }); }
+      if (act === "anker-ed-add") { const last = e.week[g].slots.at(-1); e.week[g].slots.push({ start: !last ? "00:00" : ["00:00", "24:00", ""].includes(last.end) ? "" : last.end, /* (after one to the end of the day: a time to type) */ end: "", mode: "charge", power_w: e.x1 ? 800 : 200, soc: e.x1 ? 100 : null }); }
       if (act === "anker-ed-del") e.week[g].slots.splice(+t.dataset.i, 1);
       if (act === "anker-ed-addgroup") e.week.push({ days: [], slots: [] });
       if (act === "anker-ed-delgroup") e.week.splice(g, 1);

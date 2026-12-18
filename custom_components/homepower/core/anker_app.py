@@ -309,6 +309,8 @@ def set_week(info: Any, week: Any, limits: dict[str, int], min_w: int = 1, x1: b
         raise ValueError("a schedule needs at least one slot")
     if x1 and (len(groups) > 1 or groups[0][0] != list(range(7))):
         raise ValueError("the X1's slots must be the same every day: different days can only be set in the Anker app for now")
+    if seen != set(range(7)):                                        # (a week with a day left out was never seen from the app)
+        raise ValueError("tick every day in one group or another: each day needs its slots")
     new = copy.deepcopy(_dict(info))
     old_rows = _rows(new.get("custom_data_list"))
     old_ranges = {(_slot(r), r.get("soc") if x1 else None): r for row in old_rows for r in _rows(row.get("ranges")) if _slot(r) is not None}
