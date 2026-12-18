@@ -84,7 +84,24 @@ check(/Home <b>/.test(text()) && /in Smart \(AI\) mode, so this schedule is not 
 el.data.schedules = [{ id: "Mine", device_ids: [], start: "01:00", end: "05:00", mode: "hold", days: [0, 1, 2, 3, 4, 5, 6], enabled: true, priority: 0 }]; el._render();
 const own = (n) => $$(".tl .row")[n].querySelectorAll(".seg").length;
 check(own(0) === 0 && today(0).length === 2 && own(1) === 1 && today(1).length === 2 && $$(".card.sch").length === 6, "a schedule of HomePower's: on the timeline only where HomePower controls the battery, over the app's");
-el.data.schedules = []; el._render();
+// ---- the total of the charging planned (#620): as the rows show it, the controlled battery's hold over the app's charging
+const tot = () => [...$(".tl .row[data-total]").querySelectorAll(".seg")].map((s) => s.title);
+check(tot().join("|") === "00:00–01:00: 4.98 kW of charging in all|01:00–05:00: 2.49 kW of charging in all|05:00–07:30: 4.98 kW of charging in all"
+  && $$(".tl .row").at(-1).hasAttribute("data-total"), "a total line under the batteries: the sum of the charging each row shows");
+const cap = el.data.devices[1].max_charge_w;
+el.data.devices[1].max_charge_w = 1000;
+el.data.schedules = [{ id: "Grid", device_ids: ["ctl"], start: "01:00", end: "05:00", mode: "charge", days: [0, 1, 2, 3, 4, 5, 6], enabled: true, priority: 0, power_w: null },
+  { id: "Over", device_ids: ["ctl"], start: "02:00", end: "03:00", mode: "charge", days: [0, 1, 2, 3, 4, 5, 6], enabled: true, priority: 5, power_w: 5000 },
+  { id: "Sun", device_ids: ["ctl"], start: "03:00", end: "04:00", mode: "charge", source: "solar", days: [0, 1, 2, 3, 4, 5, 6], enabled: true, priority: 9, power_w: 800 },
+  { id: "Shared", device_ids: [], start: "20:00", end: "22:00", mode: "charge", days: [0, 1, 2, 3, 4, 5, 6], enabled: true, priority: 0, total_power_w: 1500 }]; el._render();
+check(tot().join("|") === "00:00–01:00: 4.98 kW of charging in all|01:00–03:00: 3.49 kW of charging in all|03:00–04:00: 2.49 kW of charging in all|04:00–05:00: 3.49 kW of charging in all|05:00–07:30: 4.98 kW of charging in all|20:00–22:00: 1.50 kW of charging in all",
+  "no power set: the battery's most; more than its most: its most; the highest priority wins; solar-only left out; a shared total counted once");
+el.data.devices[1].max_charge_w = cap;
+el.data.schedules = [{ ...el.data.schedules[0], mode: "discharge" }]; el._render();
+check(tot().join("|") === "00:00–01:00: 4.98 kW of charging in all|01:00–05:00: 2.49 kW of charging in all|05:00–07:30: 4.98 kW of charging in all", "discharging adds nothing");
+el.data.devices = [el.data.devices[0]]; el._render();
+check(!$(".tl .row[data-total]"), "one battery: no total line");
+el.data.devices = get.devices; el.data.schedules = []; el._render();
 
 // ---- Edit on a slot (#613): where HomePower can save it; the X1's rates (#615)
 check(!$('[data-act="anker-edit"]') && !$("[data-rates]"), "no Edit where the schedule can only be changed in the app, and no rate plan where there is none");

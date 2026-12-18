@@ -321,9 +321,53 @@ export default (U) => {
       const segs = mine.flatMap((s) => this._segmentsToday(s).map(([a, b]) => `<div class="seg" title="${esc(s.id)}: ${s.start}–${s.end}" style="left:${(a / 24) * 100}%;width:${((b - a) / 24) * 100}%;background:${MODES[s.mode].color};color:${U.onFill(MODES[s.mode].color)}">${b - a > 2 ? esc(s.id) : ""}</div>`));
       return `<div class="row"><div class="nm" title="${esc(d.name)}">${esc(d.name)}</div><div class="bar ${zi ? "zi" : ""}">${app ? this._appToday(app) : ""}${segs.join("")}<div class="now" style="left:${(nowH / 24) * 100}%"></div></div></div>`;
     }).join("");
+    const total = ds.length > 1 ? this._chargeTotalRow(ds, nowH) : "";
     const ticks = `<div class="axis"><div></div><div><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div></div>`;
     const legend = `<div class="legend">${Object.entries(MODES).map(([k, m]) => `<span><i class="sw" style="background:${m.color}"></i>${m.label}</span>`).join("")}${this.data.settings.zero_import_device ? `<span><i class="sw" style="background:repeating-linear-gradient(45deg,#cbd5e1,#cbd5e1 3px,#93b4f5 3px,#93b4f5 6px)"></i>${_t("charts.zero_import_when_no_schedule_applies")}</span>` : ""}<span><i class="sw" style="background:var(--primary-text-color);width:3px"></i>${_t("charts.now")}</span></div>`;
-    return `<div class="tl">${rows}${ticks}</div>${legend}`;
+    return `<div class="tl">${rows}${total}${ticks}</div>${legend}`;
+  },
+
+  // The charging power planned for today across every battery, as the rows above show it (#620): where one of HomePower's
+  // schedules applies, the highest priority's power (none set: the battery's most, as the engine does; a total shared across
+  // batteries counted once; solar-only charging has no figure, so it is left out); elsewhere the power of the maker's app's
+  // charging slot. Each stretch is a bar with its sum; a gap is no charging.
+  _chargeTotal(ds) {
+    const h = (t) => { const [x, y] = t.split(":").map(Number); return x + y / 60; }, day = (this._haNow().getDay() + 6) % 7;
+    const per = ds.map((d) => {
+      const app = this._appPlan(d), own = app && this._ankerRuns(d) ? [] : this.data.schedules;
+      const mine = own.filter((s) => s.enabled && (!s.device_ids.length || s.device_ids.includes(d.device_id)));
+      const ownSpans = mine.flatMap((s) => this._segmentsToday(s).map(([a, b]) => ({ a, b, s })));
+      const appSpans = !app ? [] : app.week.filter((g) => g.days.includes(day)).flatMap((g) => g.slots).map((sl) => ({ a: h(sl.start), b: h(sl.end), sl }));
+      return { d, ownSpans, appSpans };
+    });
+    const cuts = [...new Set([0, 24, ...per.flatMap((p) => [...p.ownSpans, ...p.appSpans].flatMap((x) => [x.a, x.b]))])].sort((x, y) => x - y);
+    const out = [];
+    for (let i = 0; i + 1 < cuts.length; i++) {
+      const a = cuts[i], b = cuts[i + 1], mid = (a + b) / 2, shared = new Set();
+      let w = 0;
+      for (const { d, ownSpans, appSpans } of per) {
+        const hits = ownSpans.filter((x) => x.a <= mid && mid < x.b).map((x) => x.s);
+        const s = hits.sort((x, y) => x.priority - y.priority || !!x.on_date - !!y.on_date).at(-1);
+        if (s) {
+          if (s.mode !== "charge" || s.source === "solar") continue;
+          if (s.total_power_w) { if (!shared.has(s.id)) { shared.add(s.id); w += s.total_power_w; } continue; }
+          const want = s.power_w ?? d.max_charge_w ?? 0;
+          w += d.max_charge_w ? Math.min(want, d.max_charge_w) : want;
+          continue;
+        }
+        const sl = appSpans.find((x) => x.a <= mid && mid < x.b);
+        if (sl && sl.sl.mode === "charge") w += sl.sl.power_w || 0;
+      }
+      if (w > 0 && out.length && out.at(-1).w === w && out.at(-1).b === a) out.at(-1).b = b;
+      else if (w > 0) out.push({ a, b, w });
+    }
+    return out;
+  },
+
+  _chargeTotalRow(ds, nowH) {
+    const hhmm = (x) => { const m = Math.round(x * 60); return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`; };
+    const c = MODES.charge.color, segs = this._chargeTotal(ds).map(({ a, b, w }) => `<div class="seg" title="${_t("charts.total_charging_at", { p0: hhmm(a), p1: hhmm(b), p2: fmtW(w) })}" style="left:${(a / 24) * 100}%;width:${((b - a) / 24) * 100}%;background:${c};color:${U.onFill(c)}">${b - a > 1.5 ? fmtW(w) : ""}</div>`).join("");
+    return `<div class="row" data-total><div class="nm" title="${_t("charts.total_charging_hint")}"><b>${_t("charts.total_charging")}</b></div><div class="bar">${segs}<div class="now" style="left:${(nowH / 24) * 100}%"></div></div></div>`;
   },
 
   };
