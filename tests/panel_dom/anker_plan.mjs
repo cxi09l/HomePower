@@ -103,6 +103,8 @@ el.data.devices[0].control_enabled = false;
 const kept = el.data.schedules; el.data.schedules = [];
 set({ ...read, batteries: { [d0.device_id]: { ...plan, week: [{ days: [0, 1, 2, 3, 4, 5, 6], slots: [{ start: "00:00", end: "05:00", mode: "discharge", power_w: 700, soc: null }, { start: "05:00", end: "06:00", mode: "charge", power_w: 300, soc: 90 }] }] } } });
 check(tot().join("|") === "05:00–06:00: 300 W of charging in all", "the app's discharging slot adds nothing; its charging slot does");
+set({ ...read, batteries: { [d0.device_id]: { ...plan, week: [{ days: [0, 1, 2, 3, 4, 5, 6], slots: [{ start: "05:00", end: "06:00", mode: "charge", power_w: 0, soc: 90 }] }] } } });
+check(tot().join("|") === `05:00–06:00: ${d0.max_charge_w >= 1000 ? `${(d0.max_charge_w / 1000).toFixed(2)} kW` : `${d0.max_charge_w} W`} of charging in all` && d0.max_charge_w > 0, "an app charging slot with no limit: the battery's most (#626)");
 el.data.schedules = kept; set(read);
 el.data.schedules = [{ ...el.data.schedules[0], mode: "discharge" }]; el._render();
 check(tot().join("|") === "00:00–01:00: 4.98 kW of charging in all|01:00–05:00: 2.49 kW of charging in all|05:00–07:30: 4.98 kW of charging in all", "discharging adds nothing");

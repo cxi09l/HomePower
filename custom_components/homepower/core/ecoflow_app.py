@@ -397,10 +397,10 @@ def clash(tasks: list[Task], new: Task, today: date) -> Task | None:
 
 
 def _minutes(value: Any) -> int:
-    try:
-        h, m = (int(x) for x in str(value).split(":"))
-    except ValueError as err:
-        raise ValueError(f"not a time: {value}") from err
+    parts = [x.strip() for x in str(value).split(":")]
+    if len(parts) != 2 or not all(x.isdecimal() for x in parts):      # (digits only: "-0:30" is no time)
+        raise ValueError(f"not a time: {value}")
+    h, m = (int(x) for x in parts)
     if not (0 <= h <= 24 and 0 <= m < 60 and h * 60 + m <= 1440):
         raise ValueError(f"not a time: {value}")
     return h * 60 + m

@@ -189,7 +189,7 @@ def test_a_change_checked_and_built():
     es = battery("bkw")
     with pytest.raises(ValueError, match="overlap task 1"):
         app.change(es, 4, {"enabled": True, "start": "00:00", "end": "02:00", "soc": 100, "limit_w": 1000})
-    for raw, words in (({"start": "x", "end": "01:00"}, "not a time"), ({"start": "25:00", "end": "01:00"}, "not a time"),
+    for raw, words in (({"start": "x", "end": "01:00"}, "not a time"), ({"start": "-0:30", "end": "01:00"}, "not a time"), ({"start": "25:00", "end": "01:00"}, "not a time"),
                        ({"start": "02:00", "end": "01:00"}, "start before it ends"), ({"start": "00:00", "end": "01:00", "soc": 0}, "1 to 100"),
                        ({"start": "00:00", "end": "01:00", "soc": 50, "limit_w": 30000}, "0 to 20000")):
         with pytest.raises(ValueError, match=words):

@@ -330,7 +330,7 @@ export default (U) => {
   // The charging power planned for today across every battery, as the rows above show it (#620): where one of HomePower's
   // schedules applies, the highest priority's power (none set: the battery's most, as the engine does; a total shared across
   // batteries counted once; solar-only charging has no figure, so it is left out); elsewhere the power of the maker's app's
-  // charging slot. Each stretch is a bar with its sum; a gap is no charging.
+  // charging slot (one with no limit: the battery's most). Each stretch is a bar with its sum; a gap is no charging.
   _chargeTotal(ds) {
     const h = (t) => { const [x, y] = t.split(":").map(Number); return x + y / 60; }, day = (this._haNow().getDay() + 6) % 7;
     const per = ds.map((d) => {
@@ -356,7 +356,7 @@ export default (U) => {
           continue;
         }
         const sl = appSpans.find((x) => x.a <= mid && mid < x.b);
-        if (sl && sl.sl.mode === "charge") w += sl.sl.power_w || 0;
+        if (sl && sl.sl.mode === "charge") w += sl.sl.power_w || d.max_charge_w || 0;     // (no limit set, as an EcoFlow task may have: the battery's most, #626)
       }
       if (w > 0 && out.length && out.at(-1).w === w && out.at(-1).b === a) out.at(-1).b = b;
       else if (w > 0) out.push({ a, b, w });
