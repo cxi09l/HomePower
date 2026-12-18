@@ -98,10 +98,14 @@ check($$("[data-rates]").length === 1 && /Win <b> all year/.test(rc) && /Other A
   && /Saturday and Sunday ?00:00 – 24:00 Off-peak ?Other/.test(rc) && /Every day ?00:00 – 24:00 Mid-peak/.test(rc), "the X1's rate plan: seasons, days, types and prices");
 const c2 = $$(".card.sch").map((c) => c.textContent.replace(/\s+/g, " "));
 check(/rate: Super off-peak, Peak/.test(c2[0]) && /rate: Peak/.test(c2[1]) && !/Super/.test(c2[1]) && !/Off-peak|Mid-peak/.test(c2.join()) && !/rate:/.test(c2[2]), "each slot says the rates it runs in, on its days and in this season");
-check($$('[data-act="anker-edit"]').length === 2 && !$('.card.sch [data-act="anker-edit"]'), "one Edit for each schedule HomePower can save, not on the slots, and none on the X1's here");
+check($$('[data-act="anker-edit"]:not([data-g])').length === 2 && $$('.card.sch [data-act="anker-edit"]').length === 4 && !$$(".card.sch")[0].querySelector('[data-act="anker-edit"]'), "Edit schedule on each schedule HomePower can save, and Edit on each of its slots; none on the X1's here");
+await click('.card.sch [data-act="anker-edit"][data-key="ctl"][data-i="1"]');
+const ring = (id) => $(id).closest(".two").getAttribute("style").match(/outline:(\d)px/)[1];
+check(ring("#aw-0-1-start") === "2" && ring("#aw-0-0-start") === "0" &&el.shadowRoot.activeElement === $("#aw-0-1-start") && !!$("#aw-mode"), "a slot's Edit: the whole schedule, that slot picked out");
+el._closeModal();
 const change = (sel, value) => { const x = $(sel); x.value = value; x.dispatchEvent(new Event("change", { bubbles: true, composed: true })); return new Promise((r) => setTimeout(r, 0)); };
 const tick = (id, on) => { $(id).checked = on; };
-await click('[data-act="anker-edit"][data-key="ctl"]');
+await click('[data-act="anker-edit"][data-key="ctl"]:not([data-g])');
 check($("#aw-mode").value === "custom" && $("#aw-0-0-start").value === "00:00" && $("#aw-0-0-end").value === "07:30" && $("#aw-0-0-power").value === "2490" && $("#aw-0-0-mode").value === "charge"
   && $("#aw-0-1-end").value === "00:00" && $("#aw-0-1-power").disabled && $("#aw-0-0-start").step === "1800" && $$("#aw-0-0-mode option").length === 5 && !$("#aw-0-0-soc")
   && [0, 1, 2, 3, 4, 5, 6].every((d) => $(`#aw-0-d${d}`).checked), "the editor has the schedule as it is: its mode, its slots, its days; 24:00 as 00:00");
@@ -129,13 +133,13 @@ check(JSON.stringify(wk) === JSON.stringify({ type: "homepower/anker/week", key:
   { days: [0, 1, 2, 3, 4], slots: [{ start: "00:00", end: "07:30", mode: "charge", power_w: 2490, soc: null }, { start: "07:30", end: "17:00", mode: "idle", power_w: 0, soc: null }, { start: "17:00", end: "00:00", mode: "hold", power_w: 0, soc: null }] },
   { days: [5, 6], slots: [{ start: "00:00", end: "05:00", mode: "discharge", power_w: 600, soc: null }] }], mode: "self" }) && !$("#aw-mode"), "sent: the week as it was shown, the new one, and the mode; the form closes");
 set({ ...read, others: [{ ...plan, x1: false, editable: true, key: "#1", week: weekdays }] });
-await click('[data-act="anker-edit"][data-key="#1"]');
+await click('[data-act="anker-edit"][data-key="#1"]:not([data-g])');
 await click('[data-act="anker-ed-addgroup"]');
 await click('[data-act="anker-ed-delgroup"][data-g="1"]');
 check($$('[data-act="anker-ed-delgroup"]').length === 0 && $("#aw-0-d0").checked && !$("#aw-0-d5").checked, "a group of days taken away; the one left has no button to take it away");
 el._closeModal();
 set({ ...read, batteries: { [d0.device_id]: { ...plan, key: d0.device_id, editable: true } }, others: [] });
-await click('[data-act="anker-edit"]');
+await click('[data-act="anker-edit"]:not([data-g])');
 check(!$("#aw-mode") && $("#aw-0-d0").disabled && !$('[data-act="anker-ed-addgroup"]') && $("#aw-0-0-soc").value === "98" && $("#aw-0-1-soc").disabled && $("#aw-0-0-start").step === "60"
   && $$("#aw-0-0-mode option").length === 3 && /solar is charged on top/.test($(".modal").textContent), "the X1: every day, any minute, charging and self-consumption (and the idle slot it has), and the level it charges to");
 $("#aw-0-0-soc").value = "90";
@@ -143,7 +147,7 @@ await click('[data-act="anker-week-save"]');
 const x1w = sent.filter((m) => m.type === "homepower/anker/week").pop();
 check(x1w.week[0].slots[0].soc === 90 && !("mode" in x1w), "the level is sent, and no mode");
 set({ ...read, batteries: { [d0.device_id]: { ...plan, key: d0.device_id, editable: true, week: [{ days: [0, 1, 2, 3, 4], slots: [slots[0], { ...slots[1], mode: "discharge", power_w: 500 }] }, { days: [5, 6], slots: [slots[0]] }] } }, others: [] });
-await click('[data-act="anker-edit"]');
+await click('[data-act="anker-edit"]:not([data-g])');
 check($("#aw-0-1-mode").value === "discharge" && $$("#aw-0-1-mode option").length === 3 && $$('[data-act="anker-ed-delgroup"]').length === 2, "the X1: a slot it can only be given in the app shown as it is, and other days can be taken away");
 await click('[data-act="anker-ed-delgroup"][data-g="1"]');
 await click('[data-act="anker-week-save"]');
@@ -153,7 +157,7 @@ el._closeModal();
 el._ankerEdit("nope");
 check(!$("#aw-0-0-start"), "a battery gone meanwhile: no form");
 set({ ...read, batteries: { [d0.device_id]: { ...plan, key: d0.device_id, editable: true, week: [] } }, others: [] });
-await click('[data-act="anker-edit"]');
+await click('[data-act="anker-edit"]:not([data-g])');
 check($$('[data-act="anker-ed-del"]').length === 0 && [0, 1, 2, 3, 4, 5, 6].every((d) => $(`#aw-0-d${d}`).checked), "an empty schedule: every day, no slots yet");
 el._closeModal();
 set(read);

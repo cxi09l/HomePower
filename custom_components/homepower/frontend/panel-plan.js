@@ -248,7 +248,9 @@ export default (U) => {
     const modes = { self: _t("plan.anker_self_consumption"), backup: _t("plan.anker_mode_backup"), tou: _t("plan.anker_mode_tou"), smart: _t("plan.anker_mode_smart"), slots: _t("plan.anker_mode_slots"), storm: _t("plan.anker_mode_storm"), offgrid: _t("plan.anker_mode_offgrid"), bill: _t("plan.anker_mode_bill"), normal: _t("plan.anker_mode_normal") };
     const state = !b.custom ? _t("plan.anker_not_in_use", { p0: modes[b.mode] || _t("plan.anker_mode_other") }) : `${_t("plan.app_mode", { p0: _t("plan.anker_mode_custom") })}${known ? "" : ` ${_t("plan.anker_not_in_homepower")}`}`;
     const edit = !b.editable ? "" : ` <button class="btn sm" data-act="anker-edit" data-key="${esc(b.key)}"><ha-icon icon="mdi:pencil" style="--mdc-icon-size:16px"></ha-icon>${_t("plan.anker_edit_schedule")}</button>`;
-    return this._appGroup(name, state + edit, b.week.flatMap((g) => g.slots.map((sl) => this._appCard({ ...sl, days: g.days,
+    // Edit on each slot too: the same editor, that slot picked out (#619)
+    const one = (gi, i) => !b.editable ? "" : `<div><button class="btn sm" data-act="anker-edit" data-key="${esc(b.key)}" data-g="${gi}" data-i="${i}"><ha-icon icon="mdi:pencil" style="--mdc-icon-size:16px"></ha-icon>${_t("plan.edit")}</button></div>`;
+    return this._appGroup(name, state + edit, b.week.flatMap((g, gi) => g.slots.map((sl, i) => this._appCard({ ...sl, days: g.days, edit: one(gi, i),
       what: [this._ankerSlot(sl, b.x1), this._ankerSlotRates(b, g.days, sl)].filter(Boolean).join(" · ") }))).join(""), p(_t("plan.anker_no_slots"))) + this._ankerRates(b, p);
   },
 
@@ -272,12 +274,14 @@ export default (U) => {
   },
 
   // ---- the whole schedule edited at once (#613): its slots, their days, and the E5000 Pro's mode (custom or self-consumption)
-  _ankerEdit(key) {
+  _ankerEdit(key, g, i) {
     const a = this.live.anker_app || {}, b = (a.batteries || {})[key] || (a.others || []).find((x) => x.key === key);
     if (!b || !b.editable) return;
     const week = b.week.length ? JSON.parse(JSON.stringify(b.week)) : [{ days: [0, 1, 2, 3, 4, 5, 6], slots: [] }];
-    this._ankerEd = { key, x1: b.x1, was: b.week, mode: b.x1 ? null : b.mode, week };
+    this._ankerEd = { key, x1: b.x1, was: b.week, mode: b.x1 ? null : b.mode, week, pick: g === undefined ? null : `${g}-${i}` };   // (pick: the slot whose Edit was pressed)
     this._ankerWeekModal();
+    const row = g === undefined ? null : this.shadowRoot.getElementById(`aw-${g}-${i}-start`);
+    if (row) row.focus();
   },
 
   // what the form holds now, into this._ankerEd (before a slot or a group is added or taken away, and before saving)
@@ -295,7 +299,7 @@ export default (U) => {
     // (the X1: a slot of a kind it can only be given in the app is listed as it is, never shown as another: it is refused if kept)
     const kinds = e.x1 ? [...new Set(["charge", "auto", ...e.week.flatMap((g) => g.slots.map((sl) => sl.mode))])] : ["charge", "discharge", "auto", "hold", "idle"];
     const row = (sl, gi, i) => { const id = `aw-${gi}-${i}`, power = sl.mode === "charge" || sl.mode === "discharge";
-      return `<div class="two" style="grid-template-columns:repeat(${e.x1 ? 6 : 5},auto);gap:6px;align-items:end;margin:4px 0">
+      return `<div class="two" style="grid-template-columns:repeat(${e.x1 ? 6 : 5},auto);gap:6px;align-items:end;margin:4px 0;outline:${e.pick === `${gi}-${i}` ? 2 : 0}px solid var(--primary-color)">
         <div class="f"><label for="${id}-start">${_t("plan.from")}</label><input type="time" id="${id}-start" step="${step}" value="${esc(hm(sl.start || ""))}"></div>
         <div class="f"><label for="${id}-end">${_t("plan.to")}</label><input type="time" id="${id}-end" step="${step}" value="${esc(hm(sl.end || ""))}"></div>
         <div class="f"><label for="${id}-mode">${_t("plan.anker_slot_does")}</label><select id="${id}-mode" data-akind="1">${kinds.map((k) => `<option value="${k}" ${k === sl.mode ? "selected" : ""}>${esc(this._ankerMode(k).label)}</option>`).join("")}</select></div>
@@ -362,10 +366,11 @@ export default (U) => {
     const v = (id) => (this.shadowRoot.getElementById(id) || {}).value || "";
     const show = (res) => { this.live = { ...this.live, anker_app: res }; };
     if (act === "anker-login") return this._ankerModal();
-    if (act === "anker-edit") return this._ankerEdit(t.dataset.key);
+    if (act === "anker-edit") return this._ankerEdit(t.dataset.key, t.dataset.g, t.dataset.i);
     if (act.startsWith("anker-ed-")) {                    // a slot or a group of days added or taken away: drawn again
       const e = this._ankerEd, g = +t.dataset.g;
       this._ankerEdRead();
+      e.pick = null;                                      // (the slots move along: none is picked out any more)
       if (act === "anker-ed-add") { const last = e.week[g].slots.at(-1); e.week[g].slots.push({ start: last ? last.end : "00:00", end: "", mode: "charge", power_w: e.x1 ? 800 : 200, soc: e.x1 ? 100 : null }); }
       if (act === "anker-ed-del") e.week[g].slots.splice(+t.dataset.i, 1);
       if (act === "anker-ed-addgroup") e.week.push({ days: [], slots: [] });
