@@ -58,6 +58,7 @@ class InputsMixin:
         manager: HomePowerManager
         settings: AppSettings
         _big_loads: Any
+        grid_compare: Any
 
     def _glow(self) -> dict[str, str]:
         """Entities of the Hildebrand Glow (DCC) integration, if it is set up: its live electricity power sensor
@@ -157,9 +158,10 @@ class InputsMixin:
             return -v if invert else v
 
         def from_meter() -> float | None:
+            off = self._meters_not_whole_house()
             for m, _src in self.meters:
                 r = self.meter_readings.get(m["meter_id"])
-                if r is not None and r.online and r.grid_w is not None:
+                if r is not None and r.online and r.grid_w is not None and m["meter_id"] not in off:
                     self.grid_source = f"{m['name']} (smart meter)"
                     self.grid_source_key = f"meter.{m['meter_id']}"
                     self.grid_age_s = r.info.get("age_s")
@@ -216,6 +218,18 @@ class InputsMixin:
         # (only the sources in the user's order: one left out is not set up for the grid)
         self.grid_silent = self._grid_silent(actuals, cfgs)
         return None
+
+    def _meters_not_whole_house(self) -> set[str]:
+        """The smart meters whose grid part the last hour's comparison of grid readings found not to be the house's grid (it
+        disagrees with the readings that agree, or reads the wrong way round): such a meter must not stand for the grid, or
+        what it measures is added in twice. A clamp on the house's circuits reads the house's use, and the house figure
+        (the grid plus what the batteries give) would count that use once more (#629). Not while only two readings are
+        compared with no supplier's meter among them: then either could be the wrong one."""
+        view = self.grid_compare()
+        if view.get("reference") is None:
+            return set()
+        return {s["key"][len("meter."):] for s in view.get("sources", []) if s["key"].startswith("meter.") and not s["ok"]
+                and s["agree_pct"] is not None and not s["verdict"].startswith("disagrees with the reading in use")}
 
     def _grid_silent(self, actuals: dict[str, Actual], cfgs: dict[str, Any]) -> list[str]:
         """The grid sources in the user's order that are set up but gave nothing this cycle, by name, in that order (#536,

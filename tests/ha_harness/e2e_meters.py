@@ -562,6 +562,24 @@ async def main():
     coord.set_meters([(m, s_) for m, s_ in mgr.build_meters() if m["meter_id"] == "shed"])
     await coord._read_meters()
     assert coord._grid_w({}) is None or "smart meter" not in coord.grid_source
+    # a meter the comparison of grid readings found not to measure the whole house is not the grid (#630): the user's Anker
+    # meter clamped on the house's circuits read the house's use, which the house figure then counted twice
+    coord.set_meters(mgr.build_meters())
+    await coord._read_meters()
+    assert coord._grid_w({}) is not None and coord.grid_source_key == "meter.house", coord.grid_source_key
+    saved = coord.__dict__.get("_grid_samples")
+    try:
+        coord._grid_samples = [(base + i, {"meter.house": 700.0, "bat.x": 0.0, "meter.other": 5.0}) for i in range(5)]
+        assert coord._meters_not_whole_house() == {"house"}
+        coord._grid_w({})
+        assert coord.grid_source_key != "meter.house", coord.grid_source_key
+        # two readings and no supplier's meter: either could be wrong, so the meter is kept
+        coord._grid_samples = [(base + i, {"meter.house": 700.0, "bat.x": 0.0}) for i in range(5)]
+        assert coord._meters_not_whole_house() == set()
+        coord._grid_samples = []                                     # nothing compared yet: kept
+        assert coord._meters_not_whole_house() == set()
+    finally:
+        coord._grid_samples = saved if saved is not None else []
     # the registries failing never stops the meters' sensors: renaming, describing and removing are only tidying
     import custom_components.homepower.sensor as S_mod
     real_dr, real_er = S_mod.dr.async_get, er.async_get
