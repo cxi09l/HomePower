@@ -58,7 +58,6 @@ class InputsMixin:
         manager: HomePowerManager
         settings: AppSettings
         _big_loads: Any
-        grid_compare: Any
 
     def _glow(self) -> dict[str, str]:
         """Entities of the Hildebrand Glow (DCC) integration, if it is set up: its live electricity power sensor
@@ -220,16 +219,27 @@ class InputsMixin:
         return None
 
     def _meters_not_whole_house(self) -> set[str]:
-        """The smart meters whose grid part the last hour's comparison of grid readings found not to be the house's grid (it
-        disagrees with the readings that agree, or reads the wrong way round): such a meter must not stand for the grid, or
-        what it measures is added in twice. A clamp on the house's circuits reads the house's use, and the house figure
-        (the grid plus what the batteries give) would count that use once more (#629). Not while only two readings are
-        compared with no supplier's meter among them: then either could be the wrong one."""
-        view = self.grid_compare()
-        if view.get("reference") is None:
-            return set()
-        return {s["key"][len("meter."):] for s in view.get("sources", []) if s["key"].startswith("meter.") and not s["ok"]
-                and s["agree_pct"] is not None and not s["verdict"].startswith("disagrees with the reading in use")}
+        """The smart meters whose grid part the comparison of grid readings found not to be the house's grid (it disagrees with
+        the readings that agree, or reads the wrong way round): such a meter must not stand for the grid, or what it measures
+        is added in twice. A clamp on the house's circuits reads the house's use, and the house figure (the grid plus what the
+        batteries give) would count that use once more (#630).
+        Judged over the last hour, counting an X1 and the meter wired to it as one reading (it is the same clamp: two votes
+        for it would outvote a meter that is right, #633). Only a judgement that can tell decides: one with a Glow display
+        (the supplier's own meter) or three readings or more; two alone could each be the wrong one. What it found holds
+        until another judgement that can tell, so a Glow that stops for more than the hour does not let the meter back."""
+        from .core.sanity import judge_grid_sources
+
+        twins = {f"bat.{(m.get('connection') or {}).get('battery')}" for m, _src in getattr(self, "meters", [])
+                 if m.get("kind") == "anker_x1_meter"}
+        samples = [{k: w for k, w in smp.items() if k not in twins} for _t, smp in self.__dict__.get("_grid_samples", [])]
+        keys = {k for smp in samples for k in smp}
+        held: set[str] = self.__dict__.setdefault("_grid_meters_off", set())
+        view = judge_grid_sources(samples, getattr(self, "_grid_names", {}))
+        if view["reference"] is not None and ("glow" in keys or len(keys) >= 3):
+            held.clear()
+            held |= {x["key"][len("meter."):] for x in view["sources"] if x["key"].startswith("meter.") and not x["ok"]
+                     and x["agree_pct"] is not None}
+        return set(held)
 
     def _grid_silent(self, actuals: dict[str, Actual], cfgs: dict[str, Any]) -> list[str]:
         """The grid sources in the user's order that are set up but gave nothing this cycle, by name, in that order (#536,
