@@ -110,47 +110,72 @@ def test_the_x1s_rate_plan():
 
 
 WEEK = [0, 1, 2, 3, 4, 5, 6]
+LIM = {"charge": 2500, "discharge": 2000}
 
 
-def change(a, b, power=None, was=("02:00", "07:30", "charge", 1550), days=WEEK):
-    return {"days": days, "start": a, "end": b, "power_w": power, "was": dict(zip(("start", "end", "mode", "power_w"), was))}
+def sl(a, b, mode, power=0, soc=None):
+    return {"start": a, "end": b, "mode": mode, "power_w": power, "soc": soc}
 
 
-def test_a_slot_changed():
+def edit(*groups, was=None, mode=None, info=None):
+    """A Schedules-tab request: the week as it was shown (else as E5000 has it) and the week wanted."""
+    plan = app.solarbank_plan(E5000) if info is None else info
+    return {"was": app.week_view(plan) if was is None else was, "week": [{"days": d, "slots": s} for d, s in groups], **({"mode": mode} if mode else {})}
+
+
+def test_a_week_set():
     info = E5000["custom_rate_plan_info"]
 
-    def got(*a, **kw):
-        new = app.change_slot(info, change(*a, **kw), 2500)
-        return [(r["charging_type"], r["start_time"], r["end_time"], r["power"]) for r in new["custom_data_list"][0]["ranges"]]
-    # the slots on each side move with it; everything else is as it came
-    assert got("01:30", "05:00", 1200) == [(1, "00:00", "01:30", 1000), (1, "01:30", "05:00", 1200), (0, "05:00", "24:00", 0)]
-    new = app.change_slot(info, change("02:00", "07:30", 2500), 2500)
-    assert new["is_smart_plug"] == 0 and new["custom_data_list"][0]["week"] == ALL and new["custom_data_list"][0]["index"] == 1
-    assert info["custom_data_list"][0]["ranges"][1]["power"] == 1550, "what was read is not touched"
-    # the rest of the day: 00:00 is the end of the day, and it has no power to set
-    assert got("08:00", "00:00", 900, was=("07:30", "24:00", "idle", 0)) == [(1, "00:00", "02:00", 1000), (1, "02:00", "08:00", 1550), (0, "08:00", "24:00", 0)]
-    for args, kw, why in ((("02:15", "07:30", 9), {}, "half hour"), (("02:00", "07:45", 9), {}, "half hour"), (("x", "07:30", 9), {}, "a start"), (("02:00", "", 9), {}, "a start"),
-                          (("07:30", "02:00", 9), {}, "after the start"), (("02:00", "02:00", 9), {}, "after the start"),
-                          (("02:00", "07:30", 0), {}, "from 1 to 2500"), (("02:00", "07:30", 2501), {}, "from 1 to 2500"), (("02:00", "07:30"), {}, "from 1 to 2500"),
-                          (("00:00", "07:30", 9), {}, "overlap"), (("02:00", "00:00", 9), {}, "overlap"),
-                          (("02:00", "07:00", 9), {"was": ("02:00", "07:30", "charge", 1500)}, "changed in the Anker app"),
-                          (("02:00", "07:00", 9), {"days": [0, 1]}, "changed in the Anker app")):
+    def got(*groups, **kw):
+        new = app.set_week(info, [{"days": d, "slots": s} for d, s in groups], LIM, **kw)
+        return [(r["week"], [(x["charging_type"], x["start_time"], x["end_time"], x["power"]) for x in r["ranges"]]) for r in new["custom_data_list"]]
+    # slots added, changed, of every kind; the days as the app writes them (0 = Sunday, Monday first); the rest of the plan kept
+    assert got((WEEK, [sl("00:00", "02:00", "charge", 1000), sl("17:00", "19:00", "discharge", 800), sl("19:00", "00:00", "hold")])) == [
+        (ALL, [(1, "00:00", "02:00", 1000), (0, "17:00", "19:00", 800), (3, "19:00", "24:00", 0)])]
+    assert got(([0, 1, 2, 3, 4], [sl("02:00", "05:00", "auto")]), ([5, 6], [sl("09:00", "12:00", "idle", 400)]), ([], [])) == [
+        ([1, 2, 3, 4, 5], [(2, "02:00", "05:00", 0)]), ([6, 0], [(0, "09:00", "12:00", 0)])]
+    new = app.set_week(info, [{"days": WEEK, "slots": [sl("00:00", "02:00", "charge", 1000)]}], LIM)
+    assert new["is_smart_plug"] == 0 and new["custom_data_list"][0]["index"] == 1 and info["custom_data_list"][0]["ranges"][1]["power"] == 1550
+    # a slot as it was keeps what else the cloud gave with it, and a row for the same days keeps its own extras
+    extra = {"custom_data_list": [{"index": 7, "week": ALL, "x": 1, "ranges": [{**rng(1, "00:00", "02:00", 1000), "y": 2}]}]}
+    row = app.set_week(extra, [{"days": WEEK, "slots": [sl("00:00", "02:00", "charge", 1000), sl("03:00", "04:00", "auto")]}], LIM)["custom_data_list"][0]
+    assert row["x"] == 1 and row["index"] == 1 and row["ranges"][0]["y"] == 2 and "y" not in row["ranges"][1]
+    for week, why in (([{"days": WEEK, "slots": [sl("02:15", "03:00", "auto")]}], "half hour"), ([{"days": WEEK, "slots": [sl("x", "03:00", "auto")]}], "a start"),
+                      ([{"days": WEEK, "slots": [sl("03:00", "02:00", "auto")]}], "end after it starts"), ([{"days": WEEK, "slots": [sl("02:00", "03:00", "fly")]}], "what each slot does"),
+                      ([{"days": WEEK, "slots": [sl("02:00", "03:00", "charge", 2501)]}], "from 1 to 2500 W for each charging"),
+                      ([{"days": WEEK, "slots": [sl("02:00", "03:00", "discharge", 2001)]}], "from 1 to 2000 W for each discharging"),
+                      ([{"days": WEEK, "slots": [sl("02:00", "03:00", "charge")]}], "from 1 to 2500"),
+                      ([{"days": WEEK, "slots": [sl("02:00", "04:00", "auto"), sl("03:00", "05:00", "auto")]}], "overlap"),
+                      ([{"days": WEEK, "slots": [sl(f"0{n}:00", f"0{n}:30", "auto") for n in range(4)]}], "up to 3 slots"),
+                      ([{"days": [], "slots": [sl("02:00", "03:00", "auto")]}], "choose the days"),
+                      ([{"days": [0, 1], "slots": [sl("02:00", "03:00", "auto")]}, {"days": [1], "slots": [sl("02:00", "03:00", "auto")]}], "two groups"),
+                      ([{"days": WEEK, "slots": []}], "at least one slot"), ([], "at least one slot"), (None, "not a week"), ([{}] * 8, "not a week")):
         with pytest.raises(ValueError, match=why):
-            app.change_slot(info, change(*args, **kw), 2500)
-    # weekdays and weekends apart: only the days asked for; a gap left by the app stays one, but nothing may overlap across it
-    apart = {"custom_data_list": [{"week": [1, 2, 3, 4, 5], "ranges": [rng(1, "01:00", "02:00", 900), rng(0, "17:00", "19:00", 800), "junk", rng(1, "x", "y", 1)]},
-                                  {"week": [6, 0], "ranges": [rng(1, "01:00", "02:00", 900)]}, {"week": None, "ranges": [rng(1, "01:00", "02:00", 900)]}]}
-    new = app.change_slot(apart, change("00:30", "03:00", 700, was=("01:00", "02:00", "charge", 900), days=[5, 6]), 2500)["custom_data_list"]
-    assert new[0] == apart["custom_data_list"][0] and new[1]["ranges"] == [rng(1, "00:30", "03:00", 700)]
-    with pytest.raises(ValueError, match="overlap"):
-        app.change_slot(apart, change("01:00", "17:30", 700, was=("01:00", "02:00", "charge", 900), days=[0, 1, 2, 3, 4]), 2500)
-    with pytest.raises(ValueError, match="changed in the Anker app"):            # (one of the days no longer has it)
-        app.change_slot(apart, change("17:00", "20:00", 700, was=("17:00", "19:00", "discharge", 800)), 2500)
-    with pytest.raises(ValueError, match="changed in the Anker app"):
-        app.change_slot(None, change("02:00", "03:00", 700), 2500)
+            app.set_week(info, week, LIM)
+    # days outside 0-6 and junk are left out; a battery with no limits of its own known takes SLOT_MAX_W
+    with pytest.raises(ValueError, match="from 1 to 2500"):
+        app.set_week(info, [{"days": [0, 9, "x"], "slots": [sl("00:00", "01:00", "charge", 5000)]}], LIM)
+    assert app.set_week(None, [{"days": [0], "slots": [sl("00:00", "01:00", "charge", 5000)]}], {})["custom_data_list"][0]["week"] == [1]
 
 
-def test_a_change_is_saved_and_read_back(monkeypatch):
+def test_an_x1_week_set():
+    def ranges(*slots, days=WEEK, **kw):
+        return app.set_week(x1_info(), [{"days": days, "slots": list(slots)}], {"charge": 6000}, 500, x1=True)["custom_data_list"][0]["ranges"]
+    # any minute; the soc it is given (0 on a self-consumption slot, as the cloud has it); a slot as it was is kept as it came
+    assert ranges(sl("00:00", "02:00", "charge", 2000, 98), sl("02:00", "07:15", "charge", 2400, 95), sl("07:15", "00:00", "auto")) == [
+        rng(1, "00:00", "02:00", 2000, 98), rng(1, "02:00", "07:15", 2400, 95), rng(2, "07:15", "24:00", 0, 0)]
+    assert len(ranges(*[sl(f"{n // 60:02d}:{n % 60:02d}", f"{(n + 1) // 60:02d}:{(n + 1) % 60:02d}", "auto") for n in range(24)])) == 24
+    for slots, kw, why in (([sl("00:00", "01:00", "charge", 499, 90)], {}, "from 500 to 6000"), ([sl("00:00", "01:00", "charge", 900)], {}, "level to charge to"),
+                           ([sl("00:00", "01:00", "charge", 900, 101)], {}, "level to charge to"), ([sl("00:00", "01:00", "discharge", 900)], {}, "only be set in the Anker app"),
+                           ([sl("00:00", "01:00", "hold")], {}, "only be set in the Anker app"), ([sl("00:00", "01:00", "auto")], {"days": [0, 1]}, "same every day"),
+                           ([sl(f"{n // 60:02d}:{n % 60:02d}", f"{(n + 1) // 60:02d}:{(n + 1) % 60:02d}", "auto") for n in range(25)], {}, "up to 24")):
+        with pytest.raises(ValueError, match=why):
+            ranges(*slots, **kw)
+    with pytest.raises(ValueError, match="same every day"):
+        app.set_week(x1_info(), [{"days": [0], "slots": [sl("00:00", "01:00", "auto")]}, {"days": [1, 2, 3, 4, 5, 6], "slots": [sl("00:00", "01:00", "auto")]}], {}, x1=True)
+
+
+def test_a_week_is_saved_and_read_back(monkeypatch):
     waits = []
 
     async def sleep(s):
@@ -160,12 +185,13 @@ def test_a_change_is_saved_and_read_back(monkeypatch):
     def site(model="AE103"):
         return happ.Site("s1", "Home", [(model, "SN")])
     auth = {"token": "t", "gtoken": "g", "expires": time.time() + 9e6}
-    new = {**E5000, "custom_rate_plan_info": happ.change_slot(E5000["custom_rate_plan_info"], change("02:00", "06:00", 900), 2500)}
+    week = [(WEEK, [sl("00:00", "02:00", "charge", 900), sl("02:00", "07:30", "hold")])]
+    new = {**E5000, "custom_rate_plan_info": happ.set_week(E5000["custom_rate_plan_info"], [{"days": d, "slots": s} for d, s in week], LIM)}
 
     async def go(*answers, what=None, s=None):
         ses, s = Session(*answers), s or site()
         waits.clear()
-        await A.AnkerCloud(ses, "m", "p", auth=dict(auth)).change_slot(s, what or change("02:00", "06:00", 900), 2500)
+        await A.AnkerCloud(ses, "m", "p", auth=dict(auth)).set_week(s, what or edit(*week), LIM)
         return ses, s
 
     async def run():
@@ -176,12 +202,22 @@ def test_a_change_is_saved_and_read_back(monkeypatch):
             "sub_mode": {"battery_reserve": 5}, "battery_reserve": 5, "use_time": [], "custom_rate_plan_info": new["custom_rate_plan_info"],
             "last_mode_type": 3, "enable_notify_device": True}
         assert s.plan == happ.solarbank_plan(new)
+        # switched to self-consumption, the week as it was: the mode alone changes, the one it was in goes as the last one
+        selfish = {**E5000, "mode_type": 1}
+        same = [(WEEK, [sl("00:00", "02:00", "charge", 1000), sl("02:00", "07:30", "charge", 1550), sl("07:30", "00:00", "idle")])]
+        ses, s = await go(ok(E5000), ok({}), ok(selfish), what=edit(*same, mode="self"))
+        assert ses.asked[1][1]["json"]["mode_type"] == 1 and ses.asked[1][1]["json"]["last_mode_type"] == 3 and s.plan.mode == "self"
+        # and back to custom from self-consumption
+        ses, s = await go(ok(selfish), ok({}), ok(E5000), what=edit(*same, mode="custom", info=happ.solarbank_plan(selfish)))
+        assert ses.asked[1][1]["json"]["mode_type"] == 3 and ses.asked[1][1]["json"]["last_mode_type"] == 1
         # nothing changed: nothing sent
-        ses, _ = await go(ok(E5000), what=change("02:00", "07:30", 1550))
+        ses, _ = await go(ok(E5000), what=edit(*same))
         assert len(ses.asked) == 1
-        # in another mode by now, or another model: nothing sent
-        for got, s in (({**E5000, "mode_type": 1}, site()), (E5000, site("AE1X0"))):
-            with pytest.raises(ValueError, match="custom mode"):
+        # changed in the app meanwhile, in another mode by now, or another model: nothing sent
+        with pytest.raises(ValueError, match="changed in the Anker app meanwhile"):
+            await go(ok(E5000), what=edit(*week, was=[]))
+        for got, s in (({**E5000, "mode_type": 7}, site()), (E5000, site("AE1X0"))):
+            with pytest.raises(ValueError, match="another mode"):
                 await go(ok(got), s=s)
         # taken, but never shown
         with pytest.raises(happ.AnkerError, match="does not show it"):
@@ -218,28 +254,14 @@ def test_the_x1s_plan_as_it_is_sent():
     # which plans can be changed from HomePower
     def can(info, mode=21):
         return app.Site("i", "n", [("A5102", "S")], app.x1_plan({"electricity_strategy": {"mode": mode, "custom_rate_plan_info": info}})).editable
-    assert can(x1_info()) and not can(x1_info(), 20) and not can({}) and not can({"custom_data_list": [{**day, "week": [1]}]})
-    assert not can({"custom_data_list": [{**day, "ranges": [rng(0, "00:00", "24:00", 500)]}]}) and not can({"custom_data_list": [{**day, "ranges": [rng(1, "00:00", "24:00", 500)]}]})
+    # (any plan of its custom mode: it is replaced by one the X1 can be sent, set_week checks that)
+    assert can(x1_info()) and can({}) and can({"custom_data_list": [{**day, "week": [1]}]}) and not can(x1_info(), 20)
     assert not app.Site("i", "n", [("AE103", "S")]).editable
 
 
 def answer(mid, result):
     trans = base64.b64encode(json.dumps({"localTime": "x", "messageId": mid, "result": result}).encode()).decode()
     return json.dumps({"head": {}, "payload": json.dumps({"trans": trans})}).encode()
-
-
-def x1_change(a="02:00", b="07:15", power=2400, soc=95, was=("02:00", "07:30", "charge", 2490)):
-    return {**change(a, b, power, was), "soc": soc}
-
-
-def test_an_x1_slot_changed():
-    def ranges(**kw):
-        return app.change_slot(x1_info(), x1_change(**kw), 6000, 500, x1=True)["custom_data_list"][0]["ranges"]
-    assert ranges() == [rng(1, "00:00", "02:00", 2000, 98), rng(1, "02:00", "07:15", 2400, 95), rng(2, "07:15", "24:00", 0, 0)]       # (any minute)
-    assert ranges(a="08:00", b="00:00", power=None, soc=None, was=("07:30", "24:00", "auto", 0))[2] == rng(2, "08:00", "24:00", 0, 0)
-    for kw, why in (({"power": 499}, "from 500 to 6000"), ({"soc": None}, "level to charge to"), ({"soc": 101}, "level to charge to"), ({"soc": 0}, "level to charge to")):
-        with pytest.raises(ValueError, match=why):
-            ranges(**kw)
 
 
 INFO = {"endpoint_addr": "mqtt.example", "app_name": "anker_power", "user_id": "u", "thing_name": "t", "certificate_id": "c",
@@ -253,7 +275,9 @@ def test_an_x1_is_told_then_saved(monkeypatch):
         waits.append(s)
     monkeypatch.setattr(A.asyncio, "sleep", sleep)
     new = json.loads(json.dumps(X1_NOW))
-    new["electricity_strategy"]["custom_rate_plan_info"] = happ.change_slot(x1_info(), x1_change(), 6000, 500, x1=True)
+    want = [(WEEK, [sl("00:00", "02:00", "charge", 2000, 98), sl("02:00", "07:15", "charge", 2400, 95), sl("07:15", "00:00", "auto")])]
+    new["electricity_strategy"]["custom_rate_plan_info"] = happ.set_week(x1_info(), [{"days": d, "slots": s} for d, s in want], {"charge": 6000}, 500, x1=True)
+    was = happ.week_view(happ.x1_plan(X1_NOW))
 
     class Link:
         def __init__(self, replies):
@@ -286,7 +310,7 @@ def test_an_x1_is_told_then_saved(monkeypatch):
         waits.clear()
         sent.clear()
         s = s or happ.Site("s2", "House", [("A5220", "PACK"), ("A5102", "SN")])
-        await A.AnkerCloud(ses, "m", "p", auth={"token": "t", "gtoken": "g", "expires": time.time() + 9e6}, connect=connect).change_slot(s, what or x1_change(), 6000)
+        await A.AnkerCloud(ses, "m", "p", auth={"token": "t", "gtoken": "g", "expires": time.time() + 9e6}, connect=connect).set_week(s, what or edit(*want, was=was), {"charge": 6000})
         return ses, s, link
 
     async def run():
@@ -312,14 +336,15 @@ def test_an_x1_is_told_then_saved(monkeypatch):
         with pytest.raises(happ.AnkerError, match="the X1 has the change"):
             await go([ok(X1_NOW), ok(INFO), Resp(400, {})], [True])
         # nothing to change, or no longer a plan HomePower can change: nothing sent
-        ses, _, _ = await go([ok(X1_NOW)], what=x1_change(b="07:30", power=2490, soc=98))
+        ses, _, _ = await go([ok(X1_NOW)], what={"was": was, "week": was})
         assert len(ses.asked) == 1
         for got in ({"electricity_strategy": 5}, {"electricity_strategy": {**X1_NOW["electricity_strategy"], "mode": 20}}):
-            with pytest.raises(ValueError, match="no longer in its custom mode"):
+            with pytest.raises(ValueError, match="no longer has the X1 in its custom mode"):
                 await go([ok(got)])
+        with pytest.raises(ValueError, match="changed in the Anker app meanwhile"):
+            await go([ok(X1_NOW)], what=edit(*want, was=[]))
         assert not sent
     asyncio.run(run())
-
 
 def test_the_certificate_for_ankers_mqtt(monkeypatch):
     import os

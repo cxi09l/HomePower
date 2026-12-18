@@ -386,14 +386,17 @@ email address and password you use in the Anker app (and the account's region).
   you press **Refresh Anker**.
 - What was last read is kept, and shown at once after a restart. If the first read then fails (the network may still be
   starting), it is tried again after 2 minutes, then every 5; until one works the last schedules stay, with when they were read.
-- **Edit** on a slot of the **Solarbank 4 E5000 Pro** changes its start, its end and its power. Times are on the hour or half
-  hour, and slots must not overlap; a slot that starts or ends where the changed one does moves with it, so no gap is left.
-  Days, the kind of slot, and adding or deleting slots stay in the app. The schedule is read again before a change is made, so
-  one made in the app since is not undone; then it is saved as the app saves it (Anker's cloud passes it on to the battery) and
-  read back. HomePower sees that the cloud has the change, not the battery's own answer, so look at the battery after the first.
-- **Edit** on the **X1** does the same, and the level a slot charges to; times can be any minute. The X1 is sent the plan and has
-  to accept it, then it is saved so that the app shows it too. Only a plan that is the same every day and has nothing but charge
-  and self-consumption slots can be changed here; there is no Edit on any other, which has to be changed in the app.
+- **Edit schedule** on the **Solarbank 4 E5000 Pro** changes the whole schedule: add, change or remove slots, set what each
+  does (charge, discharge, self-consumption, standby, or discharge at 0 W) and its power, and set which days each group of slots
+  runs on (for example one plan for weekdays and another for the weekend). It also switches the app between *Custom* and
+  *Self-consumption*. Times are on the hour or half hour, at most 3 slots a day, and slots must not overlap. The schedule is read
+  again before a change is made, and if it was changed in the app in the meantime nothing is sent. Otherwise it is saved as the app
+  saves it (Anker's cloud passes it on to the battery) and read back. HomePower sees that the cloud has the change, not the
+  battery's own answer, so look at the battery after the first change.
+- **Edit schedule** on the **X1** does the same for its charging and self-consumption slots, and for the level a charging slot
+  charges to; times can be any minute, up to 24 slots. The X1 is sent the plan and has to accept it, then it is saved so that the
+  app shows it too. The same slots run every day, and discharging and standby slots are set in the app for now: how the app sends
+  those to the X1 is not known yet.
 - The **X1's rate plan** as entered in the app (super off-peak, off-peak, mid-peak and peak, with seasons, weekdays and weekends,
   and prices) is shown under its slots, and each slot says which rates it runs in. HomePower plans with its own prices, not these.
 - Unless you press Edit and Save nothing in the app or the battery is changed, and what HomePower sends to batteries does not

@@ -1,7 +1,8 @@
 """The schedules set in the Anker app, as Anker's cloud keeps them, HA-free (drivers/anker_cloud.py asks for them) (#554).
 
-HomePower's own control of a battery does not go through here. A slot can be changed from the Schedules tab (#613). E5000 Pro:
-set_ems_mode stores the week in the cloud, which passes it on to the battery. X1: device_command only stores it, so the battery
+HomePower's own control of a battery does not go through here. The schedule can be changed from the Schedules tab: its
+slots, their days, and the E5000 Pro's mode, custom or self-consumption (set_week, #613, #618). E5000 Pro: set_ems_mode stores the week
+in the cloud, which passes it on to the battery. X1: device_command only stores it, so the battery
 is first given it over Anker's MQTT (x1_request), as the app does, and its answer waited for.
 
 An account has sites, each with its devices (model and serial) and one schedule for the site:
@@ -33,6 +34,7 @@ SITES, EMS_MODE, X1_COMMAND = "power_service/v1/site/get_site_list", "power_serv
 SET_EMS_MODE, SET_X1_COMMAND = "power_service/v2/ems/set_ems_mode", "charging_hes_svc/device_command"
 MQTT_INFO = "app/devicemanage/get_user_mqtt_info"
 EDIT_MODELS = frozenset({"AE103"})      # those whose save has been seen to reach the battery
+SWITCH_MODES = {"custom": 3, "self": 1}  # the E5000 Pro's modes HomePower switches between (EmsModeType)
 SLOT_MAX_W = 6000                       # for a battery not in HomePower, whose own limit is not known
 # peak_type of a period of the X1's rate plan (the app's RatePlanType + 1), and day_type (#615)
 RATE_TYPES = {1: "super_off_peak", 2: "off_peak", 3: "mid_peak", 4: "peak"}
@@ -92,14 +94,13 @@ class Site:
 
     @property
     def editable(self) -> bool:
-        """A slot of its schedule can be changed from HomePower."""
-        if self.plan is None or not self.plan.custom:
+        """Its schedule can be changed from HomePower: an E5000 Pro's in the app's custom or self-consumption mode (and switched
+        between them); an X1's in custom mode (replaced by a plan the X1 can be sent: see set_week)."""
+        if self.plan is None:
             return False
-        if not self.x1:
-            return any(m in EDIT_MODELS for m, _ in self.devices)
-        # the X1: only the form of plan whose message is known, the same every day with charging and self-consumption
-        day = self.plan.days[0]
-        return bool(day) and all(d == day for d in self.plan.days) and all(s.mode == "auto" or (s.mode == "charge" and s.soc is not None) for s in day)
+        if self.x1:
+            return self.plan.custom
+        return self.plan.mode in SWITCH_MODES and any(m in EDIT_MODELS for m, _ in self.devices)
 
     @property
     def x1(self) -> bool:
@@ -245,58 +246,94 @@ def rates_view(raw: Any, month: int) -> list[dict[str, Any]]:
     return out
 
 
-def change_slot(info: Any, raw: dict[str, Any], max_w: int, min_w: int = 1, x1: bool = False) -> dict[str, Any]:
-    """custom_rate_plan_info with one slot changed: the one that was raw["was"] (start, end, mode, power_w) on raw["days"] gets
-    raw's start, end and power_w (and, on the X1, the level it charges to: soc). A slot that met it at a time now moved moves with it, so a day filled from end to end
-    stays so. ValueError, in words, when it cannot be."""
-    start, end = _minutes(raw.get("start")), _minutes(raw.get("end"))
+KINDS = {"discharge": 0, "idle": 0, "charge": 1, "auto": 2, "hold": 3}       # a slot's charging_type, by HomePower's word for it
+DAY_SLOTS = 3                  # the E5000 Pro's family: "You can set up to three time periods per day" (the app; 5 refused live)
+X1_SLOTS = 24                  # the X1: "You can only add up to 24 time periods" (the app); its message holds 25 charging slots
+
+
+def _new_slot(raw: Any, limits: dict[str, int], min_w: int, x1: bool) -> Slot:
+    s = _dict(raw)
+    mode = str(s.get("mode") or "")
+    if mode not in KINDS:
+        raise ValueError("choose what each slot does")
+    if x1 and mode not in ("charge", "auto"):
+        raise ValueError("the X1's discharging and standby slots can only be set in the Anker app for now: give it charging and "
+                         "self-consumption slots")
+    start, end = _minutes(s.get("start")), _minutes(s.get("end"))
     end = 1440 if end == 0 else end                                  # (00:00 as the end: the end of the day)
     if start is None or end is None:
-        raise ValueError("enter a start and an end")
+        raise ValueError("enter a start and an end for each slot")
     if not x1 and (start % 30 or end % 30):
         raise ValueError("this battery takes times on the hour or half hour only")
     if end <= start:
-        raise ValueError("the end must be after the start (a slot cannot run on past midnight: end it at 00:00)")
-    was, days = raw["was"], {int(d) for d in raw["days"]}
-    power = 0 if was["mode"] not in ("charge", "discharge") else _int(raw.get("power_w")) or 0
-    if was["mode"] in ("charge", "discharge") and not min_w <= power <= max_w:
-        raise ValueError(f"enter a power from {min_w} to {max_w} W")
-    soc = _int(raw.get("soc")) if x1 and was["mode"] == "charge" else None
-    if x1 and was["mode"] == "charge" and (soc is None or not 1 <= soc <= 100):
-        raise ValueError("enter a level to charge to from 1 to 100 %")
-    old = (_minutes(was["start"]), _minutes(was["end"]), was["mode"], was["power_w"])
-    new, left = copy.deepcopy(_dict(info)), set(days)
-    for row in _rows(new.get("custom_data_list")):
-        week = row.get("week")
-        on = {(d - 1) % 7 for x in (week if isinstance(week, list) else []) if (d := _int(x)) is not None}
-        hit = next((r for r in _rows(row.get("ranges")) if (s := _slot(r)) is not None and (s.start_min, s.end_min, s.mode, s.power_w) == old), None)
-        if hit is None or not on & days:
-            continue
-        if not on <= days:
-            raise ValueError("the schedule was changed in the Anker app meanwhile: it is shown as it is now")
-        left -= on
-        for r in _rows(row.get("ranges")):
-            if r is not hit and _minutes(r.get("end_time")) == old[0]:
-                r["end_time"] = hhmm(start)
-            elif r is not hit and _minutes(r.get("start_time")) == old[1]:
-                r["start_time"] = hhmm(end)
-        hit.update(start_time=hhmm(start), end_time=hhmm(end))
-        if was["mode"] in ("charge", "discharge"):
-            hit["power"] = power
-        if soc is not None:
-            hit["soc"] = soc
-        times = sorted((a, b) for r in _rows(row.get("ranges")) if (a := _minutes(r.get("start_time"))) is not None and (b := _minutes(r.get("end_time"))) is not None)
-        if any(b <= a for a, b in times) or any(y < b for (_, b), (y, _) in zip(times, times[1:])):
-            raise ValueError("that would overlap another slot, or leave one with no time: slots must not overlap")
-    if left:
-        raise ValueError("the schedule was changed in the Anker app meanwhile: it is shown as it is now")
+        raise ValueError("each slot must end after it starts (a slot cannot run on past midnight: end it at 00:00)")
+    power = _int(s.get("power_w")) if mode in ("charge", "discharge") else 0
+    top = limits.get(mode, SLOT_MAX_W)
+    if mode in ("charge", "discharge") and (power is None or not min_w <= power <= top):
+        raise ValueError(f"enter a power from {min_w} to {top} W for each {'charging' if mode == 'charge' else 'discharging'} slot")
+    soc = _int(s.get("soc")) if x1 and mode == "charge" else None
+    if x1 and mode == "charge" and (soc is None or not 1 <= soc <= 100):
+        raise ValueError("enter a level to charge to from 1 to 100 % for each charging slot")
+    return Slot(start, end, mode, power or 0, soc)
+
+
+def set_week(info: Any, week: Any, limits: dict[str, int], min_w: int = 1, x1: bool = False) -> dict[str, Any]:
+    """custom_rate_plan_info with its week replaced by week: [{days: [0-6, Monday first], slots: [{start, end, mode, power_w,
+    soc}]}], limits: the most watts for "charge" and for "discharge". A day in no group has no slots. A slot as it already was
+    keeps what else the cloud gave with it, and everything beside the week stays as it came. ValueError, in words, when it cannot be."""
+    if not isinstance(week, list) or len(week) > 7:
+        raise ValueError("the schedule sent is not a week")
+    groups: list[tuple[list[int], list[Slot]]] = []
+    seen: set[int] = set()
+    for g in week:
+        g = _dict(g)
+        raw_slots, raw_days = g.get("slots"), g.get("days")
+        slots = [_new_slot(x, limits, min_w, x1) for x in (raw_slots if isinstance(raw_slots, list) else [])]
+        if not slots:
+            continue                                                 # (its days are left with none)
+        days = {d for x in (raw_days if isinstance(raw_days, list) else []) if (d := _int(x)) is not None and 0 <= d <= 6}
+        if not days:
+            raise ValueError("choose the days for each group of slots")
+        if days & seen:
+            raise ValueError("a day is in two groups: each day can be in one only")
+        seen |= days
+        slots.sort(key=lambda x: x.start_min)
+        if any(b.start_min < a.end_min for a, b in zip(slots, slots[1:])):
+            raise ValueError("slots must not overlap")
+        if not x1 and len(slots) > DAY_SLOTS:
+            raise ValueError(f"this battery takes up to {DAY_SLOTS} slots a day")
+        if x1 and len(slots) > X1_SLOTS:
+            raise ValueError(f"the X1 takes up to {X1_SLOTS} slots")
+        groups.append((sorted(days), slots))
+    if not groups:
+        raise ValueError("a schedule needs at least one slot")
+    if x1 and (len(groups) > 1 or groups[0][0] != list(range(7))):
+        raise ValueError("the X1's slots must be the same every day: different days can only be set in the Anker app for now")
+    new = copy.deepcopy(_dict(info))
+    old_rows = _rows(new.get("custom_data_list"))
+    old_ranges = {(_slot(r), r.get("soc") if x1 else None): r for row in old_rows for r in _rows(row.get("ranges")) if _slot(r) is not None}
+
+    def rng(s: Slot) -> dict[str, Any]:
+        soc = (s.soc if s.mode == "charge" else 0) if x1 else None
+        got = old_ranges.get((s, soc))
+        if got is not None:
+            return got
+        out: dict[str, Any] = {"charging_type": KINDS[s.mode], "start_time": hhmm(s.start_min), "end_time": hhmm(s.end_min), "power": s.power_w}
+        return {**out, "soc": soc} if x1 else out
+
+    def row(n: int, days: list[int], slots: list[Slot]) -> dict[str, Any]:
+        week_ = [(d + 1) % 7 for d in days]                          # (the app's days: 0 = Sunday, listed Monday first)
+        like = next((r for r in old_rows if isinstance(r.get("week"), list) and {_int(d) for d in r["week"]} == set(week_)), {})
+        return {**like, "index": n, "week": week_, "ranges": [rng(s) for s in slots]}
+    new["custom_data_list"] = [row(n, d, sl) for n, (d, sl) in enumerate(sorted(groups), 1)]
     return new
 
 
-def save_body(site_id: str, now: dict[str, Any], info: dict[str, Any]) -> dict[str, Any]:
-    """set_ems_mode's request as the app makes it: all that get_ems_mode gave, with this week."""
+def save_body(site_id: str, now: dict[str, Any], info: dict[str, Any], mode_type: int | None = None) -> dict[str, Any]:
+    """set_ems_mode's request as the app makes it: all that get_ems_mode gave, with this week (and this mode: the one it was
+    in goes as last_mode_type)."""
     sub = _dict(now.get("sub_mode"))
-    return {"identifier_id": site_id, "scenario_type": 2, "region_type": 2, "mode_type": now["mode_type"], "is_off_grid": now.get("is_off_grid", False),
+    return {"identifier_id": site_id, "scenario_type": 2, "region_type": 2, "mode_type": now["mode_type"] if mode_type is None else mode_type, "is_off_grid": now.get("is_off_grid", False),
             "sub_mode": sub, "battery_reserve": sub.get("battery_reserve", 0), "use_time": now.get("use_time") or [],
             "custom_rate_plan_info": info, "last_mode_type": now["mode_type"], "enable_notify_device": True}
 

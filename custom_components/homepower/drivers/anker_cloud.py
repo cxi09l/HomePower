@@ -224,12 +224,14 @@ class AnkerCloud:
             raise app.AnkerError(f"could not reach the X1 through Anker ({type(err).__name__}): look at its schedule in the Anker app") from err
         raise app.AnkerError("the X1 refused the change" if took is False else "the X1 did not answer, so it may not have the change: try again in a minute")
 
-    async def _change_x1(self, s: app.Site, raw: dict[str, Any], max_w: int) -> None:
+    async def _change_x1(self, s: app.Site, raw: dict[str, Any], limits: dict[str, int]) -> None:
         now = await self._x1_command(s)
         strategy = now["electricity_strategy"] if isinstance(now.get("electricity_strategy"), dict) else {}
         if not s.editable:
-            raise ValueError("the X1 is no longer in its custom mode, or its plan has a form that can only be changed in the Anker app")
-        info = app.change_slot(strategy.get("custom_rate_plan_info"), raw, max_w, int(_number(strategy.get("min_charge_discharge_power"))) or 1, x1=True)
+            raise ValueError("the Anker app no longer has the X1 in its custom mode, so its schedule is not in use")
+        _same(s, raw)
+        info = app.set_week(strategy.get("custom_rate_plan_info"), raw.get("week"), limits,
+                            int(_number(strategy.get("min_charge_discharge_power"))) or 1, x1=True)
         want = app.x1_plan({"electricity_strategy": {**strategy, "custom_rate_plan_info": info}})
         if s.plan == want:
             return                                        # (nothing to change)
@@ -252,16 +254,25 @@ class AnkerCloud:
                 return
         raise app.AnkerError("Anker's cloud took the change but does not show it: check the schedule in the Anker app")
 
-    async def change_slot(self, s: app.Site, raw: dict[str, Any], max_w: int) -> None:
-        """Change one slot (app.change_slot) of the schedule as it is in the cloud now, and read it back. ValueError when it cannot be."""
+    async def set_week(self, s: app.Site, raw: dict[str, Any], limits: dict[str, int]) -> None:
+        """Replace the schedule's week (app.set_week) as it is in the cloud now, and read it back: raw has "was" (the week as it
+        was shown: anything else means it was changed in the app meanwhile, and nothing is sent), "week", and for an E5000 Pro
+        "mode" (custom or self, app.SWITCH_MODES). ValueError when it cannot be."""
         if s.x1:
-            return await self._change_x1(s, raw, max_w)
+            return await self._change_x1(s, raw, limits)
         now = await self._ems_mode(s)
         if not s.editable:
-            raise ValueError("the Anker app no longer has this battery in its custom mode, so its schedule is not in use")
-        info = app.change_slot(now.get("custom_rate_plan_info"), raw, max_w)
-        want = app.solarbank_plan({**now, "custom_rate_plan_info": info})
+            raise ValueError("the Anker app has this battery in another mode now: its schedule can only be changed there")
+        _same(s, raw)
+        info = app.set_week(now.get("custom_rate_plan_info"), raw.get("week"), limits)
+        mode = app.SWITCH_MODES.get(str(raw.get("mode") or ""), int(_number(now.get("mode_type"))))
+        want = app.solarbank_plan({**now, "mode_type": mode, "custom_rate_plan_info": info})
         if s.plan == want:
             return                                        # (nothing to change)
-        await self.ask(app.SET_EMS_MODE, app.save_body(s.site_id, now, info))
+        await self.ask(app.SET_EMS_MODE, app.save_body(s.site_id, now, info, mode))
         await self._shown(s, want, self._ems_mode)
+
+
+def _same(s: app.Site, raw: dict[str, Any]) -> None:
+    if s.plan is None or app.week_view(s.plan) != raw.get("was"):
+        raise ValueError("the schedule was changed in the Anker app meanwhile: it is shown as it is now")

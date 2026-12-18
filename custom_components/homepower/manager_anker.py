@@ -1,5 +1,5 @@
 """The Anker app's schedules on the Schedules and Plan tabs (#554): the login, reading them at every start and every half hour, and what
-the panel shows; and a slot changed from there (#613). What HomePower sends to a battery itself does not
+the panel shows; and the schedule changed from there (#613). What HomePower sends to a battery itself does not
 depend on any of this."""
 from __future__ import annotations
 
@@ -104,8 +104,8 @@ class AnkerSchedules:
         if self.changed is not None and not self._stopped:
             self.changed()
 
-    async def write(self, site_id: str, raw: dict[str, Any], max_w: int) -> None:
-        """Change one slot (ValidationError, in words, when it cannot be or the cloud did not show it)."""
+    async def write(self, site_id: str, raw: dict[str, Any], limits: dict[str, int]) -> None:
+        """Replace a schedule's week (ValidationError, in words, when it cannot be or the cloud did not show it)."""
         async with self._lock:
             site = next((s for s in self.sites if s.site_id == site_id), None)
             if site is None:
@@ -113,7 +113,7 @@ class AnkerSchedules:
             if self.auth_failed:                       # (not tried again with a login refused)
                 raise ValidationError(self.error)
             try:
-                await self.client.change_slot(site, raw, max_w)
+                await self.client.set_week(site, raw, limits)
                 self._kept()
             except ValueError as err:
                 raise ValidationError(str(err)) from err
@@ -189,9 +189,9 @@ class AnkerMixin:
         await self.anker.poll()
         return self.anker_view()
 
-    async def set_anker_slot(self, raw: dict[str, Any]) -> dict[str, Any] | None:
-        """Change one slot of a battery's schedule in the Anker app, as set on the Schedules tab: key (its battery), days and was
-        (the slot as it was shown), start, end, power_w, and the X1's soc."""
+    async def set_anker_week(self, raw: dict[str, Any]) -> dict[str, Any] | None:
+        """Replace a battery's schedule in the Anker app, as set on the Schedules tab: key (its battery), was (its week as shown),
+        week ([{days, slots: [{start, end, mode, power_w, soc}]}]) and, for an E5000 Pro, mode (custom or self)."""
         if self.anker is None:
             raise ValidationError("no Anker login is kept")
         key, sites = str(raw["key"]), self.anker.sites
@@ -203,8 +203,9 @@ class AnkerMixin:
             raise ValidationError("that battery is not in the Anker account: press Refresh Anker")
         if not sites[n].editable:
             raise ValidationError("this schedule can only be changed in the Anker app")
-        limit = (self.devices.get(key) or {}).get("max_discharge_w" if raw["was"]["mode"] == "discharge" else "max_charge_w")
-        await self.anker.write(sites[n].site_id, raw, int(limit or app.SLOT_MAX_W))
+        dev = self.devices.get(key) or {}
+        limits = {"charge": int(dev.get("max_charge_w") or app.SLOT_MAX_W), "discharge": int(dev.get("max_discharge_w") or app.SLOT_MAX_W)}
+        await self.anker.write(sites[n].site_id, raw, limits)
         return self.anker_view()
 
     async def remove_anker(self) -> dict[str, Any] | None:
