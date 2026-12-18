@@ -108,13 +108,16 @@ export default (U) => {
     const num = (k, label, hint, step = 1) => ({ k, t: "num", label, hint, step });
     // Pushover's sounds: as loaded from Pushover, else its built-in ones; a saved sound in neither is still offered, once
     const sounds = this._poSounds || Object.fromEntries((this.live.pushover_sounds || []).map((x) => [x, x]));
+    // each smart meter with a grid part, to be put in its own place in the grid reading order (#634)
+    const gridMeters = (this.data.meters || []).filter((m) => m && m.meter_id && (m.channels || []).some((c) => c && c.role === "grid"));
     const SEC = [
       [_t("settings.grid_meter"), "mdi:transmission-tower", "grid", [
         { k: "grid_import_entity", t: "entity", dom: ["sensor"], label: _t("settings.smart_meter_import_sensor_optional"), hint: (this.live.meter_entity && !s.grid_import_entity ? `${_t("settings.using_automatically", { meter_entity: this.live.meter_entity })} ` : "") + _t("settings.power_w_kw_or_a_cumulative") },
         { k: "grid_export_entity", t: "entity", dom: ["sensor"], label: _t("settings.smart_meter_export_sensor_optional"), hint: _t("settings.subtracted_from_import_power_or_energy") },
         { k: "grid_invert", t: "bool", label: _t("settings.sensor_is_positive_when_exporting") },
         { k: "grid_order", t: "order", label: _t("settings.where_the_grid_reading_comes_from"), hint: (this.live.grid_source ? `${_t("settings.using_now", { grid_source: this.live.grid_source })} ` : _t("settings.no_grid_reading_right_now")) + _t("settings.the_first_one_with_a_reading"),
-          items: [["sensor", _t("settings.the_sensor_chosen_above")], ["meter", _t("settings.a_smart_meter_added_on_the")], ["battery", _t("settings.a_battery_that_measures_the_whole")], ["glow", _t("settings.hildebrand_glow_the_display_s_live")], ["ihd", _t("settings.a_meter_reader_added_on_the_ihd")], ["cloud", _t("settings.ecoflow_s_cloud_figure")]], added: [["meter", "sensor"], ["ihd", "glow", "cloud"]] }]],
+          items: [["sensor", _t("settings.the_sensor_chosen_above")], ...gridMeters.map((m) => [`meter:${m.meter_id}`, _t("settings.smart_meter_named", { name: m.name || m.meter_id })]),
+            ["meter", gridMeters.length ? _t("settings.any_other_smart_meter") : _t("settings.a_smart_meter_added_on_the")], ["battery", _t("settings.a_battery_that_measures_the_whole")], ["glow", _t("settings.hildebrand_glow_the_display_s_live")], ["ihd", _t("settings.a_meter_reader_added_on_the_ihd")], ["cloud", _t("settings.ecoflow_s_cloud_figure")]], added: [["meter", "sensor"], ["ihd", "glow", "cloud"]], before: gridMeters.map((m) => `meter:${m.meter_id}`) }]],
       [_t("settings.limits"), "mdi:shield-check", "grid", [
         num("import_limit_w", _t("settings.house_import_limit_w"), _t("settings.caps_total_charging_with_peak_shaving")),
         { k: "peak_shaving", t: "bool", label: _t("settings.peak_shaving_discharge_to_keep_import") },
@@ -305,6 +308,8 @@ export default (U) => {
         const cur = String(s[f.k] || f.items.map(([k]) => k).join(",")).split(",").map((x) => x.trim()).filter(Boolean);
         // as the backend reads an order saved before k existed: after `after`; without it, before `before` (else last), or first
         for (const [k, after, before] of f.added || []) if (!cur.includes(k) && !cur.includes("-" + k)) cur.splice(cur.includes(after) ? cur.indexOf(after) + 1 : !before ? 0 : cur.includes(before) ? cur.indexOf(before) : cur.length, 0, k);
+        // rows not in the order saved that go just before another (a smart meter by name: where "any smart meter" was, #634)
+        for (const k of f.before || []) if (!cur.includes(k) && !cur.includes("-" + k)) cur.splice(cur.includes("meter") ? cur.indexOf("meter") : cur.includes("-meter") ? cur.indexOf("-meter") : cur.length, 0, k);
         const all = [...cur.filter((k) => f.items.some(([i]) => i === k)), ...f.items.map(([k]) => k).filter((k) => !cur.includes(k))];
         const label = Object.fromEntries(f.items);
         return `<div class="f"><label>${esc(f.label)}</label><div id="st-${f.k}" class="ordlist">${all.map((k) => `<div class="ord" data-key="${k}"><input type="checkbox" class="o-on" ${cur.includes(k) ? "checked" : ""} aria-label="${_t("settings.use", { p0: esc(label[k]) })}"><span>${esc(label[k])}</span><button class="btn sm" data-act="ord-up" title="${_t("settings.move_up")}" aria-label="${_t("settings.move_up")}">▲</button><button class="btn sm" data-act="ord-down" title="${_t("settings.move_down")}" aria-label="${_t("settings.move_down")}">▼</button></div>`).join("")}</div>${f.hint ? `<span class="hint">${esc(f.hint)}</span>` : ""}</div>`;

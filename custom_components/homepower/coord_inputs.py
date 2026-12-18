@@ -33,6 +33,11 @@ if TYPE_CHECKING:
 _GRID_TAB = {"sensor": "settings", "meter": "meters", "battery": "inverters", "cloud": "inverters", "glow": "ihd", "ihd": "ihd"}
 
 
+def _named_meters(order: list[Any]) -> set[str]:
+    """The smart meters the grid order names on their own, in use or left out ("meter:<id>", "-meter:<id>", #634)."""
+    return {str(x).lstrip("-")[len("meter:"):] for x in order if str(x).lstrip("-").startswith("meter:")}
+
+
 def _glow_export(e: Any, uid: str) -> bool:
     """A Glow meter's export counter (its unique id is the export resource's, as bare as the usage one's): never the
     grid's import."""
@@ -156,9 +161,14 @@ class InputsMixin:
             self.grid_source_key = "sensor"
             return -v if invert else v
 
-        def from_meter() -> float | None:
+        named = _named_meters(s.grid_order)
+
+        def from_meter(only: str | None = None) -> float | None:
+            # (only: that meter, named in its own place in the order; else any meter the order does not name, #634)
             off = self._meters_not_whole_house()
             for m, _src in self.meters:
+                if (m["meter_id"] != only) if only is not None else (m["meter_id"] in named):
+                    continue
                 r = self.meter_readings.get(m["meter_id"])
                 if r is not None and r.online and r.grid_w is not None and m["meter_id"] not in off:
                     self.grid_source = f"{m['name']} (smart meter)"
@@ -209,7 +219,9 @@ class InputsMixin:
         }
         self.grid_silent = []
         for name in s.grid_order:
-            v = sources[name]()
+            if name.startswith("-"):
+                continue                       # (a meter left out by name: kept only so that "meter" passes it by)
+            v = from_meter(name[len("meter:"):]) if name.startswith("meter:") else sources[name]()
             if v is not None:
                 return v
         self.grid_source, self.grid_age_s, self.grid_source_key = "", None, ""
@@ -247,12 +259,14 @@ class InputsMixin:
         s, m = self.settings, self.manager
         out: list[str] = []
         tabs: list[str] = []          # the panel tab each kind is set up on, in the same order (the setup check's link)
+        named = _named_meters(s.grid_order)
         for name in s.grid_order:
             n = len(out)
             if name == "sensor" and (s.grid_entity or s.grid_export_entity):
                 out.append(s.grid_entity or s.grid_export_entity)
-            elif name == "meter":
-                out += [x["name"] for x, _src in self.meters if any(c.get("role") == "grid" for c in x.get("channels") or [])]
+            elif name == "meter" or name.startswith("meter:"):
+                out += [x["name"] for x, _src in self.meters if any(c.get("role") == "grid" for c in x.get("channels") or [])
+                        and (x["meter_id"] == name[len("meter:"):] if name != "meter" else x["meter_id"] not in named)]
             elif name in ("battery", "cloud"):
                 out += [cfgs[did].name for did, _a in self._house_batteries(actuals, name == "battery")]
             elif name == "glow":
@@ -270,7 +284,7 @@ class InputsMixin:
                     out += [str(x.name) for x in (getattr(getattr(m, attr, None), "meters", None) or [])]
                 out += [x for attr, x in (("tibber", TIBBER), ("geo", GEO)) if getattr(m, attr, None) is not None]
             if len(out) > n:
-                tabs.append(_GRID_TAB[name])
+                tabs.append(_GRID_TAB[name.split(":")[0]])
         self.grid_silent_tab = tabs[0] if tabs else ""
         return list(dict.fromkeys(out))
 

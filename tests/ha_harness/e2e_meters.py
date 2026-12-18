@@ -600,6 +600,31 @@ async def main():
         coord._grid_meters_off = set()
         coord.set_meters(mgr.build_meters())
         await coord._read_meters()
+    # each smart meter in its own place in the grid order (#634): "meter" is then any meter the order does not name
+    from custom_components.homepower.core.meters import MeterReading
+    other = {"meter_id": "other", "name": "Other meter", "kind": "entities", "channels": [{"key": "sensor.g", "entity": "sensor.g", "role": "grid"}]}
+    was_order = coord.settings.grid_order
+    coord.set_meters(list(coord.meters) + [(other, None)])
+    coord.meter_readings["other"] = MeterReading(online=True, grid_w=123.0)
+    try:
+        coord.settings.grid_order = ["meter:other", "meter"]
+        assert coord._grid_w({}) == 123.0 and coord.grid_source_key == "meter.other" and coord.grid_source == "Other meter (smart meter)"
+        coord.settings.grid_order = ["meter", "meter:other"]                  # "meter" passes the one named after it by
+        assert coord._grid_w({}) is not None and coord.grid_source_key == "meter.house", coord.grid_source_key
+        coord.settings.grid_order = ["meter:other", "-meter:other"]          # (a "-" entry is never read itself)
+        assert coord._grid_w({}) == 123.0
+        house_r = coord.meter_readings["house"]
+        coord.meter_readings["house"] = MeterReading(online=False)
+        coord.settings.grid_order = ["meter", "-meter:other"]                # left out by name: never used, nor named as silent
+        assert coord._grid_w({}) is None and coord.grid_silent == ["House meter"] and coord.grid_silent_tab == "meters", coord.grid_silent
+        coord.meter_readings["other"] = MeterReading(online=False)
+        coord.settings.grid_order = ["meter:other", "meter"]                 # named and silent: said by name, in the order
+        assert coord._grid_w({}) is None and coord.grid_silent == ["Other meter", "House meter"], coord.grid_silent
+        coord.meter_readings["house"] = house_r
+    finally:
+        coord.settings.grid_order = was_order
+        coord.set_meters(mgr.build_meters())
+        await coord._read_meters()
     # the registries failing never stops the meters' sensors: renaming, describing and removing are only tidying
     import custom_components.homepower.sensor as S_mod
     real_dr, real_er = S_mod.dr.async_get, er.async_get

@@ -92,43 +92,50 @@ def _t(v: str) -> time | None:
 GRID_SOURCES = ("sensor", "meter", "battery", "glow", "ihd", "cloud")
 
 
-def _grid_parts(v: Any) -> tuple[list[str], set[str]]:
+_ONE_METER = re.compile(r"meter:[a-z0-9_]{1,80}")      # one smart meter by its id, in its own place in the order (#634)
+
+
+def _grid_parts(v: Any) -> tuple[list[str], list[str]]:
     on: list[str] = []
-    off: set[str] = set()
+    off: list[str] = []
     for part in str(v or "").replace(";", ",").split(","):
         part = part.strip().lower()
         if not part:
             continue
         name = part.lstrip("-")
-        if name not in GRID_SOURCES:
-            raise SettingsError(f"'{name}' is not a grid reading source ({', '.join(GRID_SOURCES)})")
+        if name not in GRID_SOURCES and not _ONE_METER.fullmatch(name):
+            raise SettingsError(f"'{name}' is not a grid reading source ({', '.join(GRID_SOURCES)}, or meter:<a meter's id>)")
         if part.startswith("-"):
-            off.add(name)
+            if name not in off:
+                off.append(name)
         elif name not in on:
             on.append(name)
-    return on, off - set(on)
+    return on, [x for x in off if x not in on]
 
 
 def parse_grid_order(v: Any) -> list[str]:
     """'battery, sensor' -> ['battery', 'sensor']: which grid readings to use, most trusted first. Left-out ones are never used,
     except a source added after the order was saved: "meter" (a smart meter added in HomePower) goes in after "sensor", and
     "ihd" (a meter reader added on the IHD tab) after "glow" (without "glow", last but the cloud), unless it was switched off
-    ("-meter"), as the panel saves an unticked source."""
+    ("-meter"), as the panel saves an unticked source.
+    "meter:<id>": that smart meter in its own place (#634); "-meter:<id>": never that one. Each comes back with a "-" in
+    front after the sources in use, so that "meter" (any other smart meter) can leave out the ones named."""
     on, off = _grid_parts(v)
     if not on:
         raise SettingsError("choose at least one source for the grid reading")
-    if "meter" not in on and "meter" not in off:
-        on.insert(on.index("sensor") + 1 if "sensor" in on else 0, "meter")
+    if "meter" not in on and "meter" not in off:          # (after the meters named on their own, if any)
+        named = [i for i, x in enumerate(on) if x.startswith("meter:")]
+        on.insert(named[-1] + 1 if named else on.index("sensor") + 1 if "sensor" in on else 0, "meter")
     if "ihd" not in on and "ihd" not in off:
         on.insert(on.index("glow") + 1 if "glow" in on else on.index("cloud") if "cloud" in on else len(on), "ihd")
-    return on
+    return on + [f"-{x}" for x in off if x.startswith("meter:")]
 
 
 def grid_order_text(v: Any) -> str:
     """The order as saved: the sources in use, then the ones switched off ("-name")."""
     on, off = _grid_parts(v)
     parse_grid_order(v)
-    return ",".join(on + [f"-{x}" for x in GRID_SOURCES if x in off])
+    return ",".join(on + [f"-{x}" for x in GRID_SOURCES if x in off] + [f"-{x}" for x in off if x.startswith("meter:")])
 
 
 def parse_windows(v: str, same_ok: bool = False) -> list[tuple[time, time]]:

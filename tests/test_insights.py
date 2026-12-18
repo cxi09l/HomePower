@@ -392,7 +392,13 @@ def test_grid_order_setting_and_battery_meter_flag():
     assert build({"grid_order": "battery"}).grid_order == ["meter", "battery", "ihd"]
     assert clean({"grid_order": "battery,-meter,sensor,-glow"})["grid_order"] == "battery,sensor,-meter,-glow"
     assert build(clean({"grid_order": "battery,-meter,sensor,-ihd"})).grid_order == ["battery", "sensor"]
-    for bad in ("", "wind", "sensor,x", "-meter", "-wind,sensor"):
+    # a smart meter by name in its own place (#634): "meter" (any other) goes after the named ones; one left out by name is
+    # kept at the end with its "-", so that "meter" passes it by
+    assert build(clean({"grid_order": "sensor,meter:x1m,glow,meter:anker,-meter:old"})).grid_order == [
+        "sensor", "meter:x1m", "glow", "ihd", "meter:anker", "meter", "-meter:old"]
+    assert clean({"grid_order": "Meter:x1m,-meter:anker,-meter,battery"})["grid_order"] == "meter:x1m,battery,-meter,-meter:anker"
+    assert build({"grid_order": "battery,meter:a,-meter:a"}).grid_order == ["battery", "meter:a", "meter", "ihd"]   # (in use wins)
+    for bad in ("", "wind", "sensor,x", "-meter", "-wind,sensor", "meter:", "meter:bad id", "-meter:a", "meter:a b"):
         try:
             clean({"grid_order": bad})
             assert False, bad

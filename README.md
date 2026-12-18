@@ -606,6 +606,9 @@ a reading is used, and an unticked one is never used:
   readings that agree, or reads the wrong way round) is passed over, and the next one is used: a clamp on the house's own
   circuits taken for the grid would count the house's use twice. With only two readings to compare and no Glow display,
   HomePower cannot tell which is wrong, so the meter is still used.
+  Each smart meter with a grid part also has a row of its own in the order, so one can come before another (an X1's own
+  meter before a smart meter on the house's circuits, say), sit above or below the other sources, or be unticked and
+  never used. **Any other smart meter** covers the meters not given a row, such as one added later.
 - **A battery that measures the whole house.** Each battery has a setting for this. An Anker X1 sits at the grid connection
   and does; plug-in batteries normally only measure themselves and are not used unless you say so.
 - **Hildebrand Glow**: the [IHD tab](#in-home-displays-ihd)'s Glow account, or the Hildebrand Glow (DCC) integration,
