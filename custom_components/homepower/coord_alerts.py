@@ -199,6 +199,13 @@ class AlertsMixin:
         except Exception:  # noqa: BLE001
             _LOGGER.debug("could not clear old repairs", exc_info=True)
 
+    def _alert_line(self, key: str, ev: str, msg: str) -> str:
+        """An alert's line in the event log: raised or resolved, and said to be silenced when the user silenced it (#635: it
+        comes back after every restart, with nothing sent, and must not read as new)."""
+        if ev != "raised":
+            return "resolved: " + msg
+        return "ALERT" + (" (silenced)" if key in getattr(self.manager, "suppressed", {}) else "") + ": " + msg
+
     async def _notify(self, key: str, message: str, raised: bool) -> None:
         """Tell the user: a notification in Home Assistant and, if chosen, one on the phone. Each is tried on its own, so a
         failure of one never stops the other (and alerts never break the control loop)."""
@@ -612,7 +619,7 @@ class AlertsMixin:
                 for key, (active, msg, after) in checks.items():
                     ev = self.alerts.observe(key, active, now_s, after)
                     if ev:
-                        self._log(did, ("ALERT: " if ev == "raised" else "resolved: ") + msg)
+                        self._log(did, self._alert_line(key, ev, msg))
                         await self._notify(key, msg, ev == "raised")
             except Exception:  # noqa: BLE001 - one battery whose alerts cannot be worked out must not silence the others
                 self._log_failure(f"alerts {a.config.device_id}", "could not check the alerts of battery %s", a.config.device_id)
@@ -645,7 +652,7 @@ class AlertsMixin:
                    "correct that and save it again." if did in bad else f"{name}'s settings can be used again.")
             ev = self.alerts.observe(key, did in bad, now_s, 0)
             if ev:
-                self._log(did, ("ALERT: " if ev == "raised" else "resolved: ") + msg)
+                self._log(did, self._alert_line(key, ev, msg))
                 await self._notify(key, msg, ev == "raised")
 
     def _grid_is_counter(self) -> bool:
@@ -765,7 +772,7 @@ class AlertsMixin:
                 ev = self.alerts.observe(key, active, now_s, 600)
                 if ev:
                     msg = want[key] if active else "The house's grid readings agree again."
-                    self._log("grid", ("ALERT: " if ev == "raised" else "resolved: ") + msg)
+                    self._log("grid", self._alert_line(key, ev, msg))
                     await self._notify(key, msg, ev == "raised")
             except Exception:  # noqa: BLE001 - one alert that cannot be sent must not stop the others
                 self._log_failure(f"alerts {key}", "could not send the grid-reading alert %s", key)
