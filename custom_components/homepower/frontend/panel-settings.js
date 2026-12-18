@@ -58,6 +58,8 @@ export default (U) => {
     const b = this.live.band_prices;
     if (!b || (s.price_peak != null && s.price_offpeak != null)) return "";
     const cur = this.live.currency || "", p = (v) => `${cur}${Number(v).toFixed(4)}`;
+    if (s.price_peak != null) return ` ${_t("settings.band_cheap_used", { cheap: p(b.offpeak) })}`;      // (only the blank one is filled, #628)
+    if (s.price_offpeak != null) return ` ${_t("settings.band_standard_used", { peak: p(b.peak) })}`;
     return ` ${_t("settings.band_prices_used", { peak: p(b.peak), cheap: p(b.offpeak) })}`;
   },
 

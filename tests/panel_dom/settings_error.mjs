@@ -114,8 +114,10 @@ console.log(bkOk ? "ok   backups listed day first" : "FAIL backups list: " + bkT
 // prices left blank, filled from the meter's price history (#612): said under the standard rate; not once both are typed
 const bandHint = (peak, off) => { el.data.settings.price_peak = peak; el.data.settings.price_offpeak = off; el.live.currency = "£";
   el.live.band_prices = { peak: 0.2886, offpeak: 0.1358 }; el._lastHtml = null; el._render(); return el.shadowRoot.textContent; };
-const bandOk = bandHint(null, null).includes("£0.2886 standard and £0.1358 cheap are used") && bandHint(null, 9).includes("£0.1358 cheap")
-  && !bandHint(30, 9).includes("are used, from your meter");
+const bandOk = bandHint(null, null).includes("£0.2886 standard and £0.1358 cheap are used")
+  && bandHint(null, 9).includes("The standard rate, left blank: £0.2886 is used") && !bandHint(null, 9).includes("£0.1358")
+  && bandHint(30, null).includes("The cheap rate, left blank: £0.1358 is used") && !bandHint(30, null).includes("£0.2886")      // (only the blank one, #628)
+  && !/is used, from your meter|are used, from your meter/.test(bandHint(30, 9));
 el.live.band_prices = null; bandHint(null, null);
 console.log(bandOk ? "ok   blank prices say they come from the meter's price history" : "FAIL band prices hint");
 process.exit(ok && ok2 && ok3 && ok4 && onBackup && ok5 && kept && ok6 && ok7 && blankKept && redrawKeeps && eachOk && bkOk && bandOk ? 0 : 1);
