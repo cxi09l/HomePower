@@ -284,6 +284,8 @@ def judge_grid_sources(samples: list[dict[str, float]], names: dict[str, str], p
             verdict = "does not measure the whole house: check which part its grid clamp is on (or set that part to something else)"
         else:
             verdict = "does not match: check the sensor picked in Settings > Grid meter"
+        if k.startswith("meter.") and k != ref and a is not None and not undecided and (mirrored or a < 0.9):
+            verdict += " (HomePower leaves it out of the grid reading meanwhile)"  # (#630)
         out.append({"key": k, "name": names.get(k, k), "now_w": round(vals[-1]), "avg_w": round(sum(vals) / len(vals)),
                     "agree_pct": None if a is None else round(100 * a), "ok": k == ref or (a is not None and a >= 0.9 and not mirrored),
                     "verdict": verdict})
