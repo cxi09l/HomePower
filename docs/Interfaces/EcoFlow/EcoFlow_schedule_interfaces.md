@@ -277,6 +277,8 @@ What HomePower needs to know:
 - Our own commands echo back on `/thing/property/set` when subscribed there. A reader must not mistake its own echo
   for the app's write (`make_test_writes.py` reads the app's writes from before the test for this reason).
 - Before writing, check the new task against all other enabled tasks for overlap; the battery won't refuse it.
+- Overlaps already set in the app: HomePower can warn of them on the Schedules tab (#638, optional, off by default;
+  `core/ecoflow_app.clashes`).
 - Both batteries ended as they were before the test (ES5000: slots 1/4 at 1000 W; Ultra X: task 1 at 900 W, which is
   the owner's own setting, and task 4 off at 1200 W).
 
