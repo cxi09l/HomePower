@@ -12,6 +12,7 @@ node_modules/
 .ha-venvs/
 .coverage.*
 /docs/Interfaces/Anker
+/docs/Interfaces/EcoFlow
 
 # a copy of a live panel payload (personal data), for local checks only
 livepayload.json

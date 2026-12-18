@@ -1,7 +1,7 @@
 """The schedules set in the EcoFlow app, HA-free (drivers/ecoflow_app_cloud.py talks to EcoFlow) (#558).
 
 EcoFlow's developer API (the access and secret keys HomePower reads batteries with) does not carry them: only the app's own
-login does. The app reaches a battery over MQTT, in protobuf messages (docs/Interfaces/EcoFlow has the whole story):
+login does. The app reaches a battery over MQTT, in protobuf messages (the EcoFlow interface notes, kept outside the repository, have the whole story):
   ES5000 / STREAM 5000 ("bkw")  report 254/39, field 40: the task list; field 25: the work mode (2 = the tasks are followed)
                                 write   254/38 PropertyCmd {actionId 39, 39: the whole list}, acknowledged on set_reply
   STREAM Ultra X ("stream")     report 254/21, field 584: the task list; field 393 {2}: Scheduled mode is on
