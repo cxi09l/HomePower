@@ -14,5 +14,5 @@ node_modules/
 /docs/Interfaces/Anker
 /docs/Interfaces/EcoFlow
 
-# a copy of a live panel payload (personal data), for local checks only
-livepayload.json
+# copies of a live panel payload or readings (personal data: keys, serials, logins), for local checks only
+live*.json
