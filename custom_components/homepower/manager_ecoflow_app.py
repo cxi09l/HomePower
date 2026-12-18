@@ -175,7 +175,7 @@ class EcoFlowAppMixin:
             plan = b.plan(now.date())
             views.append(None if b.tasks is None else {
                 "key": f"#{n}", "device_name": b.name, "family": b.family, "online": b.online, "scheduled": b.scheduled, "mode": b.mode, "custom": plan.custom,
-                "tasks": sorted((t.view() for t in b.tasks), key=lambda t: (t["start"], t["index"])),
+                "tasks": sorted((t.view() for t in b.tasks), key=lambda t: (t["start"], t["index"])), "clashes": app.clashes(b.tasks, now.date()),
                 "week": plans.week_view(plan), "segments": plans.segments(plan, now, 24, dt_util.DEFAULT_TIME_ZONE)})
         out["batteries"] = {did: {**v, "key": did} for did, n in where.items() if (v := views[n]) is not None}
         out["others"] = [v for n, v in enumerate(views) if v is not None and v["tasks"] and n not in where.values()]

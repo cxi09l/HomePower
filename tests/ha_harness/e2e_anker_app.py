@@ -163,6 +163,12 @@ async def main():
     assert r[0] == "ok" and r[1]["batteries"]["e5000"]["mode"] == "self" and r[1]["batteries"]["e5000"]["editable"] and STATE["plan"]["mode_type"] == 1
     r = await call("homepower/anker/week", **week(mode="custom"))
     assert r[0] == "ok" and r[1]["batteries"]["e5000"]["custom"] and STATE["plan"]["mode_type"] == 3
+    # Settings > Anker app: the battery's own answer listened for (#637); no way to listen here, so saved as without it
+    assert app.MQTT_INFO not in ASKED
+    coord.apply_settings({**coord.config_entry.options, "anker_battery_check": True})
+    r = await call("homepower/anker/week", **week(b="05:30"))
+    assert r[0] == "ok" and app.MQTT_INFO in ASKED and ASKED.index(app.MQTT_INFO) < len(ASKED) - 1 - ASKED[::-1].index(app.SET_EMS_MODE), ASKED[-4:]
+    coord.apply_settings({**coord.config_entry.options, "anker_battery_check": False})
     try:                                                                            # only those two modes: refused by the schema
         await call("homepower/anker/week", **week(mode="smart"))
         raise AssertionError("smart mode taken")

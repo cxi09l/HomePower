@@ -393,13 +393,18 @@ email address and password you use in the Anker app (and the account's region).
   *Self-consumption*. Times are on the hour or half hour, at most 3 slots a day, slots must not overlap, and every day is in one group. The schedule is read
   again before a change is made, and if it was changed in the app in the meantime nothing is sent. Otherwise it is saved as the app
   saves it (Anker's cloud passes it on to the battery) and read back. HomePower sees that the cloud has the change, not the
-  battery's own answer, so look at the battery after the first change.
+  battery's own answer, so look at the battery after the first change. Optional (Settings > Anker app, off by default): also
+  listen for the battery's own answer over Anker's MQTT while saving, and say so if the battery refuses the schedule (for
+  example one that breaks its 3-slots-a-day rule). If HomePower cannot listen, or hears nothing, the save goes ahead as without it.
 - **Edit schedule** on the **X1** does the same for its charging and self-consumption slots, and for the level a charging slot
   charges to; times can be any minute, up to 24 slots. The X1 is sent the plan and has to accept it, then it is saved so that the
   app shows it too. The same slots run every day, and discharging and standby slots are set in the app for now: how the app sends
   those to the X1 is not known yet.
 - The **X1's rate plan** as entered in the app (super off-peak, off-peak, mid-peak and peak, with seasons, weekdays and weekends,
-  and prices) is shown under its slots, and each slot says which rates it runs in. HomePower plans with its own prices, not these.
+  and prices) is shown under its slots, and each slot says which rates it runs in. HomePower plans with its own prices, not these,
+  unless you switch on *Fill blank prices from the rate plan in the Anker app* (Settings > Anker app, off by default): then
+  prices and cheap hours you have left blank are taken from today's rates in the plan. Prices you typed in, and those found in a
+  price sensor's history, come first.
 - Unless you press Edit and Save nothing in the app or the battery is changed, and what HomePower sends to batteries does not
   depend on any of this: control works as before, with or without the login.
 - The mode the app has the battery in is shown. In any other than *Custom* (self-consumption, time of use, smart (AI), bill
@@ -431,6 +436,8 @@ from HomePower does not log the app out.
 - **Tasks must not overlap.** The batteries accept overlapping tasks without complaint, so HomePower checks first and
   refuses a change that would make two tasks that are switched on overlap. A task cannot run on past midnight: end it at
   00:00 and start the next one then.
+- Tasks already set to overlap in the app can be pointed out: switch on the warning under Settings > EcoFlow (off by default)
+  and the Schedules tab names each pair of switched-on tasks that overlap.
 - The battery is asked for its tasks again before a change is made, so one made in the app since is not undone; if the task
   itself was changed there meanwhile, nothing is sent and the new version is shown.
 - A change is sent to the battery the way the EcoFlow app sends it, and HomePower waits for the battery to show it (the

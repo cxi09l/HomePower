@@ -2,7 +2,7 @@
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from core.tariff_bands import _windows, as_tariff, bands
+from core.tariff_bands import _windows, as_tariff, bands, from_slots
 
 LON = ZoneInfo("Europe/London")
 
@@ -84,3 +84,12 @@ def test_as_tariff_the_bands_to_plan_with():
     # nothing to plan with: a market price, one level, damaged data
     for bad in (None, "x", {"levels": two, "varies": True}, {"levels": two[:1]}, {"levels": [{"price": True}, {"price": "1"}, 3]}):
         assert as_tariff(bad) is None, bad
+
+
+def test_bands_from_prices_given_outright():
+    """#636: a day's half-hour prices as set in a battery's app, as bands."""
+    got = from_slots([0.15] * 14 + [0.28] * 34)
+    assert got == {"known_slots": 48, "varies": False, "levels": [{"price": 0.15, "windows": [["00:00", "07:00"]], "hours": 7.0},
+                                                               {"price": 0.28, "windows": [["07:00", "00:00"]], "hours": 17.0}]}
+    assert as_tariff(got)["offpeak"] == 0.15 and from_slots([None] * 48) is None
+    assert from_slots([None] * 47 + [0.2])["known_slots"] == 1 and from_slots([i / 100 for i in range(48)])["varies"] is True

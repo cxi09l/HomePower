@@ -396,6 +396,12 @@ def clash(tasks: list[Task], new: Task, today: date) -> Task | None:
     return None
 
 
+def clashes(tasks: list[Task], today: date) -> list[list[int]]:
+    """The pairs of tasks switched on that overlap, as set in the app (the batteries take them; which one wins is not known):
+    [[index, index], ...] for the Schedules tab's warning (#638)."""
+    return [[t.index, u.index] for n, t in enumerate(tasks) for u in tasks[n + 1:] if clash([u], t, today) is not None]
+
+
 def _minutes(value: Any) -> int:
     parts = [x.strip() for x in str(value).split(":")]
     if len(parts) != 2 or not all(x.isdecimal() for x in parts):      # (digits only: "-0:30" is no time)

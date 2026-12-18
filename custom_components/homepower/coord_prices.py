@@ -36,6 +36,7 @@ if TYPE_CHECKING:
 class PricesMixin:
     if TYPE_CHECKING:    # used here but defined on the class this is mixed into: declared for the type checker only
         _tariff_checked: Any
+        manager: Any
         _tariff_key: tuple[str, Any] | None
         _tariff_busy: bool
         tariff_bands: dict[str, Any] | None
@@ -194,6 +195,8 @@ class PricesMixin:
             # a "price now" sensor (a Glow's or the DCC's unit rate) with prices or hours left blank: the tariff its recorded
             # history shows (the IHD tab's Tariff card) fills them, so there is something to plan with (#612). Typed wins.
             peak, off, a, b, dear, dear_w, extra = self._band_fill(ent, slots, peak, off, a, b, dear, dear_w)
+            if s.anker_rate_prices:         # what is still blank: from the X1's rate plan in the Anker app (Settings, #636)
+                peak, off, a, b, dear, dear_w, extra = self._fill(self.anker_tariff(), ent, slots, peak, off, a, b, dear, dear_w, extra)
         else:
             extra = s.offpeak_extra
         if not slots and peak is None and off is None and (dear is None or not dear_w):
@@ -216,16 +219,35 @@ class PricesMixin:
                    dear_w: list[Any]) -> tuple[Any, Any, Any, Any, Any, list[Any], list[Any]]:
         """Blank prices and hours filled from the tariff the price sensor's history shows (#612), in the sensor's own unit
         (the bands are in main units: pence again for a sensor in p/kWh). What was typed is kept."""
-        from datetime import time as _tm
-
         from .core.tariff_bands import as_tariff
 
         s, found = self.settings, self.tariff_bands
-        extra = list(s.offpeak_extra or [])
         t = as_tariff(found) if found and ent and found.get("entity") == ent else None
+        return self._fill(t, ent, slots, peak, off, a, b, dear, dear_w, list(s.offpeak_extra or []))
+
+    def anker_tariff(self) -> dict[str, Any] | None:
+        """The X1's rate plan in the Anker app as a tariff to plan with (main units; core.tariff_bands.as_tariff): today's prices
+        and hours, from the first X1 whose plan has any (#636). None without an Anker login or such a plan."""
+        from .core import anker_app
+        from .core.tariff_bands import as_tariff, from_slots
+
+        running = self.manager.anker
+        today = dt_util.now().date()
+        for site in running.sites if running is not None else []:
+            got = anker_app.rate_slots(site.rate_plan, today)
+            if got is not None:
+                return as_tariff(from_slots(got))
+        return None
+
+    def _fill(self, t: dict[str, Any] | None, ent: str, slots: list[Slot], peak: Any, off: Any, a: Any, b: Any, dear: Any,
+              dear_w: list[Any], extra: list[Any]) -> tuple[Any, Any, Any, Any, Any, list[Any], list[Any]]:
+        """Blank prices and hours filled from the tariff t (main units: pence again for a price sensor in p/kWh)."""
+        from datetime import time as _tm
+
         if t is None:
             return peak, off, a, b, dear, dear_w, extra
-        st = self.hass.states.get(ent)
+        s = self.settings
+        st = self.hass.states.get(ent) if ent else None
         kind = s.rates_unit if s.rates_unit != "auto" else unit_kind(st.attributes.get("unit_of_measurement") if st is not None else None)
         k = 100.0 if kind == "pence" or (kind is None and slots and abs(slots[0].price) >= 5) else 1.0
 

@@ -125,6 +125,11 @@ def test_weekly_once_and_past_midnight():
     new = b.tasks[1].changed(enabled=True, start=60, end=90, soc=100, limit_w=0)
     assert app.clash(b.tasks, new, DAY) is b.tasks[0]
     assert app.Task("bkw", []).times == (0, 1440)
+    # as set in the app: the pairs of tasks switched on that overlap, for the Schedules tab's warning (#638)
+    assert app.clashes(b.tasks, DAY) == []
+    over = app.Battery(SN_ES, "o")
+    app.read_report(over, es_report([bkw_row(1, 0, 480), bkw_row(2, 450, 960), bkw_row(3, 900, 1000, on=0), bkw_row(4, 960, 1440)]))
+    assert app.clashes(over.tasks, DAY) == [[1, 2]]                 # (3 is off; 4 starts as 2 ends)
     # one set in the app to run past midnight can be switched off here, its times left alone
     off, _, _ = app.change(b, 1, {"enabled": False, "start": "23:00", "end": "02:00", "soc": 100, "limit_w": 1000})
     assert not off.enabled and off.times == (1380, 120)

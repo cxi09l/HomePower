@@ -104,7 +104,7 @@ class AnkerSchedules:
         if self.changed is not None and not self._stopped:
             self.changed()
 
-    async def write(self, site_id: str, raw: dict[str, Any], limits: dict[str, int]) -> None:
+    async def write(self, site_id: str, raw: dict[str, Any], limits: dict[str, int], check: bool = False) -> None:
         """Replace a schedule's week (ValidationError, in words, when it cannot be or the cloud did not show it)."""
         async with self._lock:
             site = next((s for s in self.sites if s.site_id == site_id), None)
@@ -113,7 +113,7 @@ class AnkerSchedules:
             if self.auth_failed:                       # (not tried again with a login refused)
                 raise ValidationError(self.error)
             try:
-                await self.client.set_week(site, raw, limits)
+                await self.client.set_week(site, raw, limits, check=check)
                 self._kept()
             except ValueError as err:
                 raise ValidationError(str(err)) from err
@@ -205,7 +205,8 @@ class AnkerMixin:
             raise ValidationError("this schedule can only be changed in the Anker app")
         dev = self.devices.get(key) or {}
         limits = {"charge": int(dev.get("max_charge_w") or app.SLOT_MAX_W), "discharge": int(dev.get("max_discharge_w") or app.SLOT_MAX_W)}
-        await self.anker.write(sites[n].site_id, raw, limits)
+        c = getattr(self, "coordinator", None)            # (Settings > Anker app: the battery's own answer listened for, #637)
+        await self.anker.write(sites[n].site_id, raw, limits, bool(c is not None and c.settings.anker_battery_check))
         return self.anker_view()
 
     async def remove_anker(self) -> dict[str, Any] | None:

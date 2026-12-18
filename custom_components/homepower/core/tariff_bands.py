@@ -77,6 +77,17 @@ def bands(samples: list[tuple[datetime, float | None]], now: datetime, tz: tzinf
     return out
 
 
+def from_slots(slots: list[float | None]) -> dict[str, Any] | None:
+    """Bands from a day's 48 half-hour prices given outright (a battery's rate plan as set in its app, #636), in the form
+    bands() gives; None when no half-hour has a price."""
+    known = [p for p in slots if p is not None]
+    if not known:
+        return None
+    prices = sorted(set(known))
+    return {"known_slots": len(known), "varies": len(prices) > MAX_LEVELS,
+            "levels": [{"price": p, "windows": _windows(slots, p), "hours": known.count(p) / 2} for p in prices]}
+
+
 def as_tariff(found: dict[str, Any] | None) -> dict[str, Any] | None:
     """The bands as a tariff to plan with (#612): "offpeak" (the cheapest level's price) and "cheap_windows" (its times),
     "peak" (the dearer levels' price, weighted by their hours) and, with three levels or more (Flux, Cosy), "dear" and

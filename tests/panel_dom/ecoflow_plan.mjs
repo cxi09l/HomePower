@@ -125,6 +125,15 @@ await click('[data-act="eco-refresh"]');
 check(alerted === refuse, "a failed Refresh says why");
 refuse = null;
 
+// ---- tasks set to overlap in the app: warned of only with Settings > EcoFlow's switch on (#638)
+const over = { ...read, batteries: { [d0.device_id]: { ...bat, clashes: [[1, 2]] } } };
+set(over);
+check(!/overlap/.test(text()), "overlapping tasks: no warning with the setting off (the default)");
+el.data.settings = { ...el.data.settings, eco_overlap_warn: true }; set(over);
+check($$(".banner.warn").some((b) => /ES5000: the tasks 00:00–07:30 and 07:30–16:00 overlap/.test(b.textContent)), "overlapping tasks: warned of, naming both");
+set(read);
+check(!/overlap\. The battery/.test(text()), "none overlap: no warning");
+el.data.settings = { ...el.data.settings, eco_overlap_warn: false };
 // ---- waiting, nothing found, an error
 set({ ...read, read_at: null, batteries: {}, others: [] });
 check(/Loading/.test(text()), "not read yet: loading");

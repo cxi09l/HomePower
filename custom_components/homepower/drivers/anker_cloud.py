@@ -15,7 +15,7 @@ import secrets
 import tempfile
 import time
 from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from typing import Any
 
 import aiohttp
@@ -254,10 +254,37 @@ class AnkerCloud:
                 return
         raise app.AnkerError("Anker's cloud took the change but does not show it: check the schedule in the Anker app")
 
-    async def set_week(self, s: app.Site, raw: dict[str, Any], limits: dict[str, int]) -> None:
+    async def _save_heard(self, s: app.Site, body: dict[str, Any]) -> None:
+        """Save an E5000 Pro's plan in the cloud, listening meanwhile for the battery's own answer to the frame the cloud sends
+        it (#637): refused (status 4, one of its rules broken) is said. Silence, or no way to listen, is not: the cloud has it."""
+        model, serial = next((m, sn) for m, sn in s.devices if m in app.EDIT_MODELS)        # (one is there: s.editable)
+        async with AsyncExitStack() as stack:
+            link = None
+            try:
+                mqtt = await self.ask(app.MQTT_INFO, {})
+                if all(mqtt.get(k) for k in ("endpoint_addr", "app_name", "thing_name", "aws_root_ca1_pem", "certificate_pem", "private_key")):
+                    link = await stack.enter_async_context(self.connect(mqtt))
+                    await link.subscribe([f"dt/{mqtt['app_name']}/{model}/{serial}/#"])
+            except Exception:  # noqa: BLE001 - the check is extra: the save goes ahead without it
+                link = None
+            await self.ask(app.SET_EMS_MODE, body)
+            end = time.monotonic() + ANSWER_S
+            while link is not None and (left := end - time.monotonic()) > 0:
+                try:
+                    got = await link.recv(left)
+                except Exception:  # noqa: BLE001 - dropped: no answer heard
+                    return
+                status = app.e5000_answer(got[1]) if got is not None else None
+                if status == 0:
+                    return
+                if status is not None:
+                    raise app.AnkerError(f"Anker's cloud saved the change, but the battery refused it (status {status}: it may break one of "
+                                         "its rules, such as at most 3 slots a day on the hour or half hour): check the schedule in the Anker app")
+
+    async def set_week(self, s: app.Site, raw: dict[str, Any], limits: dict[str, int], *, check: bool = False) -> None:
         """Replace the schedule's week (app.set_week) as it is in the cloud now, and read it back: raw has "was" (the week as it
         was shown: anything else means it was changed in the app meanwhile, and nothing is sent), "week", and for an E5000 Pro
-        "mode" (custom or self, app.SWITCH_MODES). ValueError when it cannot be."""
+        "mode" (custom or self, app.SWITCH_MODES). ValueError when it cannot be. check: listen for an E5000 Pro's own answer (#637)."""
         if s.x1:
             return await self._change_x1(s, raw, limits)
         now = await self._ems_mode(s)
@@ -269,7 +296,8 @@ class AnkerCloud:
         want = app.solarbank_plan({**now, "mode_type": mode, "custom_rate_plan_info": info})
         if s.plan == want:
             return                                        # (nothing to change)
-        await self.ask(app.SET_EMS_MODE, app.save_body(s.site_id, now, info, mode))
+        body = app.save_body(s.site_id, now, info, mode)
+        await (self._save_heard(s, body) if check else self.ask(app.SET_EMS_MODE, body))
         await self._shown(s, want, self._ems_mode)
 
 

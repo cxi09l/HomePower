@@ -251,6 +251,24 @@ def rates_view(raw: Any, month: int) -> list[dict[str, Any]]:
     return out
 
 
+def rate_slots(raw: Any, today: date) -> list[float | None] | None:
+    """Today's buying price for each half-hour in the X1's rate plan (main units, as typed in the app), from the season in force
+    and today's day group; None when the plan has no price for today. For a home whose prices are left blank (#636)."""
+    for season in rates_view(raw, today.month):
+        group = next((g for g in season["groups"] if today.weekday() in g["days"]), None) if season["now"] else None
+        if group is None:
+            continue
+        out: list[float | None] = [None] * 48
+        for p in group["periods"]:
+            a, b = _minutes(p["start"]) or 0, _minutes(p["end"]) or 0
+            for i in range(48):
+                if a <= i * 30 < b:
+                    out[i] = p["buy"]
+        if any(x is not None for x in out):
+            return out
+    return None
+
+
 KINDS = {"discharge": 0, "idle": 0, "charge": 1, "auto": 2, "hold": 3}       # a slot's charging_type, by HomePower's word for it
 DAY_SLOTS = 3                  # the E5000 Pro's family: "You can set up to three time periods per day" (the app; 5 refused live)
 X1_SLOTS = 24                  # the X1: "You can only add up to 24 time periods" (the app); its message holds 25 charging slots
@@ -395,6 +413,16 @@ def x1_answer(payload: bytes, message_id: str) -> bool | None:
         return None
     got = _dict(trans)
     return bool(got["result"]) if got.get("messageId") == message_id and "result" in got else None
+
+
+def e5000_answer(payload: bytes) -> int | None:
+    """The E5000 Pro's answer to a schedule sent to it (frame 0x085e, on its dt/ topics): its status, 0 taken, 4 refused (one
+    of the battery's own rules broken); None for anything else it sends (#637)."""
+    try:
+        data = base64.b64decode(_dict(json.loads(_dict(json.loads(payload)).get("payload") or "{}")).get("data") or b"")
+    except (ValueError, TypeError):
+        return None
+    return data[9] if len(data) > 9 and data[:2] == b"\xff\x09" and data[7:9] == b"\x08\x5e" else None
 
 
 def _at(day: date, minutes: int, tz: tzinfo) -> datetime:

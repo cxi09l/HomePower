@@ -268,7 +268,11 @@ export default (U) => {
         { k: "octopus_region", t: "select", label: _t("settings.octopus_region"), options: [["", _t("settings.octopus_region_off")], ...Object.entries(this.live.octopus_regions || {}).map(([r, n]) => [esc(r), `${esc(r)}: ${esc(n)}`])] },
         { k: "octopus_note", t: "note", label: this._octopusText() }]],
       [_t("settings.ecoflow"), "mdi:flash", "system", [{ k: "ecoflow_live", t: "bool", label: _t("settings.use_ecoflow_s_live_feed_for") },
-        { k: "ecoflow_live_note", t: "note", label: _t("settings.off_by_default_it_opens_a") + this._liveText() }]],
+        { k: "ecoflow_live_note", t: "note", label: _t("settings.off_by_default_it_opens_a") + this._liveText() },
+        { k: "eco_overlap_warn", t: "bool", label: _t("settings.eco_overlap_warn") }]],
+      [_t("settings.anker_app"), "mdi:cellphone-link", "system", [
+        { k: "anker_rate_prices", t: "bool", label: _t("settings.anker_rate_prices") },
+        { k: "anker_battery_check", t: "bool", label: _t("settings.anker_battery_check") }]],
       [_t("settings.finding_batteries"), "mdi:lan-pending", "system", [{ k: "auto_discover", t: "bool", label: _t("settings.find_batteries_automatically") },
         { k: "auto_discover_note", t: "note", label: _t("settings.on_anker_batteries_and_smart_meters") }]],
       [_t("settings.updates"), "mdi:update", "system", [

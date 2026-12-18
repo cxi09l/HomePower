@@ -338,7 +338,10 @@ export default (U) => {
   _ecoCards(name, b, known, p) {
     const mode = { self: _t("plan.eco_mode_self"), ai: _t("plan.eco_mode_ai"), tou: _t("plan.anker_mode_tou"), stop: _t("plan.eco_mode_stop"), scheduled: _t("plan.eco_mode_scheduled") }[b.mode];
     const state = `${b.scheduled === false ? (mode ? _t("plan.eco_other_mode", { p0: mode }) : _t("plan.eco_not_in_use")) : `${mode ? _t("plan.app_mode", { p0: mode }) : ""}${known ? "" : ` ${_t("plan.anker_not_in_homepower")}`}`}${b.online === false ? ` ${_t("plan.eco_offline")}` : ""}`;
-    return this._appGroup(name, state, b.tasks.map((t) => this._appCard({ start: t.start, end: t.end, mode: t.kind, on: t.enabled, days: t.days, once: t.once,
+    const byIndex = (i) => b.tasks.find((t) => t.index === i) || {};
+    // tasks set to overlap in the app (the batteries take them): a warning, with Settings > EcoFlow's switch on (#638)
+    const clash = (this.data.settings || {}).eco_overlap_warn ? (b.clashes || []).map(([x, y]) => `<div class="banner warn">${_t("plan.eco_tasks_overlap", { p0: esc(name), p1: `${esc(byIndex(x).start)}–${esc(byIndex(x).end)}`, p2: `${esc(byIndex(y).start)}–${esc(byIndex(y).end)}` })}</div>`).join("") : "";
+    return clash + this._appGroup(name, state, b.tasks.map((t) => this._appCard({ start: t.start, end: t.end, mode: t.kind, on: t.enabled, days: t.days, once: t.once,
       what: this._ecoSlot({ mode: t.kind, soc: t.soc, power_w: t.kind === "charge" ? t.limit_w : t.home_w }),
       edit: `<div><button class="btn sm" data-act="eco-edit" data-key="${esc(b.key)}" data-index="${t.index}" ${b.online === false ? "disabled" : ""}><ha-icon icon="mdi:pencil" style="--mdc-icon-size:16px"></ha-icon>${_t("plan.edit")}</button></div>` })).join(""), p(_t("plan.eco_no_tasks")));
   },

@@ -118,6 +118,32 @@ def test_the_x1s_rate_plan():
     assert periods(rate(2, 2, "24:00", "06:00", 0.1)) == [] and periods(rate(2, 2, "07:00", "07:00", 0.1)) == [("00:00", "07:00", "off_peak"), ("07:00", "24:00", "off_peak")]
 
 
+def test_the_x1s_rates_as_todays_prices():
+    """#636: the buying price of each half-hour today, from the season in force and today's day group."""
+    from datetime import date
+    winter = app.rate_slots(RATES, date(2026, 12, 18))
+    assert winter == [0.15] * 14 + [0.28] * 34
+    # summer: weekdays have a period with no buying price, weekends one whose price is not a number: no price for today
+    assert app.rate_slots(RATES, date(2026, 6, 15)) is None and app.rate_slots(RATES, date(2026, 6, 13)) is None
+    assert app.rate_slots(None, date(2026, 6, 15)) is None
+    part = {"peak_sessions": [{"start_time": "2026-01-01", "end_time": "2026-12-01", "peak_valley_prices": [rate(2, 2, "01:00", "02:00", 0.1)]}]}
+    assert app.rate_slots(part, date(2026, 12, 14)) == [None] * 2 + [0.1] * 2 + [None] * 44     # (a Monday)
+    assert app.rate_slots(part, date(2026, 12, 13)) is None                                       # (a Sunday: no weekend periods)
+
+
+def frame_answer(status, cmd=b"\x08\x5e"):
+    data = b"\xff\x09\x0e\x00\x03\x01\x0f" + cmd + bytes([status]) + b"\xa1\x01\x32\x00"
+    return json.dumps({"head": {"cmd": 16}, "payload": json.dumps({"device_sn": "SN", "data": base64.b64encode(data).decode()})}).encode()
+
+
+def test_the_e5000s_own_answer():
+    """#637: frame 0x085e from the battery, its status byte."""
+    assert app.e5000_answer(frame_answer(0)) == 0 and app.e5000_answer(frame_answer(4)) == 4
+    assert app.e5000_answer(frame_answer(0, b"\x08\x57")) is None
+    for other in (b"junk", b"[]", b"{}", b'{"payload": 5}', b'{"payload": "{\\"data\\": \\"!!\\"}"}', json.dumps({"payload": json.dumps({"data": "AAA="})}).encode()):
+        assert app.e5000_answer(other) is None, other
+
+
 WEEK = [0, 1, 2, 3, 4, 5, 6]
 LIM = {"charge": 2500, "discharge": 2000}
 
@@ -240,6 +266,57 @@ def test_a_week_is_saved_and_read_back(monkeypatch):
         with pytest.raises(happ.AnkerError, match="does not show it"):
             await go(ok(E5000), ok({}), *[ok(E5000)] * A.SHOWN_TRIES)
         assert len(waits) == A.SHOWN_TRIES - 1
+    asyncio.run(run())
+
+
+def test_an_e5000s_own_answer_heard_while_saving(monkeypatch):
+    """#637: with the check on, the battery's 0x085e is listened for during the cloud save; refused is said, silence is not."""
+    async def sleep(s):
+        pass
+    monkeypatch.setattr(A.asyncio, "sleep", sleep)
+    now = [1000.0]
+    monkeypatch.setattr(A.time, "monotonic", lambda: now[0])
+    week = [(WEEK, [sl("00:00", "02:00", "charge", 900), sl("02:00", "07:30", "hold")])]
+    new = {**E5000, "custom_rate_plan_info": happ.set_week(E5000["custom_rate_plan_info"], [{"days": d, "slots": s} for d, s in week], LIM)}
+
+    class Link:
+        def __init__(self, replies):
+            self.replies, self.topics = list(replies), []
+
+        async def subscribe(self, topics):
+            self.topics += topics
+
+        async def recv(self, timeout):
+            r = self.replies.pop(0) if self.replies else None
+            if isinstance(r, Exception):
+                raise r
+            if r is None:
+                now[0] += timeout
+            return None if r is None else ("dt/x", r)
+
+    async def go(answers, replies=(), broken=None):
+        ses, link = Session(*answers), Link(replies)
+
+        @asynccontextmanager
+        async def connect(mqtt):
+            if broken:
+                raise broken
+            yield link
+        s = happ.Site("s1", "Home", [("A5220", "PACK"), ("AE103", "SN")])
+        await A.AnkerCloud(ses, "m", "p", auth={"token": "t", "gtoken": "g", "expires": time.time() + 9e6}, connect=connect).set_week(s, edit(*week), LIM, check=True)
+        return ses, link
+
+    async def run():
+        ses, link = await go([ok(E5000), ok(INFO), ok({}), ok(new)], [b"telemetry", frame_answer(0)])
+        assert [u.rsplit("/", 1)[1] for u, _ in ses.asked] == ["get_ems_mode", "get_user_mqtt_info", "set_ems_mode", "get_ems_mode"]
+        assert link.topics == ["dt/anker_power/AE103/SN/#"]
+        with pytest.raises(happ.AnkerError, match="battery refused it"):
+            await go([ok(E5000), ok(INFO), ok({})], [frame_answer(4)])
+        # silence, a dropped connection, no way to listen or listening refused: saved all the same, as without the check
+        for answers, replies, broken in (([ok(INFO)], [], None), ([ok(INFO)], [ConnectionError("x")], None),
+                                         ([ok({**INFO, "private_key": ""})], [], None), ([Resp(500, {})], [], None), ([ok(INFO)], [], OSError("tls"))):
+            ses, link = await go([ok(E5000), *answers, ok({}), ok(new)], replies, broken)
+            assert ses.asked[-2][0].endswith("set_ems_mode")
     asyncio.run(run())
 
 
