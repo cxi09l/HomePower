@@ -68,3 +68,16 @@ def test_every_setting_a_setup_fix_names_is_a_field_in_settings():
     named |= set(re.findall(r'"(\w+)",\s*(?:cands|f"notify|price\)|"zone\.home")', (root / "coord_advice.py").read_text(encoding="utf8")))
     assert len(named) > 20 and {"rates_entity", "offpeak_start", "export_price", "away_entity", "grid_import_entity"} <= named
     assert named - fields == set()
+
+
+def test_every_setting_has_a_field_in_settings():
+    """A setting added to core/settings.DEFAULTS is also offered on the Settings tab (an optional feature nobody can switch on
+    does nothing)."""
+    import sys
+
+    sys.path.insert(0, str(FRONTEND.parent))
+    from core.settings import DEFAULTS
+
+    settings = (FRONTEND / "panel-settings.js").read_text(encoding="utf8")
+    missing = [k for k in DEFAULTS if f'"{k}"' not in settings]
+    assert missing == [], missing
