@@ -122,6 +122,10 @@ set({ ...read, batteries: { [d0.device_id]: { ...plan, week: weekdays, rates }, 
 const rc = $("[data-rates]").textContent.replace(/\s+/g, " ");
 check($$("[data-rates]").length === 1 && /Win <b> all year/.test(rc) && /Other April – September \(not in use now\)/.test(rc) && /Monday to Friday ?00:00 – 07:00 Super off-peak, buy .?0.15 per kWh ?07:00 – 24:00 Peak, buy .?0.28 per kWh, sell .?0.10 per kWh/.test(rc)
   && /Saturday and Sunday ?00:00 – 24:00 Off-peak ?Other/.test(rc) && /Every day ?00:00 – 24:00 Mid-peak/.test(rc), "the X1's rate plan: seasons, days, types and prices");
+check(/not with these/.test(rc), "the rate plan: not used for prices (the default)");
+el.data.settings = { ...el.data.settings, anker_rate_prices: true }; el._render();
+check(/left blank in Settings are taken from it/.test($("[data-rates]").textContent) && !/not with these/.test($("[data-rates]").textContent), "the rate plan: said to fill blank prices with Settings > Anker app's switch on (#636)");
+el.data.settings = { ...el.data.settings, anker_rate_prices: false }; el._render();
 const c2 = $$(".card.sch").map((c) => c.textContent.replace(/\s+/g, " "));
 check(/rate: Super off-peak, Peak/.test(c2[0]) && /rate: Peak/.test(c2[1]) && !/Super/.test(c2[1]) && !/Off-peak|Mid-peak/.test(c2.join()) && !/rate:/.test(c2[2]), "each slot says the rates it runs in, on its days and in this season");
 check($$('[data-act="anker-edit"]:not([data-g])').length === 2 && $$('.card.sch [data-act="anker-edit"]').length === 4 && !$$(".card.sch")[0].querySelector('[data-act="anker-edit"]'), "Edit schedule on each schedule HomePower can save, and Edit on each of its slots; none on the X1's here");

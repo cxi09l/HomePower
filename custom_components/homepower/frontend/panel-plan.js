@@ -276,7 +276,7 @@ export default (U) => {
     const line = (q) => `<li>${q.start} – ${q.end} <b>${this._ankerRate(q.rate)}</b>${q.buy == null ? "" : `, ${esc(_t("plan.rate_buy", { p0: money(q.buy) }))}`}${q.sell == null ? "" : `, ${esc(_t("plan.rate_sell", { p0: money(q.sell) }))}`}</li>`;
     const seasons = b.rates.map((s) => `<div style="margin-top:6px"><b>${esc(s.name)}</b> ${s.from === 1 && s.to === 12 ? _t("plan.rate_all_year") : `${month(s.from)} – ${month(s.to)}`}${s.now ? "" : ` (${_t("plan.rate_not_now")})`}
       ${s.groups.map((g) => `<div style="margin-top:4px">${g.days.length === 7 ? _t("plan.anker_every_day") : g.days.includes(0) ? _t("plan.rate_weekdays") : _t("plan.rate_weekends")}<ul style="margin:2px 0;padding-left:20px">${g.periods.map(line).join("")}</ul></div>`).join("")}</div>`).join("");
-    return `<div class="card" data-rates style="margin-top:10px"><b>${_t("plan.rate_title")}</b>${seasons}${p(_t("plan.rate_note"))}</div>`;
+    return `<div class="card" data-rates style="margin-top:10px"><b>${_t("plan.rate_title")}</b>${seasons}${p((this.data.settings || {}).anker_rate_prices ? _t("plan.rate_note_used") : _t("plan.rate_note"))}</div>`;
   },
 
   // ---- the whole schedule edited at once (#613): its slots, their days, and the E5000 Pro's mode (custom or self-consumption)

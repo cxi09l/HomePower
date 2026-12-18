@@ -1684,6 +1684,7 @@ export default {
  "plan.rate_mid_peak": "Mid-peak",
  "plan.rate_not_now": "not in use now",
  "plan.rate_note": "This is the rate plan entered in the Anker app. HomePower plans with its own prices, not with these; change them in the app.",
+ "plan.rate_note_used": "This is the rate plan entered in the Anker app. Prices and cheap hours left blank in Settings are taken from it (Settings > Anker app); change them in the app.",
  "plan.rate_off_peak": "Off-peak",
  "plan.rate_peak": "Peak",
  "plan.rate_sell": "sell {p0} per kWh",
