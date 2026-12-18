@@ -173,7 +173,7 @@ export default (U) => {
     return power ? `<span class="sg-n">${esc(name)}</span><span class="sg-p${power.length > 7 ? " sg-m" : ""}">${power}</span>` : `<span class="sg-l">${esc(name)}</span>`;
   },
 
-  // ---- the Anker app's own schedules (#554): read from Anker's cloud, never changed by HomePower
+  // ---- the Anker app's own schedules (#554): read from Anker's cloud; the E5000 Pro's slots can be changed from here (#613)
   _ankerMode(m) {
     const label = { charge: _t("plan.anker_charge"), discharge: _t("plan.anker_discharge"), auto: _t("plan.anker_self_consumption"), hold: _t("plan.anker_standby"), idle: _t("plan.anker_idle") }[m] || m;
     return { label, color: (MODES[m] || MODES.hold).color };
@@ -247,7 +247,44 @@ export default (U) => {
   _ankerCards(name, b, known, p) {
     const modes = { self: _t("plan.anker_self_consumption"), backup: _t("plan.anker_mode_backup"), tou: _t("plan.anker_mode_tou"), smart: _t("plan.anker_mode_smart"), slots: _t("plan.anker_mode_slots"), storm: _t("plan.anker_mode_storm"), offgrid: _t("plan.anker_mode_offgrid") };
     const state = !b.custom ? _t("plan.anker_not_in_use", { p0: modes[b.mode] || _t("plan.anker_mode_other") }) : known ? "" : _t("plan.anker_not_in_homepower");
-    return this._appGroup(name, state, b.week.flatMap((g) => g.slots.map((sl) => this._appCard({ ...sl, days: g.days, what: this._ankerSlot(sl, b.x1) }))).join(""), p(_t("plan.anker_no_slots")));
+    const edit = (g, i) => !b.editable ? "" : `<div><button class="btn sm" data-act="anker-edit" data-key="${esc(b.key)}" data-group="${g}" data-index="${i}"><ha-icon icon="mdi:pencil" style="--mdc-icon-size:16px"></ha-icon>${_t("plan.edit")}</button></div>`;
+    return this._appGroup(name, state, b.week.flatMap((g, n) => g.slots.map((sl, i) => this._appCard({ ...sl, days: g.days, edit: edit(n, i),
+      what: [this._ankerSlot(sl, b.x1), this._ankerSlotRates(b, g.days, sl)].filter(Boolean).join(" · ") }))).join(""), p(_t("plan.anker_no_slots"))) + this._ankerRates(b, p);
+  },
+
+  // ---- the X1's rate plan as set in the Anker app: super off-peak, off-peak, mid-peak and peak (#615)
+  _ankerRate(r) { return { super_off_peak: _t("plan.rate_super_off_peak"), off_peak: _t("plan.rate_off_peak"), mid_peak: _t("plan.rate_mid_peak"), peak: _t("plan.rate_peak") }[r]; },
+
+  // The rates a slot runs in, in this season.
+  _ankerSlotRates(b, days, sl) {
+    const on = (b.rates || []).filter((s) => s.now).flatMap((s) => s.groups).filter((g) => g.days.some((d) => days.includes(d)))
+      .flatMap((g) => g.periods).filter((q) => q.start < sl.end && q.end > sl.start).sort((x, y) => x.start < y.start ? -1 : 1).map((q) => this._ankerRate(q.rate));
+    return on.length ? _t("plan.rate_in_slot", { p0: [...new Set(on)].join(", ") }) : "";
+  },
+
+  _ankerRates(b, p) {
+    if (!(b.rates || []).length) return "";
+    const cur = this.live.currency || "", money = (v) => `${cur}${v}`, month = (m) => new Date(2026, m - 1, 1).toLocaleDateString(U.loc(), { month: "long" });
+    const line = (q) => `<li>${q.start} – ${q.end} <b>${this._ankerRate(q.rate)}</b>${q.buy == null ? "" : `, ${esc(_t("plan.rate_buy", { p0: money(q.buy) }))}`}${q.sell == null ? "" : `, ${esc(_t("plan.rate_sell", { p0: money(q.sell) }))}`}</li>`;
+    const seasons = b.rates.map((s) => `<div style="margin-top:6px"><b>${esc(s.name)}</b> ${s.from === 1 && s.to === 12 ? _t("plan.rate_all_year") : `${month(s.from)} – ${month(s.to)}`}${s.now ? "" : ` (${_t("plan.rate_not_now")})`}
+      ${s.groups.map((g) => `<div style="margin-top:4px">${g.days.length === 7 ? _t("plan.anker_every_day") : g.days.includes(0) ? _t("plan.rate_weekdays") : _t("plan.rate_weekends")}<ul style="margin:2px 0;padding-left:20px">${g.periods.map(line).join("")}</ul></div>`).join("")}</div>`).join("");
+    return `<div class="card" data-rates style="margin-top:10px"><b>${_t("plan.rate_title")}</b>${seasons}${p(_t("plan.rate_note"))}</div>`;
+  },
+
+  _ankerSlotModal(key, group, index) {
+    const a = this.live.anker_app || {}, b = (a.batteries || {})[key] || (a.others || []).find((x) => x.key === key), g = b && b.week[group], sl = g && g.slots[index];
+    if (!sl) return;
+    const hm = (v) => v === "24:00" ? "00:00" : v, power = sl.mode === "charge" || sl.mode === "discharge";
+    this._ankerEditing = { key, days: g.days, was: { start: sl.start, end: sl.end, mode: sl.mode, power_w: sl.power_w } };
+    this._openModal(`<div class="overlay"><div class="modal" role="dialog" aria-label="${_t("plan.anker_slot_title")}">
+      <h2>${_t("plan.anker_slot_title")}</h2><p class="lead">${esc(this._ankerMode(sl.mode).label)}, ${esc(g.days.length === 7 ? _t("plan.anker_every_day") : g.days.map((d) => DAYS[d]).join(", "))}. ${_t("plan.anker_slot_lead")}</p>
+      <div class="two"><div class="f"><label for="anker-start">${_t("plan.from")}</label><input type="time" id="anker-start" step="1800" value="${hm(sl.start)}"></div>
+        <div class="f"><label for="anker-end">${_t("plan.to")}</label><input type="time" id="anker-end" step="1800" value="${hm(sl.end)}"></div></div>
+      ${power ? `<div class="f"><label for="anker-power">${_t("plan.anker_power")}</label><input type="number" id="anker-power" min="1" max="20000" step="1" value="${sl.power_w}"></div>` : ""}
+      <div class="f"><span class="hint">${_t("plan.anker_slot_hint")}</span></div>
+      <div class="err" id="m-err"></div>
+      <div class="foot"><span></span><div class="r"><button class="btn" data-act="close">${_t("plan.cancel")}</button>
+        <button class="btn pri" data-act="anker-slot-save">${_t("plan.save")}</button></div></div></div></div>`);
   },
 
   // the EcoFlow app's tasks, on or off, each with Edit
@@ -293,6 +330,7 @@ export default (U) => {
     const v = (id) => (this.shadowRoot.getElementById(id) || {}).value || "";
     const show = (res) => { this.live = { ...this.live, anker_app: res }; };
     if (act === "anker-login") return this._ankerModal();
+    if (act === "anker-edit") return this._ankerSlotModal(t.dataset.key, +t.dataset.group, +t.dataset.index);
     if (act === "anker-refresh") {
       this._ankerBusy = true; this._render();
       const res = await this._call({ type: "homepower/anker/refresh" }, (m) => alert(m), true);
@@ -302,8 +340,10 @@ export default (U) => {
     }
     if (act === "anker-remove" && !confirm(_t("plan.anker_remove_confirm"))) return;
     if (act === "anker-save" && !v("anker-user").trim()) return this._err(_t("plan.anker_enter_login"));
+    if (act === "anker-slot-save") this._err(_t("plan.anker_sending"));
     t.disabled = true;
     const res = await this._call(act === "anker-remove" ? { type: "homepower/anker/remove" }
+      : act === "anker-slot-save" ? { type: "homepower/anker/slot", ...this._ankerEditing, start: v("anker-start"), end: v("anker-end"), power_w: v("anker-power") ? Math.round(+v("anker-power")) : null }
       : { type: "homepower/anker/save", username: v("anker-user").trim(), password: v("anker-pass"), server: v("anker-server") }, null, true);
     t.disabled = false;
     if (res === false) return;                            // (why is in the form, which stays open)

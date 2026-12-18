@@ -1,7 +1,7 @@
 """The Anker app's schedules on the Plan screen (#554) in real Home Assistant, against a fake Anker cloud: nothing offered
 without an Anker battery, the login refused and accepted, the live view the panel gets, Refresh, the half-hourly read and
 its failures, a login refused later (not tried again), the token kept, a restart reading again without a new login,
-diagnostics without the account or site names, and removal. Nothing is ever sent to a battery."""
+diagnostics without the account or site names, a slot changed (#613), and removal."""
 import _home  # noqa: F401 - sets up the paths first
 import asyncio, json, time
 from types import SimpleNamespace
@@ -16,7 +16,7 @@ SITE_LIST = {"site_list": [
     {"site_id": "s1", "site_name": "Garage", "site_device_list": [{"device_model": "AE103", "device_sn": "AE103SN0000000012"}]},
     {"site_id": "s2", "site_name": "Cabin", "site_device_list": [{"device_model": "AE103", "device_sn": "AE103SN9999999999"}]},
     {"site_id": "s3", "site_name": "Charger", "site_device_list": []}]}
-STATE = {"password": "right", "fail": None, "sites": SITE_LIST, "plan": PLAN}
+STATE = {"password": "right", "fail": None, "sites": SITE_LIST, "plan": PLAN, "save_fails": None}
 ASKED = []
 
 
@@ -30,6 +30,11 @@ async def f_post(self, path, body):
         return {"auth_token": f"tok{len(ASKED)}", "user_id": "u", "token_expires_at": time.time() + 30 * 86400}
     if path == app.SITES:
         return STATE["sites"]
+    if path == app.SET_EMS_MODE:
+        if STATE["save_fails"]:
+            raise STATE["save_fails"]
+        STATE["plan"] = {**PLAN, "custom_rate_plan_info": body["custom_rate_plan_info"]}
+        return {}
     if body["identifier_id"] == "s3":
         raise app.AnkerNoPlan("Anker's cloud answered 400")
     return STATE["plan"]
@@ -82,6 +87,8 @@ async def main():
     hass.config.country = "US"
     assert mgr.anker_view()["server"] == "com"
     hass.config.country = "GB"
+    nothing = {"key": "e5000", "days": [0], "start": "00:00", "end": "01:00", "was": {"start": "00:00", "end": "02:00", "mode": "charge", "power_w": 5}}
+    assert "no Anker login" in (await call("homepower/anker/slot", **nothing))[2]
     assert "no Anker login" in (await call("homepower/anker/refresh"))[2] and "no Anker login" in (await call("homepower/anker/remove"))[2]
 
     # ---- refused: nothing typed, a wrong password, an account with no system
@@ -137,6 +144,43 @@ async def main():
     assert time.monotonic() + app.FIRST_RETRY_S < reader._next <= time.monotonic() + app.RETRY_S
     STATE["fail"], reader._read = None, -1e18
     assert (await call("homepower/anker/refresh"))[1]["error"] == ""
+
+    # ---- a slot changed from the Schedules tab: saved in the cloud, shown at once; the battery's own limit kept to
+    def slot(key="e5000", a="00:00", b="06:00", w=1200, **was):
+        return {"key": key, "days": [0, 1, 2, 3, 4, 5, 6], "start": a, "end": b, "power_w": w,
+                "was": {"start": "00:00", "end": "07:30", "mode": "charge", "power_w": 1550, **was}}
+    mgr.devices["e5000"].update(max_charge_w=2000, max_discharge_w=900)
+    v = mgr.anker_view()
+    assert v["batteries"]["e5000"]["editable"] and v["batteries"]["e5000"]["key"] == "e5000" and v["others"][0]["key"] == "#1" and v["batteries"]["e5000"]["rates"] == []
+    told.clear()
+    assert "from 1 to 2000 W" in (await call("homepower/anker/slot", **slot(w=2001)))[2] and app.SET_EMS_MODE not in ASKED and told
+    r = await call("homepower/anker/slot", **slot())
+    assert r[0] == "ok" and [(s["start"], s["end"], s["power_w"]) for s in r[1]["batteries"]["e5000"]["week"][0]["slots"]] == [("00:00", "06:00", 1200), ("06:00", "24:00", 0)], r
+    assert mgr.ihd_conf["anker"]["last"]["sites"][0]["plan"]["days"][0][0][1] == 360, "kept over a restart"
+    assert "changed in the Anker app" in (await call("homepower/anker/slot", **slot()))[2]                  # (it is no longer as it was shown)
+    STATE["plan"] = {**PLAN, "custom_rate_plan_info": {"custom_data_list": [{"week": [0, 1, 2, 3, 4, 5, 6], "ranges": [{**RANGES[0], "charging_type": 0}]}]}}
+    assert "from 1 to 900 W" in (await call("homepower/anker/slot", **slot(mode="discharge")))[2]
+    STATE["plan"] = PLAN
+    assert (await call("homepower/anker/slot", **slot(key="#1", w=app.SLOT_MAX_W)))[0] == "ok"                # a battery not in HomePower
+    STATE["plan"] = PLAN
+    for key in ("#0", "#9", "#x", "nope"):
+        assert "not in the Anker account" in (await call("homepower/anker/slot", **slot(key=key)))[2], key
+    assert "only be changed in the Anker app" in (await call("homepower/anker/slot", **slot(key="#2")))[2]
+    STATE["save_fails"] = app.AnkerError("no answer from Anker's cloud")
+    assert "no answer" in (await call("homepower/anker/slot", **slot()))[2] and mgr.anker_view()["error"] and reader._next < 0 and not reader.auth_failed
+    STATE["save_fails"] = app.AnkerAuthError("refused")
+    for _ in range(2):                                                              # (the second: not tried with a login refused)
+        n = ASKED.count(app.SET_EMS_MODE)
+        assert "refused" in (await call("homepower/anker/slot", **slot()))[2] and reader.auth_failed
+    assert ASKED.count(app.SET_EMS_MODE) == n
+    STATE["save_fails"], reader.auth_failed = None, False
+    try:
+        await reader.write("gone", slot(), 1)
+        raise AssertionError("a site no longer there")
+    except ValueError as err:
+        assert "no longer in the Anker account" in str(err)
+    assert (await call("homepower/anker/refresh"))[1]["error"] == ""
+    print("change   : a slot saved and shown; what it cannot be, and a failure, said")
 
     # ---- the token refused later and the password changed: said, and never tried again by itself
     STATE["password"], reader.client.auth, reader._read, reader._next = "new", {}, -1e18, 0

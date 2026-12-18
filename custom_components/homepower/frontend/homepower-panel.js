@@ -483,7 +483,7 @@ ${esc(where)}</pre></div>`;
     switch (act) {
       case "close": return this._closeModal();
       case "reload-page": return this._reloadPage();
-      case "anker-login": case "anker-save": case "anker-remove": case "anker-refresh": return this._ankerAct(act, t);     // (#554)
+      case "anker-login": case "anker-save": case "anker-remove": case "anker-refresh": case "anker-edit": case "anker-slot-save": return this._ankerAct(act, t);     // (#554)
       case "eco-login": case "eco-save": case "eco-remove": case "eco-refresh": case "eco-edit": case "eco-task-save": return this._ecoAct(act, t);   // (#558)
       case "update-install": {     // HomePower's update, through HACS (#281)
         const v = t.dataset.v;

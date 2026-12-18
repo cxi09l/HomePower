@@ -386,8 +386,16 @@ email address and password you use in the Anker app (and the account's region).
   you press **Refresh Anker**.
 - What was last read is kept, and shown at once after a restart. If the first read then fails (the network may still be
   starting), it is tried again after 2 minutes, then every 5; until one works the last schedules stay, with when they were read.
-- It is **read only**. Nothing in the app or the battery is changed, and what HomePower sends to batteries does not depend
-  on it: control works as before, with or without the login.
+- **Edit** on a slot of the **Solarbank 4 E5000 Pro** changes its start, its end and its power. Times are on the hour or half
+  hour, and slots must not overlap; a slot that starts or ends where the changed one does moves with it, so no gap is left.
+  Days, the kind of slot, and adding or deleting slots stay in the app. The schedule is read again before a change is made, so
+  one made in the app since is not undone; then it is saved as the app saves it (Anker's cloud passes it on to the battery) and
+  read back. HomePower sees that the cloud has the change, not the battery's own answer, so look at the battery after the first.
+- The **X1's** slots cannot be changed from HomePower yet: change them in the app.
+- The **X1's rate plan** as entered in the app (super off-peak, off-peak, mid-peak and peak, with seasons, weekdays and weekends,
+  and prices) is shown under its slots, and each slot says which rates it runs in. HomePower plans with its own prices, not these.
+- Unless you press Edit and Save nothing in the app or the battery is changed, and what HomePower sends to batteries does not
+  depend on any of this: control works as before, with or without the login.
 - If the app has the battery in another mode (self-consumption, smart...), the Schedules tab says the schedule is not in
   use and the timelines show HomePower's plan.
 - On the X1 a charge slot's power is what it takes from the grid: any solar is charged on top of it.

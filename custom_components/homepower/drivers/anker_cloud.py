@@ -1,6 +1,6 @@
 """Anker's cloud, with the Anker app's login: reads the schedules set in the app (core/anker_app.py has the formats) (#554).
 
-Only the app's own read requests are made, nothing is changed. The password is sent encrypted (AES-256-CBC with a key agreed
+The app's own read requests, and when a slot is changed on the Schedules tab its save request (#613). The password is sent encrypted (AES-256-CBC with a key agreed
 by ECDH with Anker's public key), as the app does; the token got for it lasts about a month and is kept, so a restart of
 Home Assistant does not log in again. How to log in was worked out by the community's anker-solix-api (MIT)."""
 from __future__ import annotations
@@ -19,6 +19,7 @@ from ..core import anker_app as app
 
 TIMEOUT_S = 20
 TOKEN_SPARE_S = 3600
+SHOWN_TRIES, SHOWN_WAIT_S = 4, 2                           # a change saved is read back, until it shows
 ANKER_PUBLIC_KEY = ("04c5c00c4f8d1197cc7c3167c52bf7acb054d722f0ef08dcd7e0883236e0d72a38"
                     "68d9750cb47fa4619248f3d83f0f662671dadc6e2d31c2f41db0161651c7c076")
 REFUSED = {26108, 26156}                                   # the email address or password is wrong
@@ -124,7 +125,7 @@ class AnkerCloud:
             self.on_auth(self.auth)
 
     async def ask(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
-        """A read request: logged in first when there is no token, and once more when the one kept is refused."""
+        """A request: logged in first when there is no token, and once more when the one kept is refused."""
         fresh = not self.auth.get("token") or time.time() > _number(self.auth.get("expires")) - TOKEN_SPARE_S
         if fresh:
             await self.login()
@@ -142,9 +143,34 @@ class AnkerCloud:
         for s in found:
             try:
                 if s.x1:
-                    s.plan = app.x1_plan(await self.ask(app.X1_COMMAND, {"station_id": s.site_id, "accuracy": 5}))
-                else:            # scenario 2: the id is a site's; region 2: as the app sends it
-                    s.plan = app.solarbank_plan(await self.ask(app.EMS_MODE, {"identifier_id": s.site_id, "scenario_type": 2, "region_type": 2}))
+                    got = await self.ask(app.X1_COMMAND, {"station_id": s.site_id, "accuracy": 5})
+                    s.plan, s.rate_plan = app.x1_plan(got), got.get("utility_rate_plan")
+                else:
+                    await self._ems_mode(s)
             except app.AnkerNoPlan:                       # a site with no battery of these kinds (a charger...)
                 s.plan = None
         return found
+
+    async def _ems_mode(self, s: app.Site) -> dict[str, Any]:
+        # scenario 2: the id is a site's; region 2: as the app sends it
+        got = await self.ask(app.EMS_MODE, {"identifier_id": s.site_id, "scenario_type": 2, "region_type": 2})
+        s.plan = app.solarbank_plan(got)
+        return got
+
+    async def change_slot(self, s: app.Site, raw: dict[str, Any], max_w: int) -> None:
+        """Change one slot (app.change_slot) of the schedule as it is in the cloud now, and read it back. ValueError when it cannot be."""
+        now = await self._ems_mode(s)
+        if not s.editable:
+            raise ValueError("the Anker app no longer has this battery in its custom mode, so its schedule is not in use")
+        info = app.change_slot(now.get("custom_rate_plan_info"), raw, max_w)
+        want = app.solarbank_plan({**now, "custom_rate_plan_info": info})
+        if s.plan == want:
+            return                                        # (nothing to change)
+        await self.ask(app.SET_EMS_MODE, app.save_body(s.site_id, now, info))
+        for n in range(SHOWN_TRIES):
+            if n:
+                await asyncio.sleep(SHOWN_WAIT_S)
+            await self._ems_mode(s)
+            if s.plan == want:
+                return
+        raise app.AnkerError("Anker's cloud took the change but does not show it: check the schedule in the Anker app")

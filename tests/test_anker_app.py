@@ -63,13 +63,122 @@ def test_days_modes_and_damaged_rows():
 def test_kept_over_a_restart():
     import json
     found = [app.Site("s1", "Home", [("AE103", "SN")], app.solarbank_plan(E5000)), app.Site("s2", "House", [("A5102", "X")], app.x1_plan(X1)),
-             app.Site("s3", "Charger", [])]
+             app.Site("s3", "Charger", []), app.Site("s4", "Cabin", [("A5102", "Y")], None, RATES)]
     saved = json.loads(json.dumps(app.pack(found)))
     assert app.unpack(saved) == found
     good = saved[0]
+    assert app.unpack([{k: v for k, v in good.items() if k != "rates"}]) == found[:1]          # (saved before there were any)
     for bad in (None, 5, "x", [5], [{}], [{**good, "devices": [1]}], [{**good, "plan": {"mode": "custom", "days": [[]]}}],
                 [{**good, "plan": {"mode": "custom", "days": [[[60, 30, "charge", 1, None]]] * 7}}], [{**good, "plan": {"mode": "custom", "days": [[[0, 30]]] * 7}}]):
         assert app.unpack(bad) == []
+
+
+def rate(kind, day, a, b, buy, sell=None):
+    return {"id": 1, "buy": buy, "sell": sell, "energy_unit": "kWh", "start_time_period": a, "end_time_period": b, "peak_type": kind, "day_type": day}
+
+
+RATES = {"peak_sessions": [
+    {"name": "Season1", "start_time": "2026-11-01 00:00:00", "end_time": "2026-03-01 00:00:00", "type": 2, "peak_valley_prices": [
+        rate(4, 2, "07:00", "24:00", 0.28), rate(1, 2, "00:00", "07:00", "0.15"), rate(1, 1, "00:00", "07:00", "0.15"), rate(4, 1, "07:00", "24:00", 0.28)]},
+    {"name": "Season2", "start_time": "2026-04-01 00:00:00", "end_time": "2026-10-01 00:00:00", "peak_valley_prices": [
+        rate(2, 2, "00:00", "16:00", None, 0.1), rate(3, 1, "00:00", "24:00", "x", True), rate(9, 1, "00:00", "24:00", 1), rate(1, 3, "00:00", "24:00", 1),
+        rate(1, 2, "05:00", "04:00", 1), rate(1, 2, None, "04:00", 1), rate(1, 2, "01:00", "", 1), rate(None, 2, "01:00", "02:00", 1)]},
+    {"name": "bad months", "start_time": "2026-13-01", "end_time": None}, {"name": "one", "start_time": "2026-01-01", "end_time": None},
+    {"name": "empty", "start_time": "2026-01-01", "end_time": "2026-12-01", "peak_valley_prices": None}, 5], "nem_plan_info": None}
+
+
+def test_the_x1s_rate_plan():
+    winter, summer = app.rates_view(RATES, 12)
+    assert winter == {"name": "Season1", "from": 11, "to": 3, "now": True, "groups": [{"days": [0, 1, 2, 3, 4, 5, 6], "periods": [      # (over New Year)
+        {"start": "00:00", "end": "07:00", "rate": "super_off_peak", "buy": 0.15, "sell": None},
+        {"start": "07:00", "end": "24:00", "rate": "peak", "buy": 0.28, "sell": None}]}]}
+    assert summer["now"] is False and [(g["days"], [(p["rate"], p["buy"], p["sell"]) for p in g["periods"]]) for g in summer["groups"]] == [
+        ([0, 1, 2, 3, 4], [("off_peak", None, 0.1)]), ([5, 6], [("mid_peak", None, None)])]                  # day_type 2: weekdays
+    assert [[s["now"] for s in app.rates_view(RATES, m)] for m in (1, 3, 4, 10, 11)] == [[True, False], [True, False], [False, True], [False, True], [True, False]]
+    nan = {"peak_sessions": [{"start_time": "2026-01-01", "end_time": "2026-12-01", "peak_valley_prices": [rate(2, 1, "00:00", "24:00", float("nan"))]}]}
+    assert app.rates_view(nan, 5)[0]["groups"][0]["periods"][0]["buy"] is None
+    assert app.rates_view(None, 5) == [] and app.rates_view({"peak_sessions": 3}, 5) == []
+
+
+WEEK = [0, 1, 2, 3, 4, 5, 6]
+
+
+def change(a, b, power=None, was=("02:00", "07:30", "charge", 1550), days=WEEK):
+    return {"days": days, "start": a, "end": b, "power_w": power, "was": dict(zip(("start", "end", "mode", "power_w"), was))}
+
+
+def test_a_slot_changed():
+    info = E5000["custom_rate_plan_info"]
+
+    def got(*a, **kw):
+        new = app.change_slot(info, change(*a, **kw), 2500)
+        return [(r["charging_type"], r["start_time"], r["end_time"], r["power"]) for r in new["custom_data_list"][0]["ranges"]]
+    # the slots on each side move with it; everything else is as it came
+    assert got("01:30", "05:00", 1200) == [(1, "00:00", "01:30", 1000), (1, "01:30", "05:00", 1200), (0, "05:00", "24:00", 0)]
+    new = app.change_slot(info, change("02:00", "07:30", 2500), 2500)
+    assert new["is_smart_plug"] == 0 and new["custom_data_list"][0]["week"] == ALL and new["custom_data_list"][0]["index"] == 1
+    assert info["custom_data_list"][0]["ranges"][1]["power"] == 1550, "what was read is not touched"
+    # the rest of the day: 00:00 is the end of the day, and it has no power to set
+    assert got("08:00", "00:00", 900, was=("07:30", "24:00", "idle", 0)) == [(1, "00:00", "02:00", 1000), (1, "02:00", "08:00", 1550), (0, "08:00", "24:00", 0)]
+    for args, kw, why in ((("02:15", "07:30", 9), {}, "half hour"), (("02:00", "07:45", 9), {}, "half hour"), (("x", "07:30", 9), {}, "a start"), (("02:00", "", 9), {}, "a start"),
+                          (("07:30", "02:00", 9), {}, "after the start"), (("02:00", "02:00", 9), {}, "after the start"),
+                          (("02:00", "07:30", 0), {}, "from 1 to 2500"), (("02:00", "07:30", 2501), {}, "from 1 to 2500"), (("02:00", "07:30"), {}, "from 1 to 2500"),
+                          (("00:00", "07:30", 9), {}, "overlap"), (("02:00", "00:00", 9), {}, "overlap"),
+                          (("02:00", "07:00", 9), {"was": ("02:00", "07:30", "charge", 1500)}, "changed in the Anker app"),
+                          (("02:00", "07:00", 9), {"days": [0, 1]}, "changed in the Anker app")):
+        with pytest.raises(ValueError, match=why):
+            app.change_slot(info, change(*args, **kw), 2500)
+    # weekdays and weekends apart: only the days asked for; a gap left by the app stays one, but nothing may overlap across it
+    apart = {"custom_data_list": [{"week": [1, 2, 3, 4, 5], "ranges": [rng(1, "01:00", "02:00", 900), rng(0, "17:00", "19:00", 800), "junk", rng(1, "x", "y", 1)]},
+                                  {"week": [6, 0], "ranges": [rng(1, "01:00", "02:00", 900)]}, {"week": None, "ranges": [rng(1, "01:00", "02:00", 900)]}]}
+    new = app.change_slot(apart, change("00:30", "03:00", 700, was=("01:00", "02:00", "charge", 900), days=[5, 6]), 2500)["custom_data_list"]
+    assert new[0] == apart["custom_data_list"][0] and new[1]["ranges"] == [rng(1, "00:30", "03:00", 700)]
+    with pytest.raises(ValueError, match="overlap"):
+        app.change_slot(apart, change("01:00", "17:30", 700, was=("01:00", "02:00", "charge", 900), days=[0, 1, 2, 3, 4]), 2500)
+    with pytest.raises(ValueError, match="changed in the Anker app"):            # (one of the days no longer has it)
+        app.change_slot(apart, change("17:00", "20:00", 700, was=("17:00", "19:00", "discharge", 800)), 2500)
+    with pytest.raises(ValueError, match="changed in the Anker app"):
+        app.change_slot(None, change("02:00", "03:00", 700), 2500)
+
+
+def test_a_change_is_saved_and_read_back(monkeypatch):
+    waits = []
+
+    async def sleep(s):
+        waits.append(s)
+    monkeypatch.setattr(A.asyncio, "sleep", sleep)
+
+    def site(model="AE103"):
+        return happ.Site("s1", "Home", [(model, "SN")])
+    auth = {"token": "t", "gtoken": "g", "expires": time.time() + 9e6}
+    new = {**E5000, "custom_rate_plan_info": happ.change_slot(E5000["custom_rate_plan_info"], change("02:00", "06:00", 900), 2500)}
+
+    async def go(*answers, what=None, s=None):
+        ses, s = Session(*answers), s or site()
+        waits.clear()
+        await A.AnkerCloud(ses, "m", "p", auth=dict(auth)).change_slot(s, what or change("02:00", "06:00", 900), 2500)
+        return ses, s
+
+    async def run():
+        full = {**E5000, "sub_mode": {"battery_reserve": 5}, "is_off_grid": False, "use_time": None}
+        ses, s = await go(ok(full), ok({}), ok(E5000), ok(new))
+        assert [u.rsplit("/", 1)[1] for u, _ in ses.asked] == ["get_ems_mode", "set_ems_mode", "get_ems_mode", "get_ems_mode"] and waits == [A.SHOWN_WAIT_S]
+        assert ses.asked[1][1]["json"] == {"identifier_id": "s1", "scenario_type": 2, "region_type": 2, "mode_type": 3, "is_off_grid": False,
+            "sub_mode": {"battery_reserve": 5}, "battery_reserve": 5, "use_time": [], "custom_rate_plan_info": new["custom_rate_plan_info"],
+            "last_mode_type": 3, "enable_notify_device": True}
+        assert s.plan == happ.solarbank_plan(new)
+        # nothing changed: nothing sent
+        ses, _ = await go(ok(E5000), what=change("02:00", "07:30", 1550))
+        assert len(ses.asked) == 1
+        # in another mode by now, or another model: nothing sent
+        for got, s in (({**E5000, "mode_type": 1}, site()), (E5000, site("AE1X0"))):
+            with pytest.raises(ValueError, match="custom mode"):
+                await go(ok(got), s=s)
+        # taken, but never shown
+        with pytest.raises(happ.AnkerError, match="does not show it"):
+            await go(ok(E5000), ok({}), *[ok(E5000)] * A.SHOWN_TRIES)
+        assert len(waits) == A.SHOWN_TRIES - 1
+    asyncio.run(run())
 
 
 def test_the_next_24_hours():

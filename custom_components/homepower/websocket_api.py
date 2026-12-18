@@ -93,7 +93,7 @@ def async_register(hass: HomeAssistant) -> None:
                 ws_save_meter, ws_delete_meter, ws_probe_meter, ws_shelly_meters, ws_found_meters,
                 ws_save_socket, ws_delete_socket, ws_socket_candidates,
                 ws_ihd, ws_glow_save, ws_glow_remove, ws_glow_action, ws_glow_takeover, ws_hw_save, ws_hw_pair, ws_hw_remove, ws_octo_save, ws_octo_remove, ws_n3_save, ws_n3_remove, ws_tibber_save, ws_tibber_remove, ws_geo_save, ws_geo_remove,
-                ws_anker_save, ws_anker_refresh, ws_anker_remove, ws_ecoflow_app_save, ws_ecoflow_app_refresh, ws_ecoflow_app_remove,
+                ws_anker_save, ws_anker_refresh, ws_anker_slot, ws_anker_remove, ws_ecoflow_app_save, ws_ecoflow_app_refresh, ws_ecoflow_app_remove,
                 ws_ecoflow_app_task):
         websocket_api.async_register_command(hass, cmd)
 
@@ -846,6 +846,22 @@ async def ws_anker_save(hass: HomeAssistant, msg: dict[str, Any]) -> Any:
 @_guard
 async def ws_anker_refresh(hass: HomeAssistant, msg: dict[str, Any]) -> Any:
     return await _mgr(hass).refresh_anker()
+
+
+_HM = vol.All(str, vol.Length(max=5))
+
+
+@websocket_api.websocket_command({vol.Required("type"): "homepower/anker/slot", vol.Required("key"): vol.All(str, vol.Length(max=80)),
+                                  vol.Required("days"): vol.All([vol.All(int, vol.Range(min=0, max=6))], vol.Length(min=1, max=7)),
+                                  vol.Required("was"): {vol.Required("start"): _HM, vol.Required("end"): _HM, vol.Required("mode"): vol.All(str, vol.Length(max=12)),
+                                                        vol.Required("power_w"): int},
+                                  vol.Required("start"): _HM, vol.Required("end"): _HM, vol.Optional("power_w"): vol.Any(None, int)})
+@websocket_api.require_admin
+@websocket_api.async_response
+@_guard
+async def ws_anker_slot(hass: HomeAssistant, msg: dict[str, Any]) -> Any:
+    """Change one slot of the Anker app's schedule on an E5000 Pro (checked first: slots must not overlap) (#613)."""
+    return await _mgr(hass).set_anker_slot({k: msg.get(k) for k in ("key", "days", "was", "start", "end", "power_w")})
 
 
 @websocket_api.websocket_command({vol.Required("type"): "homepower/anker/remove"})

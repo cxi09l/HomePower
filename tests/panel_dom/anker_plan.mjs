@@ -86,6 +86,37 @@ const own = (n) => $$(".tl .row")[n].querySelectorAll(".seg").length;
 check(own(0) === 0 && today(0).length === 2 && own(1) === 1 && today(1).length === 2 && $$(".card.sch").length === 6, "a schedule of HomePower's: on the timeline only where HomePower controls the battery, over the app's");
 el.data.schedules = []; el._render();
 
+// ---- Edit on a slot (#613): where HomePower can save it; the X1's rates (#615)
+check(!$('[data-act="anker-edit"]') && !$("[data-rates]"), "no Edit where the schedule can only be changed in the app, and no rate plan where there is none");
+const per = (start, end, rate, buy = null, sell = null) => ({ start, end, rate, buy, sell });
+const rates = [{ name: "Win <b>", from: 1, to: 12, now: true, groups: [{ days: [0, 1, 2, 3, 4], periods: [per("00:00", "07:00", "super_off_peak", 0.15), per("07:00", "24:00", "peak", 0.28, 0.1)] }, { days: [5, 6], periods: [per("00:00", "24:00", "off_peak")] }] },
+  { name: "Other", from: 4, to: 9, now: false, groups: [{ days: [0, 1, 2, 3, 4, 5, 6], periods: [per("00:00", "24:00", "mid_peak")] }] }];
+const weekdays = [{ days: [0, 1, 2, 3, 4], slots }];
+set({ ...read, batteries: { [d0.device_id]: { ...plan, week: weekdays, rates }, ctl: { ...plan, x1: false, editable: true, key: "ctl", rates: [] } }, others: [{ ...plan, editable: true, key: "#1", week: weekdays }] });
+const rc = $("[data-rates]").textContent.replace(/\s+/g, " ");
+check($$("[data-rates]").length === 1 && /Win <b> all year/.test(rc) && /Other April – September \(not in use now\)/.test(rc) && /Monday to Friday ?00:00 – 07:00 Super off-peak, buy .?0.15 per kWh ?07:00 – 24:00 Peak, buy .?0.28 per kWh, sell .?0.1 per kWh/.test(rc)
+  && /Saturday and Sunday ?00:00 – 24:00 Off-peak ?Other/.test(rc) && /Every day ?00:00 – 24:00 Mid-peak/.test(rc), "the X1's rate plan: seasons, days, types and prices");
+const c2 = $$(".card.sch").map((c) => c.textContent.replace(/\s+/g, " "));
+check(/rate: Super off-peak, Peak/.test(c2[0]) && /rate: Peak/.test(c2[1]) && !/Super/.test(c2[1]) && !/Off-peak|Mid-peak/.test(c2.join()) && !/rate:/.test(c2[2]), "each slot says the rates it runs in, on its days and in this season");
+check($$('[data-act="anker-edit"]').length === 4 && !$$(".card.sch")[0].querySelector('[data-act="anker-edit"]'), "Edit on the slots HomePower can save, not on the X1's");
+await click('[data-act="anker-edit"][data-key="ctl"][data-index="0"]');
+check($("#anker-start").value === "00:00" && $("#anker-end").value === "07:30" && $("#anker-power").value === "2490" && /Charge, Every day/.test($(".modal").textContent), "the form has the slot as it is");
+$("#anker-end").value = "06:30"; $("#anker-power").value = "1800.4"; refuse = "slots must not overlap";
+await click('[data-act="anker-slot-save"]');
+check($("#m-err").textContent === refuse && !!$("#anker-end") && !$('[data-act="anker-slot-save"]').disabled, "refused: said in the form, which stays open");
+refuse = null;
+await click('[data-act="anker-slot-save"]');
+const chg = sent.filter((m) => m.type === "homepower/anker/slot").pop();
+check(JSON.stringify(chg) === JSON.stringify({ type: "homepower/anker/slot", key: "ctl", days: [0, 1, 2, 3, 4, 5, 6], was: { start: "00:00", end: "07:30", mode: "charge", power_w: 2490 }, start: "00:00", end: "06:30", power_w: 1800 }) && !$("#anker-end"), "sent with the slot as it was; the form closes");
+set({ ...read, others: [{ ...plan, editable: true, key: "#1", week: weekdays }] });
+await click('[data-act="anker-edit"][data-key="#1"][data-index="1"]');
+check($("#anker-end").value === "00:00" && !$("#anker-power") && /Mon/.test($(".modal").textContent), "the rest of the day: no power to set, and 24:00 as 00:00");
+await click('[data-act="anker-slot-save"]');
+check(sent.filter((m) => m.type === "homepower/anker/slot").pop().power_w === null, "and none is sent");
+el._ankerSlotModal("nope", 0, 0); el._ankerSlotModal("#1", 9, 0); el._ankerSlotModal("#1", 0, 9);
+check(!$("#anker-start"), "a slot gone meanwhile: no form");
+set(read);
+
 // ---- the Plan tab
 await tab("plan");
 check(!$('[data-act^="anker-"]') && !/Schedules set in the Anker app/.test(text()), "the Plan tab: no buttons and no list");
