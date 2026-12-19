@@ -26,9 +26,9 @@ CASES = {
 }
 
 
-async def start(saved):
+async def start(saved, options=None):
     tmp = tempfile.mkdtemp(); hass = HomeAssistant(tmp); hass.config.config_dir = tmp
-    entry = ConfigEntry(data={}, disabled_by=None, discovery_keys={}, domain="homepower", entry_id="e1", minor_version=1, options={},
+    entry = ConfigEntry(data={}, disabled_by=None, discovery_keys={}, domain="homepower", entry_id="e1", minor_version=1, options=options or {},
                         pref_disable_new_entities=False, pref_disable_polling=False, source="user", subentries_data=[],
                         title="HomePower", unique_id="homepower", version=1)
     mgr = HomePowerManager(hass)
@@ -51,6 +51,37 @@ async def main():
             print("FAIL", name, "->", repr(err))
             raise
         print("ok  ", name, "| safe =", mgr.safe, "| rates =", coord.rate_learner.rates)
+
+    # random damage: junk in any of the saved fields, and in the settings (#647, #648, #649): it starts and runs a cycle every time
+    import random
+    from custom_components.homepower.core.settings import DEFAULTS
+    rnd = random.Random(1)
+    fields = ["advice", "appliances", "availability", "away", "backup", "capacity", "charge_rates", "confirmed", "daily", "divert_on", "ecoflow_orig",
+              "energy", "event_state", "firmware", "forced", "forecast_days", "grid_events", "health", "hw_report", "hw_tokens", "ihd", "ledger",
+              "ledger_stores", "overrides", "own_check", "paused", "plan_log", "profile", "pv_health", "pv_seen", "register_notes", "safe", "scenes",
+              "setup_dismissed", "shadow", "socket_log", "solar_forecast", "suppressed", "tests", "traces", "trend", "trials", "usage",
+              "warranty_seeded", "weather", "schedules", "goals", "meters", "sockets"]
+    keys = ["2026-12-19", "2026-12", "e", "days", "pv", "load", "import", "export", "soc", "rates", "in", "out", "cost", "kwh", "totals", "w", "t",
+            "at", "since", "temps", "model", "k", "r", "mode", "until", "start", "end", "did", "name", "id", "device_ids", "0", "glow", "auth"]
+    junk = [None, 0, -1, 1.5, float("nan"), float("inf"), "", "x", "12", "2026-12-19", "2026-12-19T10:00:00+00:00", True, 10**30, [], {}]
+
+    def j(d=0):
+        r = rnd.random()
+        if d < 4 and r < .4:
+            return {rnd.choice(keys): j(d + 1) for _ in range(rnd.randint(0, 5))}
+        if d < 4 and r < .55:
+            return [j(d + 1) for _ in range(rnd.randint(0, 48 if d == 2 else 4))]
+        return rnd.choice(junk)
+    import custom_components.homepower.manager as M
+    M.async_get_clientsession = lambda hass: None       # (no network in the test Home Assistant: the battery's reads just fail)
+    good = {**GOOD_DEVICE, "kind": "ecoflow_stream_ultra_x", "capacity_wh": 5000, "max_charge_w": 2000, "max_discharge_w": 800, "min_soc": 10}
+    for _ in range(120):
+        saved = {"devices": [good], **{k: j(1) for k in rnd.sample(fields, rnd.randint(1, 12))}}
+        options = {k: rnd.choice(junk + ["25:00", "false"]) for k in rnd.sample(list(DEFAULTS), rnd.randint(0, 4))}
+        mgr, coord = await start(saved, options)
+        assert mgr.devices and coord.adapters, saved
+        await coord._async_update_data()
+    print("ok   120 randomly damaged saved states and settings: each starts and runs a cycle")
     print("E2E9 OK")
 
 
