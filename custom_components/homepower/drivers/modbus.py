@@ -175,6 +175,13 @@ class ModbusTcpClient:
                     self.reply_s = time.monotonic() - sent
                     self._slow = self.reply_s > self.timeout
                     break
+                except asyncio.CancelledError:
+                    # Cut off mid-request (a read stopped by its time limit, an unload): its reply may still come, or be half
+                    # read, so the connection is not used again; the next request starts on a fresh one (#641)
+                    if self._w is not None:
+                        self._w.close()
+                    self._r = self._w = None
+                    raise
                 except (OSError, asyncio.TimeoutError, asyncio.IncompleteReadError) as err:
                     last, body = err, None
                     if isinstance(err, _BadReply):
