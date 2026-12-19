@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import datetime, timedelta
 
+from .clock import later
+
 GREEN_SHARE = 1 / 3          # "greener": in the lowest third of the coming day's carbon intensity
 SURPLUS_W = 300.0            # solar counted as spare: exporting at least this much (or solar above the house's use by it)
 
@@ -19,7 +21,7 @@ def next_cheap(now: datetime, cheap_at: Callable[[datetime], bool | None], hours
     t = _half_hour(now)
     was = cheap_at(t)
     for _ in range(hours * 2):
-        t += timedelta(minutes=30)
+        t = later(t, timedelta(minutes=30))      # (real time: on the wall clock a clock change gave an hour that never happens)
         c = cheap_at(t)
         if c and not was:
             return t
@@ -33,7 +35,7 @@ def green_now(intensity_at: Callable[[datetime], float | None], now: datetime) -
     if here is None:
         return None
     t = _half_hour(now)
-    ahead = [v for i in range(48) if (v := intensity_at(t + timedelta(minutes=30 * i))) is not None]
+    ahead = [v for i in range(48) if (v := intensity_at(later(t, timedelta(minutes=30 * i)))) is not None]
     if len(ahead) < 8:
         return None
     ahead.sort()

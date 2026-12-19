@@ -68,3 +68,17 @@ def test_the_next_cheap_window_end_is_the_one_under_way_or_the_next():
     # seconds before the start: still the coming one
     assert r.next_cheap_end(datetime(2026, 12, 6, 23, 29, 59, tzinfo=LON)) == datetime(2026, 12, 7, 7, 30, tzinfo=LON)
     assert RateTable(peak=0.3).next_cheap_end(datetime(2026, 12, 6, 18, 0, tzinfo=LON)) is None
+
+
+def test_the_next_cheap_start_and_the_greener_hours_step_in_real_time_across_a_clock_change():
+    from core.goodtime import green_now, next_cheap
+    # the night the clocks go back has 01:00-02:00 twice: stepping on the wall clock skipped the second one, so a cheap period
+    # starting in it was found an hour late
+    now = datetime(2026, 10, 24, 12, 0, tzinfo=LON)
+    soon = datetime(2026, 10, 25, 1, 0, tzinfo=UTC)                    # 01:00 GMT, the second 01:00
+    got = next_cheap(now, lambda t: t.astimezone(UTC) >= soon)
+    assert got is not None and got.astimezone(UTC) == soon
+    seen = []
+    assert green_now(lambda t: seen.append(t.astimezone(UTC)) or 100.0, now) is True
+    steps = {(b - a).total_seconds() for a, b in zip(seen[1:], seen[2:])}
+    assert steps == {1800.0}                       # every half-hour of the coming day, the extra autumn hour included
