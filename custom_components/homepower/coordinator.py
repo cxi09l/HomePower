@@ -33,7 +33,7 @@ from .core.weather import ColdModel, TempLog
 from .core.sanity import ChargeWatch, CommandBudget, RateLearner, next_unconfirmed
 from .core.reconcile import Decision, decide, materially_different
 from .core.schedule import ScheduleEntry
-from .core.settings import AppSettings, build as build_settings
+from .core.settings import AppSettings, build as build_settings, damaged as damaged_settings
 from .core.solar_forecast import SolarForecastLog
 from .coord_base import (  # noqa: F401 - shared names, also re-exported from coordinator.py
     _LOGGER, READ_TIMEOUT_S, HANDBACK_TIMEOUT_S, APPLY_TIMEOUT_S, PERSIST_EVERY_S, TARIFF_REFRESH_S,
@@ -73,6 +73,7 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
         self.manager = manager
         self.adapters, self.schedules, self.goals = adapters, schedules, goals
         self.settings: AppSettings = build_settings({**config_entry.data, **config_entry.options})
+        self._say_damaged({**config_entry.data, **config_entry.options})
         manager.set_live(self.settings.ecoflow_live)
         self.overrides: dict[str, tuple[Desired, datetime]] = self._load_overrides(getattr(manager, "overrides_data", None))   # manual "charge now" etc.: kept over a restart
         self.testing: set[str] = set()                              # batteries under a control test
@@ -254,10 +255,17 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
             self._retry_handback.discard(did)
         self.manager.on_forced_change(set(self._forced_ids))
 
+    @staticmethod
+    def _say_damaged(cfg: dict[str, Any]) -> None:
+        """A stored setting that cannot be used: left at its default, and said (#647)."""
+        if bad := damaged_settings(cfg):
+            _LOGGER.warning("these saved settings cannot be used and are left at their defaults until saved again: %s", ", ".join(bad))
+
     def apply_settings(self, cfg: dict[str, Any]) -> None:
         """Apply changed global settings in place (no integration reload)."""
         was, cal, region = self.settings.voice, self.settings.outage_calendar, self.settings.octopus_region
         self.settings = build_settings(cfg)
+        self._say_damaged(cfg)
         if self.settings.outage_calendar != cal:
             self._advice_weather_at = -1e18          # another calendar of power cuts: read at the next cycle, not in an hour
         if self.settings.octopus_region != region:

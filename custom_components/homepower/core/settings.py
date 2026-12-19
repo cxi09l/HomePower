@@ -527,7 +527,31 @@ def _int_or(v: Any, default: int) -> int:
     return default if v in (None, "") else int(v)
 
 
+def damaged(cfg: dict[str, Any]) -> list[str]:
+    """Stored settings that cannot be used (a hand-edited or damaged file, a value from a much older version): each is left
+    at its default by build(), rather than Home Assistant failing to load HomePower at all (#647)."""
+    out = []
+    for k, v in cfg.items():
+        if k in DEFAULTS and v != DEFAULTS[k]:
+            try:
+                _build({k: v})
+            except Exception:  # noqa: BLE001 - any failure: this one value cannot be used
+                out.append(k)
+    return sorted(out)
+
+
 def build(cfg: dict[str, Any]) -> AppSettings:
+    try:
+        return _build(cfg)
+    except Exception:  # noqa: BLE001 - see damaged(): the rest of the settings still apply
+        bad = set(damaged(cfg))
+        try:
+            return _build({k: v for k, v in cfg.items() if k not in bad})
+        except Exception:  # noqa: BLE001 - damaged only together: the defaults, never no HomePower at all
+            return _build({})
+
+
+def _build(cfg: dict[str, Any]) -> AppSettings:
     c = {**DEFAULTS, **{k: v for k, v in cfg.items() if k in DEFAULTS}}
     eng = EngineSettings(
         charge_cap_w=c["total_charge_limit_w"] or None, discharge_cap_w=c["total_discharge_limit_w"] or None,

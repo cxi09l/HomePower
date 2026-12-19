@@ -897,3 +897,13 @@ def test_a_diverted_load_that_cannot_be_switched_off_while_stopping_stays_rememb
     assert c.diverter.on and c.manager.divert_on == "switch.immersion"
     c.diverter.on = False
     asyncio.run(c._release_diverter())                              # nothing on: nothing to do
+
+
+def test_a_damaged_saved_setting_is_said_and_left_at_its_default(caplog):
+    # a hand-edited or damaged stored setting must not stop HomePower loading: it is left at its default, and said (#647)
+    import logging
+    with caplog.at_level(logging.WARNING):
+        Coord._say_damaged({"offline_after_min": "x", "import_limit_w": 4000})
+        Coord._say_damaged({"import_limit_w": 4000})
+    said = [r.getMessage() for r in caplog.records]
+    assert said == ["these saved settings cannot be used and are left at their defaults until saved again: offline_after_min"], said
