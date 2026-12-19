@@ -647,7 +647,9 @@ class PlanLog:
             for did, r in (devs.items() if isinstance(devs, dict) and is_day(day) else ()):
                 try:
                     if all(len(r[k]) == 48 for k in ("ps", "pn", "as", "an")):
-                        self.days.setdefault(day, {})[did] = {k: [float(x) for x in r[k]] for k in ("ps", "pn", "as", "an")}
+                        rows = {k: [float(x) for x in r[k]] for k in ("ps", "pn", "as", "an")}
+                        if all(x == x and abs(x) != float("inf") for v in rows.values() for x in v):
+                            self.days.setdefault(day, {})[did] = rows     # (a NaN would fail the chart's rounding for good)
                 except (KeyError, TypeError, ValueError):
                     continue                                    # a damaged day is dropped, never fatal
 
