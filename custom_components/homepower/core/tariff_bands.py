@@ -75,3 +75,42 @@ def bands(samples: list[tuple[datetime, float | None]], now: datetime, tz: tzinf
         out["levels"].append({"price": price, "windows": _windows(slots, price), "hours": n / 2,
                               "last_began": None if began is None else began.isoformat()})
     return out
+
+
+def from_slots(slots: list[float | None]) -> dict[str, Any] | None:
+    """Bands from a day's 48 half-hour prices given outright (a battery's rate plan as set in its app, #636), in the form
+    bands() gives; None when no half-hour has a price."""
+    known = [p for p in slots if p is not None]
+    if not known:
+        return None
+    prices = sorted(set(known))
+    return {"known_slots": len(known), "varies": len(prices) > MAX_LEVELS,
+            "levels": [{"price": p, "windows": _windows(slots, p), "hours": known.count(p) / 2} for p in prices]}
+
+
+def as_tariff(found: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The bands as a tariff to plan with (#612): "offpeak" (the cheapest level's price) and "cheap_windows" (its times),
+    "peak" (the dearer levels' price, weighted by their hours) and, with three levels or more (Flux, Cosy), "dear" and
+    "dear_windows": the dearest level in its own hours, kept out of the standard rate (#421). Main units. None while the
+    price follows the market or one level alone is known (a flat tariff: the price now is the price)."""
+    if not isinstance(found, dict) or found.get("varies"):
+        return None
+    levels = [x for x in found.get("levels") or [] if isinstance(x, dict) and isinstance(x.get("price"), (int, float))
+              and not isinstance(x.get("price"), bool)]
+    if len(levels) < 2:
+        return None
+
+    def wins(x: dict[str, Any]) -> list[tuple[str, str]]:
+        return [(str(w[0]), str(w[1])) for w in x.get("windows") or [] if isinstance(w, (list, tuple)) and len(w) == 2]
+
+    low = min(levels, key=lambda x: x["price"])
+    dear = [x for x in levels if x is not low]
+    top_level: dict[str, Any] | None = None
+    if len(dear) >= 2:
+        hi = max(dear, key=lambda x: x["price"])
+        if wins(hi):
+            top_level, dear = hi, [x for x in dear if x is not hi]
+    hours = sum(float(x.get("hours") or 0) for x in dear)
+    peak = sum(x["price"] * float(x.get("hours") or 0) for x in dear) / hours if hours > 0 else max(x["price"] for x in dear)
+    return {"offpeak": round(float(low["price"]), 4), "cheap_windows": wins(low), "peak": round(peak, 4),
+            "dear": round(float(top_level["price"]), 4) if top_level else None, "dear_windows": wins(top_level) if top_level else []}

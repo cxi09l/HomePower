@@ -34,7 +34,8 @@ const server = http.createServer((req, res) => {
   requests.push({ path: url.pathname, query: url.search });
   if (url.pathname === "/") {
     res.writeHead(200, { "content-type": types[".html"] });
-    return res.end(`<!doctype html><html><body style="margin:0;background:#fff"><script type="module">
+    return res.end(`<!doctype html><html><head><style>/* Home Assistant's default light theme, as the panel finds it there (without it a dialog has no background in the screenshots) */
+      :root{--card-background-color:#fff;--primary-background-color:#fafafa;--secondary-background-color:#e5e5e5;--primary-text-color:#212121;--secondary-text-color:#727272;--primary-color:#03a9f4;--divider-color:rgba(0,0,0,.12)}</style></head><body style="margin:0;background:#fff"><script type="module">
       window.__calls = [];
       const get = ${JSON.stringify(payload.get)}, diag = ${JSON.stringify(payload.diag)}, preview = ${JSON.stringify(payload.preview)}, tariffs = ${JSON.stringify(payload.tariffs)};
       const reply = (m) => ({ "homepower/get": get, "homepower/diagnostics": diag, "homepower/preview": preview, "homepower/tariffs/compare": tariffs, "homepower/backups": { backups: [] } }[m.type] ?? {});
@@ -204,6 +205,41 @@ for (const tab of tabs) {
     .map((e) => `${e.tagName} [${(e.textContent || "").trim().slice(0, 30)}]`).slice(0, 6).join(" | ")));
   must(`phone, tab ${tab}: renders and fits the width`, info.cards > 0 && !info.overflowX && !info.wide.length, JSON.stringify({ overflowX: info.overflowX, wide: info.wide }));
   await page.screenshot({ path: path.join(SHOTS, `phone-${tab}.png`), fullPage: true });
+}
+
+// the Anker app's schedule editor (#618) on a phone: every slot's fields fit the width, for an E5000 Pro and an X1
+for (const x1 of [false, true]) {
+  const fit = await page.evaluate((x1) => {
+    const p = window.__panel, slots = [{ start: "00:00", end: "07:30", mode: "charge", power_w: 2490, soc: x1 ? 98 : null }, { start: "07:30", end: "24:00", mode: "auto", power_w: 0, soc: null }];
+    p.live = { ...p.live, anker_app: { login: true, batteries: { [p.data.devices[0].device_id]: { key: "k", x1, mode: "custom", custom: true, editable: true, week: [{ days: [0, 1, 2, 3, 4, 5, 6], slots }], segments: [] } }, others: [] } };
+    p._ankerEdit(p.data.devices[0].device_id);
+    const m = p.shadowRoot.querySelector(".modal"), over = [...m.querySelectorAll("input, select, button")].filter((e) => e.getBoundingClientRect().right > Math.min(window.innerWidth, m.getBoundingClientRect().right) + 2);
+    return { n: m.querySelectorAll('input[type="time"]').length, over: over.map((e) => e.id || e.textContent.trim()).slice(0, 4) };
+  }, x1);
+  await page.locator(".modal").first().screenshot({ path: path.join(SHOTS, `phone-anker-editor${x1 ? "-x1" : ""}.png`) });
+  must(`phone, the Anker schedule editor${x1 ? " (X1)" : ""}: every field fits`, fit.n === 4 && !fit.over.length, JSON.stringify(fit));
+  // a slot's kind changed far down the form: drawn again where it was, the same field focused (#625)
+  const kept = await page.evaluate(() => {
+    const p = window.__panel, r = p.shadowRoot, box = r.querySelector("#modal .overlay"), sel = r.getElementById("aw-0-1-mode");
+    box.scrollTop = box.scrollHeight; const top = box.scrollTop;
+    sel.focus(); sel.value = "charge"; sel.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
+    const now = r.querySelector("#modal .overlay");
+    return { top, after: now.scrollTop, fresh: now !== box, focus: r.activeElement && r.activeElement.id, power: !r.getElementById("aw-0-1-power").disabled };
+  });
+  must(`phone, the Anker schedule editor${x1 ? " (X1)" : ""}: drawn again in place`, kept.fresh && kept.power && kept.top > 0 && Math.abs(kept.after - kept.top) < 2 && kept.focus === "aw-0-1-mode", JSON.stringify(kept));
+  await page.evaluate(() => window.__panel._closeModal());
+}
+await page.setViewportSize({ width: 1280, height: 900 });                      // on a computer a slot's fields share one line
+for (const x1 of [false, true]) {
+  const tops = await page.evaluate((x1) => {
+    const p = window.__panel, k = p.data.devices[0].device_id, b = p.live.anker_app.batteries[k];
+    p.live = { ...p.live, anker_app: { ...p.live.anker_app, batteries: { [k]: { ...b, x1 } } } };
+    p._ankerEdit(k);
+    return [...p.shadowRoot.querySelector(".aw-row").querySelectorAll("input, select, button")].map((e) => Math.round(e.getBoundingClientRect().bottom));
+  }, x1);
+  await page.locator(".modal").first().screenshot({ path: path.join(SHOTS, `anker-editor${x1 ? "-x1" : ""}.png`) });
+  must(`the Anker schedule editor${x1 ? " (X1)" : ""} on a computer: a slot on one line`, tops.length === (x1 ? 6 : 5) && Math.max(...tops) - Math.min(...tops) < 30, JSON.stringify(tops));
+  await page.evaluate(() => window.__panel._closeModal());
 }
 
 // an update while the page is open: Home Assistant loads the panel again under its new ?v= tag; nothing may throw

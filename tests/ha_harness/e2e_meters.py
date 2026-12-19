@@ -562,6 +562,69 @@ async def main():
     coord.set_meters([(m, s_) for m, s_ in mgr.build_meters() if m["meter_id"] == "shed"])
     await coord._read_meters()
     assert coord._grid_w({}) is None or "smart meter" not in coord.grid_source
+    # a meter the comparison of grid readings found not to measure the whole house is not the grid (#630): the user's Anker
+    # meter clamped on the house's circuits read the house's use, which the house figure then counted twice
+    coord.set_meters(mgr.build_meters())
+    await coord._read_meters()
+    assert coord._grid_w({}) is not None and coord.grid_source_key == "meter.house", coord.grid_source_key
+    saved = coord.__dict__.get("_grid_samples")
+    try:
+        coord._grid_meters_off = set()
+        coord._grid_samples = [(base + i, {"meter.house": 700.0, "bat.x": 0.0, "meter.other": 5.0}) for i in range(5)]
+        assert coord._meters_not_whole_house() == {"house"}
+        coord._grid_w({})
+        assert coord.grid_source_key != "meter.house", coord.grid_source_key
+        assert "leaves it out of the grid reading" in next(x["verdict"] for x in coord.grid_compare()["sources"] if x["key"] == "meter.house")
+        # found by three readings agreeing: holds only while they do (one set not to measure the house: two left, kept, #633)
+        coord._grid_samples = [(base + i, {"meter.house": 700.0, "bat.x": 0.0}) for i in range(5)]
+        assert coord._meters_not_whole_house() == set()
+        # found against the Glow display: holds after it goes quiet for over the hour, until it is heard again
+        coord._grid_samples = [(base + i, {"meter.house": 700.0, "bat.x": 0.0, "glow": 3.0}) for i in range(5)]
+        assert coord._meters_not_whole_house() == {"house"}
+        coord._grid_samples = [(base + i, {"meter.house": 700.0, "bat.x": 0.0}) for i in range(5)]
+        assert coord._meters_not_whole_house() == {"house"}
+        coord._grid_samples = []
+        assert coord._meters_not_whole_house() == {"house"}
+        coord._grid_w({})
+        assert coord.grid_source_key != "meter.house", coord.grid_source_key
+        coord._grid_samples = [(base + i, {"meter.house": 5.0, "glow": 3.0}) for i in range(5)]      # the Glow agrees with it now
+        assert coord._meters_not_whole_house() == set()
+        coord._grid_samples = []
+        assert coord._meters_not_whole_house() == set()
+        assert not any("leaves it out" in x["verdict"] for x in coord.grid_compare()["sources"])
+        # the user's house: an X1, the meter wired to it and a meter on the house's circuits, the Glow quiet since the start
+        coord._grid_samples = [(base + i, {"meter.house": 700.0, "bat.x": 0.0, "meter.x1m": -19.0}) for i in range(5)]
+        assert coord._meters_not_whole_house() == {"house"}
+    finally:
+        coord._grid_samples = saved if saved is not None else []
+        coord._grid_meters_off = set()
+        coord.set_meters(mgr.build_meters())
+        await coord._read_meters()
+    # each smart meter in its own place in the grid order (#634): "meter" is then any meter the order does not name
+    from custom_components.homepower.core.meters import MeterReading
+    other = {"meter_id": "other", "name": "Other meter", "kind": "entities", "channels": [{"key": "sensor.g", "entity": "sensor.g", "role": "grid"}]}
+    was_order = coord.settings.grid_order
+    coord.set_meters(list(coord.meters) + [(other, None)])
+    coord.meter_readings["other"] = MeterReading(online=True, grid_w=123.0)
+    try:
+        coord.settings.grid_order = ["meter:other", "meter"]
+        assert coord._grid_w({}) == 123.0 and coord.grid_source_key == "meter.other" and coord.grid_source == "Other meter (smart meter)"
+        coord.settings.grid_order = ["meter", "meter:other"]                  # "meter" passes the one named after it by
+        assert coord._grid_w({}) is not None and coord.grid_source_key == "meter.house", coord.grid_source_key
+        coord.settings.grid_order = ["meter:other", "-meter:other"]          # (a "-" entry is never read itself)
+        assert coord._grid_w({}) == 123.0
+        house_r = coord.meter_readings["house"]
+        coord.meter_readings["house"] = MeterReading(online=False)
+        coord.settings.grid_order = ["meter", "-meter:other"]                # left out by name: never used, nor named as silent
+        assert coord._grid_w({}) is None and coord.grid_silent == ["House meter"] and coord.grid_silent_tab == "meters", coord.grid_silent
+        coord.meter_readings["other"] = MeterReading(online=False)
+        coord.settings.grid_order = ["meter:other", "meter"]                 # named and silent: said by name, in the order
+        assert coord._grid_w({}) is None and coord.grid_silent == ["Other meter", "House meter"], coord.grid_silent
+        coord.meter_readings["house"] = house_r
+    finally:
+        coord.settings.grid_order = was_order
+        coord.set_meters(mgr.build_meters())
+        await coord._read_meters()
     # the registries failing never stops the meters' sensors: renaming, describing and removing are only tidying
     import custom_components.homepower.sensor as S_mod
     real_dr, real_er = S_mod.dr.async_get, er.async_get

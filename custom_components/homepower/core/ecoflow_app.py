@@ -1,7 +1,7 @@
 """The schedules set in the EcoFlow app, HA-free (drivers/ecoflow_app_cloud.py talks to EcoFlow) (#558).
 
 EcoFlow's developer API (the access and secret keys HomePower reads batteries with) does not carry them: only the app's own
-login does. The app reaches a battery over MQTT, in protobuf messages (docs/Interfaces/EcoFlow has the whole story):
+login does. The app reaches a battery over MQTT, in protobuf messages (the EcoFlow interface notes, kept outside the repository, have the whole story):
   ES5000 / STREAM 5000 ("bkw")  report 254/39, field 40: the task list; field 25: the work mode (2 = the tasks are followed)
                                 write   254/38 PropertyCmd {actionId 39, 39: the whole list}, acknowledged on set_reply
   STREAM Ultra X ("stream")     report 254/21, field 584: the task list; field 393 {2}: Scheduled mode is on
@@ -40,6 +40,9 @@ ASK_STREAM = bytes.fromhex("b80401")       # ConfigWrite {activeDisplayPropertyF
 # where a task's parts are, by family: (isCfg, index, on, in effect, time mode, time parameter, times, charge task)
 ROW = {"bkw": (1, 2, 3, 4, 5, 6, 7, 8), "stream": (2, 3, 4, 5, 8, 9, 10, 11)}
 DAILY, WEEKLY, ONCE = 1, 2, 4
+# the app's mode: by workMode (bkw), and by which flag of energyStrategyOperateMode is set (stream) (#616)
+BKW_MODES = {0: "self", 1: "ai", 2: "scheduled", 3: "tou", 4: "stop"}
+STREAM_MODES = {1: "self", 2: "scheduled", 3: "tou", 4: "ai"}
 NO_END = 65535
 
 
@@ -308,6 +311,7 @@ class Battery:
     scheduled: bool | None = None       # is the battery following its tasks (None: not reported yet)
     tasks: list[Task] | None = None     # None: not read
     online: bool = True
+    mode: str = ""                      # BKW_MODES / STREAM_MODES ("": not reported, or none of them)
 
     def plan(self, today: date | None = None) -> Plan:
         """The tasks switched on, as the Plan screen's week and timeline take them (Monday first); a one-off task on its day,
@@ -346,13 +350,14 @@ def read_report(bat: Battery, msg: Message) -> bool:
     fs = _sub(msg.pdata)
     if msg.cmd_id == BKW_REPORT:
         if (mode := _get(fs, 25)) is not None and isinstance(mode, int):
-            bat.scheduled, bat.family = mode == 2, "bkw"
+            bat.scheduled, bat.family, bat.mode = mode == 2, "bkw", BKW_MODES.get(mode, "")
         if isinstance(listed := _get(fs, 40), bytes):
             bat.family, bat.tasks = "bkw", tasks_of("bkw", listed)
             return True
     if msg.cmd_id == STREAM_REPORT:
         if isinstance(mode := _get(fs, 393), bytes):
-            bat.scheduled, bat.family = bool(_get(_sub(mode), 2, 0)), "stream"
+            on = [n for n in STREAM_MODES if _get(_sub(mode), n, 0)]
+            bat.scheduled, bat.family, bat.mode = 2 in on, "stream", "scheduled" if 2 in on else STREAM_MODES[on[0]] if on else ""
         if isinstance(listed := _get(fs, 584), bytes):
             bat.family, bat.tasks = "stream", tasks_of("stream", listed)
             return True
@@ -391,11 +396,17 @@ def clash(tasks: list[Task], new: Task, today: date) -> Task | None:
     return None
 
 
+def clashes(tasks: list[Task], today: date) -> list[list[int]]:
+    """The pairs of tasks switched on that overlap, as set in the app (the batteries take them; which one wins is not known):
+    [[index, index], ...] for the Schedules tab's warning (#638)."""
+    return [[t.index, u.index] for n, t in enumerate(tasks) for u in tasks[n + 1:] if clash([u], t, today) is not None]
+
+
 def _minutes(value: Any) -> int:
-    try:
-        h, m = (int(x) for x in str(value).split(":"))
-    except ValueError as err:
-        raise ValueError(f"not a time: {value}") from err
+    parts = [x.strip() for x in str(value).split(":")]
+    if len(parts) != 2 or not all(x.isdecimal() for x in parts):      # (digits only: "-0:30" is no time)
+        raise ValueError(f"not a time: {value}")
+    h, m = (int(x) for x in parts)
     if not (0 <= h <= 24 and 0 <= m < 60 and h * 60 + m <= 1440):
         raise ValueError(f"not a time: {value}")
     return h * 60 + m
@@ -404,10 +415,10 @@ def _minutes(value: Any) -> int:
 def change(bat: Battery, index: int, raw: dict[str, Any], today: date | None = None) -> tuple[Task, bytes, int]:
     """The task as changed and the message that changes it (and its command): ValueError, in words, when it cannot be."""
     if not bat.tasks or bat.family not in ROW:
-        raise ValueError("this battery's schedule has not been read yet: press Refresh")
+        raise ValueError("this battery's schedule has not been read yet: press Refresh EcoFlow")
     old = next((t for t in bat.tasks if t.index == index), None)
     if old is None:
-        raise ValueError(f"the battery has no task {index}: press Refresh, it may have been changed in the app")
+        raise ValueError(f"the battery has no task {index}: press Refresh EcoFlow, it may have been changed in the app")
     start, end = _minutes(raw.get("start")), _minutes(raw.get("end")) or 1440      # (an end of 00:00 is midnight)
     if start >= end and (start, end) != old.times:          # (one set so in the app can still be switched off)
         raise ValueError("the task must start before it ends (it cannot run on past midnight)")
@@ -453,7 +464,7 @@ def acked(msg: Message) -> list[Task] | None:
 # ------------------------------------------------------------------ kept over a restart
 
 def pack(found: list[Battery]) -> list[dict[str, Any]]:
-    return [{"sn": b.sn, "name": b.name, "family": b.family, "scheduled": b.scheduled, "online": b.online,
+    return [{"sn": b.sn, "name": b.name, "family": b.family, "scheduled": b.scheduled, "online": b.online, "mode": b.mode,
              "tasks": None if b.tasks is None else [encode(t.row).hex() for t in b.tasks]} for b in found]
 
 
@@ -465,9 +476,9 @@ def unpack(raw: Any) -> list[Battery]:
             if fam not in ("", *ROW) or (tasks is not None and not fam):
                 raise ValueError(fam)
             out.append(Battery(str(b["sn"]), str(b["name"]), fam, None if b["scheduled"] is None else bool(b["scheduled"]),
-                               None if tasks is None else [Task(fam, fields(bytes.fromhex(h))) for h in tasks], bool(b["online"])))
+                               None if tasks is None else [Task(fam, fields(bytes.fromhex(h))) for h in tasks], bool(b["online"]), str(b.get("mode") or "")))
         return out
-    except (KeyError, TypeError, ValueError):
+    except (AttributeError, KeyError, TypeError, ValueError):
         return []
 
 

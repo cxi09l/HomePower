@@ -448,7 +448,7 @@ ${esc(where)}</pre></div>`;
     if (!u) return "";
     const bar = (html) => `<div style="background:#047857;color:#fff;padding:10px 20px;font-weight:500;display:flex;gap:12px;align-items:center;flex-wrap:wrap">${html}</div>`;
     if (u.restart) return bar(`${_t("panel.homepower_is_installed_restart_home_assistant", { p0: esc(u.restart) })} <button class="btn sm" data-act="update-restart">${_t("panel.restart_now")}</button>`);
-    if (this._updBusy || u.installing) return bar(_t("panel.installing_homepower_through_hacs", { p0: esc(this._updBusy || u.installing) }));
+    if (this._updBusy || u.installing) return bar(_t("panel.installing_homepower_through_hacs", { p0: esc(u.installing || this._updBusy) }));   // (a later one than shown may be what is installed, #614)
     if (!u.latest) return "";
     const l = u.latest, notes = l.url ? `<a href="${esc(l.url)}" target="_blank" rel="noreferrer" style="color:#fff">${_t("panel.release_notes")}</a>` : "";
     const act = u.can_install ? `<button class="btn sm" data-act="update-install" data-v="${esc(l.version)}">${_t("panel.install")}</button>`
@@ -483,7 +483,7 @@ ${esc(where)}</pre></div>`;
     switch (act) {
       case "close": return this._closeModal();
       case "reload-page": return this._reloadPage();
-      case "anker-login": case "anker-save": case "anker-remove": case "anker-refresh": return this._ankerAct(act, t);     // (#554)
+      case "anker-login": case "anker-save": case "anker-remove": case "anker-refresh": case "anker-edit": case "anker-week-save": case "anker-ed-add": case "anker-ed-del": case "anker-ed-addgroup": case "anker-ed-delgroup": return this._ankerAct(act, t);     // (#554)
       case "eco-login": case "eco-save": case "eco-remove": case "eco-refresh": case "eco-edit": case "eco-task-save": return this._ecoAct(act, t);   // (#558)
       case "update-install": {     // HomePower's update, through HACS (#281)
         const v = t.dataset.v;
@@ -861,6 +861,9 @@ ${esc(where)}</pre></div>`;
 
   async _change(e) {
     const t = e.target;
+    if (t.dataset && t.dataset.akind && this._ankerEd) { this._ankerEdRead(); return this._ankerWeekModal(); }   // an Anker slot's kind: its power and level fields follow (#613)
+    const day = /^aw-(\d+)-d(\d)$/.exec(t.id || "");                // a day ticked in one group of the Anker editor leaves the others
+    if (day && t.checked) { for (const box of this.shadowRoot.querySelectorAll(`[id$="-d${day[2]}"][id^="aw-"]`)) if (box !== t) box.checked = false; return; }
     if (t.dataset && t.dataset.gtoggle) {
       const g = (this.data.goals || []).find((x) => x.id === t.dataset.gtoggle);
       if (g) { await this._call({ type: "homepower/goal/save", goal: { ...g, enabled: t.checked } }, (m) => alert(m)); await this._reload(); this._tabLoad(); }

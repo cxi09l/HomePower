@@ -12,3 +12,7 @@ node_modules/
 .ha-venvs/
 .coverage.*
 /docs/Interfaces/Anker
+/docs/Interfaces/EcoFlow
+
+# copies of a live panel payload or readings (personal data: keys, serials, logins), for local checks only
+live*.json

@@ -44,6 +44,8 @@ DEFAULTS: dict[str, Any] = {
     # a third, peak rate and its hours (#421: Flux, Cosy, 100Green...), and export prices that follow the same hours
     "price_dear": None, "dear_windows": "", "export_price_dear": None, "export_price_cheap": None,
     "solar_curtail": False,          # limit plug-in solar output while exporting costs money or goes over the export limit (#498)
+    # from the Anker and EcoFlow apps' analysis: each off until switched on
+    "anker_rate_prices": False, "anker_battery_check": False, "eco_overlap_warn": False,
 }
 INT_KEYS = ("import_limit_w", "cooldown_s", "total_charge_limit_w", "total_discharge_limit_w", "export_limit_w", "backup_reserve_pct",
             "notify_low_pct", "cheap_soon_below_pct", "forecast_reserve_kwh", "forecast_reserve_pct", "divert_export_w", "divert_min_soc", "base_load_w", "export_keep_pct", "event_charge_pct",
@@ -56,7 +58,8 @@ BOOL_KEYS = ("weekly_digest", "x1_grid_limits", "divert_cheap", "dry_run", "peak
              "appliance_extras", "update_button", "update_betas", "spread_charge",
              "power_eff_report", "power_eff_first", "temp_load", "phone_actions", "pushover_on", "plan_calendar", "remember_tab", "voice",
              "cross_charge_watch", "full_charge_lift", "idle_drain_notify", "carbon_report",
-             "good_time_sensors", "soiling_watch", "gauge_watch", "alarm_help", "year_report", "solar_curtail")
+             "good_time_sensors", "soiling_watch", "gauge_watch", "alarm_help", "year_report", "solar_curtail",
+             "anker_rate_prices", "anker_battery_check", "eco_overlap_warn")
 # settings that name Home Assistant entities (#331): each must look like one (event_entity: a comma-separated list of them)
 ENTITY_KEYS = ("grid_import_entity", "grid_export_entity", "rates_entity", "forecast_entity", "storm_entity", "away_entity",
                "weather_entity", "temp_sensor_entity", "forecast_temp_entity", "divert_entity", "export_rates_entity", "event_entity",
@@ -92,43 +95,50 @@ def _t(v: str) -> time | None:
 GRID_SOURCES = ("sensor", "meter", "battery", "glow", "ihd", "cloud")
 
 
-def _grid_parts(v: Any) -> tuple[list[str], set[str]]:
+_ONE_METER = re.compile(r"meter:[a-z0-9_]{1,80}")      # one smart meter by its id, in its own place in the order (#634)
+
+
+def _grid_parts(v: Any) -> tuple[list[str], list[str]]:
     on: list[str] = []
-    off: set[str] = set()
+    off: list[str] = []
     for part in str(v or "").replace(";", ",").split(","):
         part = part.strip().lower()
         if not part:
             continue
         name = part.lstrip("-")
-        if name not in GRID_SOURCES:
-            raise SettingsError(f"'{name}' is not a grid reading source ({', '.join(GRID_SOURCES)})")
+        if name not in GRID_SOURCES and not _ONE_METER.fullmatch(name):
+            raise SettingsError(f"'{name}' is not a grid reading source ({', '.join(GRID_SOURCES)}, or meter:<a meter's id>)")
         if part.startswith("-"):
-            off.add(name)
+            if name not in off:
+                off.append(name)
         elif name not in on:
             on.append(name)
-    return on, off - set(on)
+    return on, [x for x in off if x not in on]
 
 
 def parse_grid_order(v: Any) -> list[str]:
     """'battery, sensor' -> ['battery', 'sensor']: which grid readings to use, most trusted first. Left-out ones are never used,
     except a source added after the order was saved: "meter" (a smart meter added in HomePower) goes in after "sensor", and
     "ihd" (a meter reader added on the IHD tab) after "glow" (without "glow", last but the cloud), unless it was switched off
-    ("-meter"), as the panel saves an unticked source."""
+    ("-meter"), as the panel saves an unticked source.
+    "meter:<id>": that smart meter in its own place (#634); "-meter:<id>": never that one. Each comes back with a "-" in
+    front after the sources in use, so that "meter" (any other smart meter) can leave out the ones named."""
     on, off = _grid_parts(v)
     if not on:
         raise SettingsError("choose at least one source for the grid reading")
-    if "meter" not in on and "meter" not in off:
-        on.insert(on.index("sensor") + 1 if "sensor" in on else 0, "meter")
+    if "meter" not in on and "meter" not in off:          # (after the meters named on their own, if any)
+        named = [i for i, x in enumerate(on) if x.startswith("meter:")]
+        on.insert(named[-1] + 1 if named else on.index("sensor") + 1 if "sensor" in on else 0, "meter")
     if "ihd" not in on and "ihd" not in off:
         on.insert(on.index("glow") + 1 if "glow" in on else on.index("cloud") if "cloud" in on else len(on), "ihd")
-    return on
+    return on + [f"-{x}" for x in off if x.startswith("meter:")]
 
 
 def grid_order_text(v: Any) -> str:
     """The order as saved: the sources in use, then the ones switched off ("-name")."""
     on, off = _grid_parts(v)
     parse_grid_order(v)
-    return ",".join(on + [f"-{x}" for x in GRID_SOURCES if x in off])
+    return ",".join(on + [f"-{x}" for x in GRID_SOURCES if x in off] + [f"-{x}" for x in off if x.startswith("meter:")])
 
 
 def parse_windows(v: str, same_ok: bool = False) -> list[tuple[time, time]]:
@@ -503,6 +513,9 @@ class AppSettings:
     notify_routes: dict[str, list[str]] = field(default_factory=dict)    # who gets which messages (#418)
     year_report: bool = False         # the year in review (#419)
     solar_curtail: bool = False       # limit plug-in solar output when exporting does harm (#498, core/curtail.py)
+    anker_rate_prices: bool = False   # blank prices filled from the X1's rate plan in the Anker app (#636)
+    anker_battery_check: bool = False  # an E5000 Pro schedule saved: its own answer heard over Anker's MQTT (#637)
+    eco_overlap_warn: bool = False    # the Schedules tab warns about EcoFlow tasks set to overlap in the app (#638)
     price_dear: float | None = None   # the peak rate (#421), in its hours; the standard rate the rest of the day
     dear_windows: list[Any] = field(default_factory=list)   # the peak hours [(start, end)]
     export_price_dear: float | None = None    # what export pays in the peak hours (Flux), else export_price
@@ -561,7 +574,8 @@ def build(cfg: dict[str, Any]) -> AppSettings:
         heat_boost_c=_float_or(c["heat_boost_c"], 5.0) or 0.0, heat_cut_c=_float_or(c["heat_cut_c"], 2.0) or 0.0,
         good_time_sensors=bool(c["good_time_sensors"]), soiling_watch=bool(c["soiling_watch"]), gauge_watch=bool(c["gauge_watch"]),
         alarm_help=bool(c["alarm_help"]), notify_routes=_routes(c["notify_routes"]), year_report=bool(c["year_report"]),
-        solar_curtail=bool(c["solar_curtail"]),
+        solar_curtail=bool(c["solar_curtail"]), anker_rate_prices=bool(c["anker_rate_prices"]),
+        anker_battery_check=bool(c["anker_battery_check"]), eco_overlap_warn=bool(c["eco_overlap_warn"]),
         price_dear=c["price_dear"], dear_windows=parse_windows(c["dear_windows"]), export_price_dear=c["export_price_dear"],
         export_price_cheap=c["export_price_cheap"],
     )

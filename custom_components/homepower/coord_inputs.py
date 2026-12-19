@@ -33,6 +33,11 @@ if TYPE_CHECKING:
 _GRID_TAB = {"sensor": "settings", "meter": "meters", "battery": "inverters", "cloud": "inverters", "glow": "ihd", "ihd": "ihd"}
 
 
+def _named_meters(order: list[Any]) -> set[str]:
+    """The smart meters the grid order names on their own, in use or left out ("meter:<id>", "-meter:<id>", #634)."""
+    return {str(x).lstrip("-")[len("meter:"):] for x in order if str(x).lstrip("-").startswith("meter:")}
+
+
 def _glow_export(e: Any, uid: str) -> bool:
     """A Glow meter's export counter (its unique id is the export resource's, as bare as the usage one's): never the
     grid's import."""
@@ -156,10 +161,16 @@ class InputsMixin:
             self.grid_source_key = "sensor"
             return -v if invert else v
 
-        def from_meter() -> float | None:
+        named = _named_meters(s.grid_order)
+
+        def from_meter(only: str | None = None) -> float | None:
+            # (only: that meter, named in its own place in the order; else any meter the order does not name, #634)
+            off = self._meters_not_whole_house()
             for m, _src in self.meters:
+                if (m["meter_id"] != only) if only is not None else (m["meter_id"] in named):
+                    continue
                 r = self.meter_readings.get(m["meter_id"])
-                if r is not None and r.online and r.grid_w is not None:
+                if r is not None and r.online and r.grid_w is not None and m["meter_id"] not in off:
                     self.grid_source = f"{m['name']} (smart meter)"
                     self.grid_source_key = f"meter.{m['meter_id']}"
                     self.grid_age_s = r.info.get("age_s")
@@ -208,7 +219,9 @@ class InputsMixin:
         }
         self.grid_silent = []
         for name in s.grid_order:
-            v = sources[name]()
+            if name.startswith("-"):
+                continue                       # (a meter left out by name: kept only so that "meter" passes it by)
+            v = from_meter(name[len("meter:"):]) if name.startswith("meter:") else sources[name]()
             if v is not None:
                 return v
         self.grid_source, self.grid_age_s, self.grid_source_key = "", None, ""
@@ -217,18 +230,43 @@ class InputsMixin:
         self.grid_silent = self._grid_silent(actuals, cfgs)
         return None
 
+    def _meters_not_whole_house(self) -> set[str]:
+        """The smart meters whose grid part the comparison of grid readings found not to be the house's grid (it disagrees with
+        the readings that agree, or reads the wrong way round): such a meter must not stand for the grid, or what it measures
+        is added in twice. A clamp on the house's circuits reads the house's use, and the house figure (the grid plus what the
+        batteries give) would count that use once more (#630).
+        Judged over the last hour, and only when it can tell: with a Glow display (the supplier's own meter) among the
+        readings, or three readings or more (two alone could each be the wrong one). What the Glow found holds after it goes
+        quiet, until it is heard again (#633): a Glow stopped for over the hour does not let the meter back. What three
+        readings found by agreeing holds only while they do (one of them set not to measure the house: not any more)."""
+        from .core.sanity import judge_grid_sources
+
+        samples = [smp for _t, smp in self.__dict__.get("_grid_samples", [])]
+        keys = {k for smp in samples for k in smp}
+        held: set[str] = self.__dict__.setdefault("_grid_meters_off", set())
+        if "glow" not in keys and len(keys) < 3:
+            return set(held)
+        view = judge_grid_sources(samples, getattr(self, "_grid_names", {}))
+        off = {x["key"][len("meter."):] for x in view["sources"] if x["key"].startswith("meter.") and not x["ok"] and x["agree_pct"] is not None}
+        if "glow" in keys:
+            held.clear()
+            held |= off
+        return off
+
     def _grid_silent(self, actuals: dict[str, Actual], cfgs: dict[str, Any]) -> list[str]:
         """The grid sources in the user's order that are set up but gave nothing this cycle, by name, in that order (#536,
         #539: every kind, a Glow display, an IHD-tab meter reader and an EcoFlow cloud figure too)."""
         s, m = self.settings, self.manager
         out: list[str] = []
         tabs: list[str] = []          # the panel tab each kind is set up on, in the same order (the setup check's link)
+        named = _named_meters(s.grid_order)
         for name in s.grid_order:
             n = len(out)
             if name == "sensor" and (s.grid_entity or s.grid_export_entity):
                 out.append(s.grid_entity or s.grid_export_entity)
-            elif name == "meter":
-                out += [x["name"] for x, _src in self.meters if any(c.get("role") == "grid" for c in x.get("channels") or [])]
+            elif name == "meter" or name.startswith("meter:"):
+                out += [x["name"] for x, _src in self.meters if any(c.get("role") == "grid" for c in x.get("channels") or [])
+                        and (x["meter_id"] == name[len("meter:"):] if name != "meter" else x["meter_id"] not in named)]
             elif name in ("battery", "cloud"):
                 out += [cfgs[did].name for did, _a in self._house_batteries(actuals, name == "battery")]
             elif name == "glow":
@@ -246,7 +284,7 @@ class InputsMixin:
                     out += [str(x.name) for x in (getattr(getattr(m, attr, None), "meters", None) or [])]
                 out += [x for attr, x in (("tibber", TIBBER), ("geo", GEO)) if getattr(m, attr, None) is not None]
             if len(out) > n:
-                tabs.append(_GRID_TAB[name])
+                tabs.append(_GRID_TAB[name.split(":")[0]])
         self.grid_silent_tab = tabs[0] if tabs else ""
         return list(dict.fromkeys(out))
 

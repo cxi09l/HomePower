@@ -72,6 +72,8 @@ def x1_pack(n: int, r: list[int], ident: tuple[str | None, str | None, str | Non
                 temp_max_c=_deg(r[10]), temp_min_c=_deg(r[11]))
 TOTALS_MODELS = frozenset({"anker_solarbank_max_ac", "anker_solarbank_max", "anker_xe_ac", "anker_xe"})
 EPS_MODELS = frozenset({"anker_e5000_pro"})     # the off-grid (backup) port power (10233), as the Anker SOLIX Extras integration finds
+EXTRAS_BUDGET_S = 10.0     # extras are only started this long into a read: a slow X1 must not run the whole read past
+                            # the coordinator's 20 s limit and lose the readings already in (#642)
 PV_TOTAL_FRESH_S = 60       # X1 total PV power is read every 15 s: older than this it is no longer "now"
 
 
@@ -115,6 +117,7 @@ class AnkerModbusDriver:
         self._pv: tuple[Any, ...] = ()                   # X1: ((V, A) x 8) from 10167-10182
         self._pv_total: float | None = None    # X1: total PV power, 10183
         self._pv_at = 0.0
+        self._read_started: float | None = None     # when the read under way began (EXTRAS_BUDGET_S)
         self.last_error: str | None = None     # why the last read failed, in plain words (None while it answers)
         # X1: its copy of its external meter's registers (core/meters.X1_METER_BLOCKS), read right after its own each cycle
         # once an X1 meter asks (meter_sources.X1MeterSource), so the meter adds no requests of its own on the connection
@@ -263,7 +266,7 @@ class AnkerModbusDriver:
         """X1: internal temperature (10156, INT16, tenths of a degree) every minute and the software version
         (10112, text) every few hours. Failures are ignored: they are extras, not needed for control."""
         now = time.monotonic()
-        if now < self._slow_at:
+        if now < self._slow_at or not self._in_time():
             return
         self._slow_at = now + 60
         if not await self._read_own_kwh():
@@ -297,7 +300,7 @@ class AnkerModbusDriver:
             self._meter_status = (await self.client.read_input(10631, 1))[0]
         except ModbusError:
             self._meter_status = None
-        if now >= self._packs_at:      # its battery packs every 5 minutes
+        if now >= self._packs_at and self._in_time():      # its battery packs every 5 minutes
             self._packs_at = now + 300
             await self._read_packs(now)
             try:      # its state of health (%, Anker's X1 register list): 0 or above 100 is no reading
@@ -308,7 +311,7 @@ class AnkerModbusDriver:
         packs_t = [p.temp_min_c for p in self._packs if p.temp_min_c is not None]
         # the battery's temperature is its coldest pack's (what charging must allow for); the inverter's only without pack readings
         self._temp = min(packs_t) if packs_t else self._inner_temp
-        if self._firmware is None or self._fw_at is None or now - self._fw_at > 6 * 3600:
+        if (self._firmware is None or self._fw_at is None or now - self._fw_at > 6 * 3600) and self._in_time():
             try:
                 self._firmware = to_text_low_first(await self.client.read_input(10112, 6)) or None
                 self._fw_at = now
@@ -332,6 +335,8 @@ class AnkerModbusDriver:
         ident_due = now >= self._ident_at
         packs: list[Pack] = []
         for i in range(count):
+            if not self._in_time():
+                return       # out of time in this read: the last packs stand, and are read whole next time
             b = 10284 + 56 * i
             try:
                 r = await self.client.read_input(b + 34, 12)
@@ -358,7 +363,7 @@ class AnkerModbusDriver:
         """A Solarbank's off-grid (backup) port: its power now (10233-10234, signed 32-bit W; the E5000 Pro has it). A model
         that refuses the register as one it does not have (illegal function / address) is not asked again; any other refusal
         (busy, a gateway error while its Modbus server restarts) or no answer leaves it unknown this cycle (#315)."""
-        if (self.config.kind not in EPS_MODELS and not self.config.extra.get("house_meter")) or not self._eps_ok:
+        if (self.config.kind not in EPS_MODELS and not self.config.extra.get("house_meter")) or not self._eps_ok or not self._in_time():
             return          # (an X1's is "Backup active power" in Anker's X1 document, as afewyards/anker-x1-ha reads it)
         try:
             r = await self.client.read_input(10233, 2)
@@ -414,7 +419,7 @@ class AnkerModbusDriver:
         """X1: each PV string's voltage (0.1 V) and current (0.01 A), 10167-10182, and the total PV power (10183, 32-bit),
         at most every 15 s. A failure keeps the last values; they are extras, not needed for control."""
         now = time.monotonic()
-        if now < self._pv_at or not self.config.extra.get("house_meter"):
+        if now < self._pv_at or not self.config.extra.get("house_meter") or not self._in_time():
             return
         self._pv_at = now + 15
         try:
@@ -455,13 +460,18 @@ class AnkerModbusDriver:
         try:
             return await self._read()
         finally:
+            self._read_started = None
             if not done.done():
                 done.set_result(None)
 
     async def _read(self) -> Actual:
         try:
+            self._read_started = time.monotonic()
             blocks = await self._blocks()
             self._learn_order(*blocks)          # first: the PV total below cannot be read without the word order
+            await self._read_meter()            # next: an X1's meter is the house's grid reading; the extras can wait
+            if self.read_pending is not None and not self.read_pending.done():
+                self.read_pending.set_result(None)  # the X1 meter waiting for this cycle's copy has it now, not after the extras (#643)
             await self._refresh_extras()
             await self._refresh_pv()
             await self._refresh_eps()
@@ -472,8 +482,11 @@ class AnkerModbusDriver:
             self.meter_regs, self.meter_error = None, "its X1 did not answer"
             return Actual(online=False, gone=known_down(err))
         self._note_up()
-        await self._read_meter()
         return actual
+
+    def _in_time(self) -> bool:
+        """Whether an extra may still be asked for in this read (EXTRAS_BUDGET_S): one left out keeps its last value."""
+        return self._read_started is None or time.monotonic() - self._read_started < EXTRAS_BUDGET_S
 
     async def _read_meter(self) -> None:
         """X1 with an X1 meter: its copy of the meter's registers, after its own (in turn, never alongside them). A failure here

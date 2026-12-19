@@ -47,6 +47,9 @@ async def main():
     sent.clear()
     await raise_(kx, f"X1 reports: {alarm}.")
     assert not issues() and not any(s in ("create", "phone") for s, _i, _m in sent), (issues(), sent)
+    # its line in the event log says it is silenced, so it does not read as new after a restart (#635); another's does not
+    assert coord._alert_line(kx, "raised", "m") == "ALERT (silenced): m" and coord._alert_line(kb, "raised", "m") == "ALERT: m"
+    assert coord._alert_line(kx, "cleared", "m") == "resolved: m"
     # ...and the same alarm on another battery is not suppressed
     await raise_(kb, f"B reports: {alarm}.")
     assert issues() and any(s == "phone" and m.startswith("B reports") for s, _i, m in sent), sent

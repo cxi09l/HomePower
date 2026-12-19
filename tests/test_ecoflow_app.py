@@ -125,6 +125,11 @@ def test_weekly_once_and_past_midnight():
     new = b.tasks[1].changed(enabled=True, start=60, end=90, soc=100, limit_w=0)
     assert app.clash(b.tasks, new, DAY) is b.tasks[0]
     assert app.Task("bkw", []).times == (0, 1440)
+    # as set in the app: the pairs of tasks switched on that overlap, for the Schedules tab's warning (#638)
+    assert app.clashes(b.tasks, DAY) == []
+    over = app.Battery(SN_ES, "o")
+    app.read_report(over, es_report([bkw_row(1, 0, 480), bkw_row(2, 450, 960), bkw_row(3, 900, 1000, on=0), bkw_row(4, 960, 1440)]))
+    assert app.clashes(over.tasks, DAY) == [[1, 2]]                 # (3 is off; 4 starts as 2 ends)
     # one set in the app to run past midnight can be switched off here, its times left alone
     off, _, _ = app.change(b, 1, {"enabled": False, "start": "23:00", "end": "02:00", "soc": 100, "limit_w": 1000})
     assert not off.enabled and off.times == (1380, 120)
@@ -189,7 +194,7 @@ def test_a_change_checked_and_built():
     es = battery("bkw")
     with pytest.raises(ValueError, match="overlap task 1"):
         app.change(es, 4, {"enabled": True, "start": "00:00", "end": "02:00", "soc": 100, "limit_w": 1000})
-    for raw, words in (({"start": "x", "end": "01:00"}, "not a time"), ({"start": "25:00", "end": "01:00"}, "not a time"),
+    for raw, words in (({"start": "x", "end": "01:00"}, "not a time"), ({"start": "-0:30", "end": "01:00"}, "not a time"), ({"start": "25:00", "end": "01:00"}, "not a time"),
                        ({"start": "02:00", "end": "01:00"}, "start before it ends"), ({"start": "00:00", "end": "01:00", "soc": 0}, "1 to 100"),
                        ({"start": "00:00", "end": "01:00", "soc": 50, "limit_w": 30000}, "0 to 20000")):
         with pytest.raises(ValueError, match=words):
@@ -238,7 +243,7 @@ def test_kept_over_a_restart():
     found = [battery("bkw"), battery("stream"), app.Battery("OTHER", "Glacier", online=False)]
     saved = json.loads(json.dumps(app.pack(found)))
     back = app.unpack(saved)
-    assert [(b.sn, b.family, b.scheduled, b.online) for b in back] == [(b.sn, b.family, b.scheduled, b.online) for b in found]
+    assert [(b.sn, b.family, b.scheduled, b.online, b.mode) for b in back] == [(b.sn, b.family, b.scheduled, b.online, b.mode) for b in found]
     assert [t.view() for t in back[0].tasks] == [t.view() for t in found[0].tasks] and back[2].tasks is None
     good = saved[0]
     for bad in (None, 5, [5], [{}], [{**good, "family": "moon"}], [{**good, "family": ""}], [{**good, "tasks": ["zz"]}]):
@@ -535,3 +540,16 @@ def test_a_chatty_battery_does_not_stop_the_other_being_asked_again(quick):
         c = C.EcoFlowAppCloud(Session(DEVICES, CERT), "m", "p", auth={"token": "t", "user_id": "42"}, connect=connector(link, []))
         assert all(b.tasks for b in (await c.read())[:2])
     asyncio.run(go())
+
+
+def test_every_mode():
+    b = app.Battery("S", "n")
+    for n, mode in ((0, "self"), (1, "ai"), (2, "scheduled"), (3, "tou"), (4, "stop"), (9, "")):
+        app.read_report(b, app.Message(254, 39, False, E([(25, 0, n)])))
+        assert (b.mode, b.scheduled) == (mode, n == 2)
+    for flags, mode in (((1,), "self"), ((2,), "scheduled"), ((3,), "tou"), ((4,), "ai"), ((1, 2), "scheduled"), ((), "")):
+        app.read_report(b, app.Message(254, 21, False, E([(393, 2, E([(f, 0, 1) for f in flags]))])))
+        assert (b.mode, b.scheduled) == (mode, 2 in flags)
+    old = app.pack([b])
+    old[0].pop("mode")                                # (saved by an earlier release)
+    assert app.unpack(old)[0].mode == ""

@@ -47,6 +47,8 @@ check(alerts.pop() === "the install failed: download failed" && el._updBusy === 
 refuse = null;
 el._updBusy = "v0.3.21-beta.206"; show(clone(offer));
 check(/Installing HomePower v0\.3\.21-beta\.206 through the Marketplace \(HACS\)/.test(text()) && !el.shadowRoot.querySelector('[data-act="update-install"]'), "while installing: said, no button");
+show({ ...clone(offer), installing: "v0.3.21-beta.207" });
+check(/Installing HomePower v0\.3\.21-beta\.207/.test(text()), "a later version than shown being installed: that one is said (#614)");
 el._updBusy = "";
 show(clone(offer)); await click('[data-act="update-install"]'); await new Promise((r) => setTimeout(r, 100));
 check(sent.some((m) => m.type === "homepower/update/install" && m.version === "v0.3.21-beta.206"), "Install asks for that exact version");

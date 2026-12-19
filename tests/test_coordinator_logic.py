@@ -72,6 +72,7 @@ def bare(manager=None):
     c.plan_log = PlanLog()
     c.pv_health = PvHealth()
     c._snap = coordinator.Snapshot()
+    c._read_fails = {}
     c.last_grid = 120.0
     c._log = lambda *a, **k: None
     c._set_release = lambda *a, **k: None

@@ -110,6 +110,10 @@ el._closeModal(); el._ecoTaskModal("nope", 1); el._ecoTaskModal(d0.device_id, 99
 check(!$("#eco-on"), "a task no longer there: no form");
 
 // ---- Refresh
+const was = el.live;
+el.live = { ...was, ecoflow_app: { ...read, batteries: { [d0.device_id]: { ...bat, mode: "scheduled" } }, others: [{ ...bat, key: "#1", scheduled: false, custom: false, mode: "ai" }] } }; el._render();
+check(/Mode in the app: Scheduled\./.test(text()) && /in AI mode, so these tasks are not in use/.test(text()) && !/not in its scheduled mode/.test(text()), "the mode the app has the battery in is named");
+el.live = was; el._render();
 answer = { ...read, batteries: { [d0.device_id]: { ...bat, scheduled: false, custom: false, segments: [], tasks: [] } }, others: [] };
 $('[data-act="eco-refresh"]').click();
 check($('[data-act="eco-refresh"]').disabled, "Refresh: busy while it reads");
@@ -121,6 +125,15 @@ await click('[data-act="eco-refresh"]');
 check(alerted === refuse, "a failed Refresh says why");
 refuse = null;
 
+// ---- tasks set to overlap in the app: warned of only with Settings > EcoFlow's switch on (#638)
+const over = { ...read, batteries: { [d0.device_id]: { ...bat, clashes: [[1, 2]] } } };
+set(over);
+check(!/overlap/.test(text()), "overlapping tasks: no warning with the setting off (the default)");
+el.data.settings = { ...el.data.settings, eco_overlap_warn: true }; set(over);
+check($$(".banner.warn").some((b) => /ES5000: the tasks 00:00–07:30 and 07:30–16:00 overlap/.test(b.textContent)), "overlapping tasks: warned of, naming both");
+set(read);
+check(!/overlap\. The battery/.test(text()), "none overlap: no warning");
+el.data.settings = { ...el.data.settings, eco_overlap_warn: false };
 // ---- waiting, nothing found, an error
 set({ ...read, read_at: null, batteries: {}, others: [] });
 check(/Loading/.test(text()), "not read yet: loading");

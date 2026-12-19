@@ -193,6 +193,7 @@ async def main():
     await ticked(reader)
     v = mgr.ecoflow_app_view()
     assert v["batteries"]["es"]["custom"] and v["others"][0]["tasks"]
+    assert v["batteries"]["es"]["clashes"] == [] and v["others"][0]["clashes"] == []          # (none overlap: #638)
     assert v["error"] == "1 of 2 batteries did not send a schedule" and reader._next <= time.monotonic() + app.RETRY_S, "said, and tried again soon"
     # one that has never given a schedule: said, but not asked for it every few minutes; none answered: the last read's time stays
     reader.batteries, reader._read, read_at, real_bat = [], -1e18, reader.read_at, globals()["bat"]

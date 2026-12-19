@@ -1,6 +1,6 @@
 """Anker's cloud, with the Anker app's login: reads the schedules set in the app (core/anker_app.py has the formats) (#554).
 
-Only the app's own read requests are made, nothing is changed. The password is sent encrypted (AES-256-CBC with a key agreed
+The app's own read requests, and when a slot is changed on the Schedules tab its save request (#613). The password is sent encrypted (AES-256-CBC with a key agreed
 by ECDH with Anker's public key), as the app does; the token got for it lasts about a month and is kept, so a restart of
 Home Assistant does not log in again. How to log in was worked out by the community's anker-solix-api (MIT)."""
 from __future__ import annotations
@@ -9,16 +9,25 @@ import asyncio
 import base64
 import hashlib
 import math
+import os
+import random
+import secrets
+import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from contextlib import AsyncExitStack, asynccontextmanager
 from typing import Any
 
 import aiohttp
 
 from ..core import anker_app as app
+from .ecoflow_app_cloud import Link, _AioLink
+from .stamp import stamp
 
 TIMEOUT_S = 20
 TOKEN_SPARE_S = 3600
+SHOWN_TRIES, SHOWN_WAIT_S = 4, 2                           # a change saved is read back, until it shows
+ANSWER_S, ANSWER_TRIES, AGAIN_S = 30, 2, 10               # the X1's answer waited for; asked again after "no" (it may be busy)
 ANKER_PUBLIC_KEY = ("04c5c00c4f8d1197cc7c3167c52bf7acb054d722f0ef08dcd7e0883236e0d72a38"
                     "68d9750cb47fa4619248f3d83f0f662671dadc6e2d31c2f41db0161651c7c076")
 REFUSED = {26108, 26156}                                   # the email address or password is wrong
@@ -54,9 +63,40 @@ def _number(value: Any) -> float:
     return got if math.isfinite(got) else 0.0
 
 
+def _tls(mqtt: dict[str, Any]) -> Any:
+    """The account's own certificate for Anker's MQTT. (Python reads a certificate and its key from files only: put in one
+    nobody else can read, and deleted at once.)"""
+    import ssl
+
+    ctx = ssl.create_default_context(cadata=str(mqtt["aws_root_ca1_pem"]))
+    fd, name = tempfile.mkstemp()
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(f"{mqtt['certificate_pem']}\n{mqtt['private_key']}\n")
+        ctx.load_cert_chain(name)
+    finally:
+        os.unlink(name)
+    return ctx
+
+
+@asynccontextmanager
+async def mqtt_link(mqtt: dict[str, Any]) -> AsyncIterator[Link]:
+    import aiomqtt
+
+    tls = await asyncio.get_running_loop().run_in_executor(None, _tls, mqtt)               # (files: off the loop)
+    async with aiomqtt.Client(str(mqtt["endpoint_addr"]), 8883, tls_context=tls, identifier=f"{mqtt['thing_name']}_{random.randrange(99999):05}", keepalive=60) as client:
+        link = _AioLink(client)
+        try:
+            yield link
+        finally:
+            link.task.cancel()
+
+
 class AnkerCloud:
     def __init__(self, session: aiohttp.ClientSession, email: str, password: str, *, server: str = "eu", country: str = "GB",
-                 offset_s: int = 0, auth: dict[str, Any] | None = None, on_auth: Callable[[dict[str, Any]], None] | None = None) -> None:
+                 offset_s: int = 0, auth: dict[str, Any] | None = None, on_auth: Callable[[dict[str, Any]], None] | None = None,
+                 connect: Callable[..., Any] = mqtt_link) -> None:
+        self.connect = connect
         self.session, self.email, self.password = session, email, password
         self.base, self.country, self.offset_s = app.SERVERS[server], country, offset_s
         self.auth, self.on_auth = auth or {}, on_auth
@@ -124,7 +164,7 @@ class AnkerCloud:
             self.on_auth(self.auth)
 
     async def ask(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
-        """A read request: logged in first when there is no token, and once more when the one kept is refused."""
+        """A request: logged in first when there is no token, and once more when the one kept is refused."""
         fresh = not self.auth.get("token") or time.time() > _number(self.auth.get("expires")) - TOKEN_SPARE_S
         if fresh:
             await self.login()
@@ -142,9 +182,125 @@ class AnkerCloud:
         for s in found:
             try:
                 if s.x1:
-                    s.plan = app.x1_plan(await self.ask(app.X1_COMMAND, {"station_id": s.site_id, "accuracy": 5}))
-                else:            # scenario 2: the id is a site's; region 2: as the app sends it
-                    s.plan = app.solarbank_plan(await self.ask(app.EMS_MODE, {"identifier_id": s.site_id, "scenario_type": 2, "region_type": 2}))
+                    await self._x1_command(s)
+                else:
+                    await self._ems_mode(s)
             except app.AnkerNoPlan:                       # a site with no battery of these kinds (a charger...)
                 s.plan = None
         return found
+
+    async def _ems_mode(self, s: app.Site) -> dict[str, Any]:
+        # scenario 2: the id is a site's; region 2: as the app sends it
+        got = await self.ask(app.EMS_MODE, {"identifier_id": s.site_id, "scenario_type": 2, "region_type": 2})
+        s.plan = app.solarbank_plan(got)
+        return got
+
+    async def _x1_command(self, s: app.Site) -> dict[str, Any]:
+        got = await self.ask(app.X1_COMMAND, {"station_id": s.site_id, "accuracy": 5})
+        s.plan, s.rate_plan = app.x1_plan(got), got.get("utility_rate_plan")
+        return got
+
+    async def _tell_x1(self, model: str, serial: str, plan: bytes, mode: int) -> None:
+        """Give an X1 its plan over Anker's MQTT, and wait for its answer."""
+        mqtt = await self.ask(app.MQTT_INFO, {})
+        if not all(mqtt.get(k) for k in ("endpoint_addr", "app_name", "user_id", "thing_name", "aws_root_ca1_pem", "certificate_pem", "private_key")):
+            raise app.AnkerError("Anker gave no way to reach the X1, so nothing was changed")
+        base, took = f"{mqtt['app_name']}/{model}/{serial}", None
+        try:
+            async with self.connect(mqtt) as link:
+                await link.subscribe([f"dt/{base}/#"])
+                for n in range(ANSWER_TRIES):
+                    if n:
+                        await asyncio.sleep(AGAIN_S)
+                    mid = secrets.token_hex(16)
+                    await link.publish(f"cmd/{base}/req", app.x1_request(mqtt, model, serial, plan, mode, mid, secrets.token_hex(16), int(time.time())))
+                    end, took = time.monotonic() + ANSWER_S, None
+                    while took is None and (left := end - time.monotonic()) > 0:
+                        got = await link.recv(left)
+                        took = app.x1_answer(got[1], mid) if got is not None else None
+                    if took:
+                        return
+        except Exception as err:  # noqa: BLE001 - refused, dropped, aiomqtt missing...: said in words
+            raise app.AnkerError(f"could not reach the X1 through Anker ({type(err).__name__}): look at its schedule in the Anker app") from err
+        raise app.AnkerError("the X1 refused the change" if took is False else "the X1 did not answer, so it may not have the change: try again in a minute")
+
+    async def _change_x1(self, s: app.Site, raw: dict[str, Any], limits: dict[str, int]) -> None:
+        now = await self._x1_command(s)
+        strategy = now["electricity_strategy"] if isinstance(now.get("electricity_strategy"), dict) else {}
+        if not s.editable:
+            raise ValueError("the Anker app no longer has the X1 in its custom mode, so its schedule is not in use")
+        _same(s, raw)
+        info = app.set_week(strategy.get("custom_rate_plan_info"), raw.get("week"), limits,
+                            int(_number(strategy.get("min_charge_discharge_power"))) or 1, x1=True)
+        want = app.x1_plan({"electricity_strategy": {**strategy, "custom_rate_plan_info": info}})
+        if s.plan == want:
+            return                                        # (nothing to change)
+        model, serial = next((m, sn) for m, sn in s.devices if m.startswith("A510"))
+        mode = int(_number(strategy["mode"]))
+        await self._tell_x1(model, serial, app.ems_self(info), mode)
+        try:
+            await self.ask(app.SET_X1_COMMAND, app.x1_body(s.site_id, serial, mode, info, stamp()))
+            await self._shown(s, want, self._x1_command)
+        except app.AnkerError as err:
+            raise app.AnkerError(f"the X1 has the change, but the Anker app does not show it ({err})") from err
+
+    async def _shown(self, s: app.Site, want: app.Plan, read: Callable[[app.Site], Any]) -> None:
+        """Wait for a change saved to be in what the cloud gives."""
+        for n in range(SHOWN_TRIES):
+            if n:
+                await asyncio.sleep(SHOWN_WAIT_S)
+            await read(s)
+            if s.plan == want:
+                return
+        raise app.AnkerError("Anker's cloud took the change but does not show it: check the schedule in the Anker app")
+
+    async def _save_heard(self, s: app.Site, body: dict[str, Any]) -> None:
+        """Save an E5000 Pro's plan in the cloud, listening meanwhile for the battery's own answer to the frame the cloud sends
+        it (#637): refused (status 4, one of its rules broken) is said. Silence, or no way to listen, is not: the cloud has it."""
+        model, serial = next((m, sn) for m, sn in s.devices if m in app.EDIT_MODELS)        # (one is there: s.editable)
+        async with AsyncExitStack() as stack:
+            link = None
+            try:
+                mqtt = await self.ask(app.MQTT_INFO, {})
+                if all(mqtt.get(k) for k in ("endpoint_addr", "app_name", "thing_name", "aws_root_ca1_pem", "certificate_pem", "private_key")):
+                    link = await stack.enter_async_context(self.connect(mqtt))
+                    await link.subscribe([f"dt/{mqtt['app_name']}/{model}/{serial}/#"])
+            except Exception:  # noqa: BLE001 - the check is extra: the save goes ahead without it
+                link = None
+            await self.ask(app.SET_EMS_MODE, body)
+            end = time.monotonic() + ANSWER_S
+            while link is not None and (left := end - time.monotonic()) > 0:
+                try:
+                    got = await link.recv(left)
+                except Exception:  # noqa: BLE001 - dropped: no answer heard
+                    return
+                status = app.e5000_answer(got[1]) if got is not None else None
+                if status == 0:
+                    return
+                if status is not None:
+                    raise app.AnkerError(f"Anker's cloud saved the change, but the battery refused it (status {status}: it may break one of "
+                                         "its rules, such as at most 3 slots a day on the hour or half hour): check the schedule in the Anker app")
+
+    async def set_week(self, s: app.Site, raw: dict[str, Any], limits: dict[str, int], *, check: bool = False) -> None:
+        """Replace the schedule's week (app.set_week) as it is in the cloud now, and read it back: raw has "was" (the week as it
+        was shown: anything else means it was changed in the app meanwhile, and nothing is sent), "week", and for an E5000 Pro
+        "mode" (custom or self, app.SWITCH_MODES). ValueError when it cannot be. check: listen for an E5000 Pro's own answer (#637)."""
+        if s.x1:
+            return await self._change_x1(s, raw, limits)
+        now = await self._ems_mode(s)
+        if not s.editable:
+            raise ValueError("the Anker app has this battery in another mode now: its schedule can only be changed there")
+        _same(s, raw)
+        info = app.set_week(now.get("custom_rate_plan_info"), raw.get("week"), limits)
+        mode = app.SWITCH_MODES.get(str(raw.get("mode") or ""), int(_number(now.get("mode_type"))))
+        want = app.solarbank_plan({**now, "mode_type": mode, "custom_rate_plan_info": info})
+        if s.plan == want:
+            return                                        # (nothing to change)
+        body = app.save_body(s.site_id, now, info, mode)
+        await (self._save_heard(s, body) if check else self.ask(app.SET_EMS_MODE, body))
+        await self._shown(s, want, self._ems_mode)
+
+
+def _same(s: app.Site, raw: dict[str, Any]) -> None:
+    if s.plan is None or app.week_view(s.plan) != raw.get("was"):
+        raise ValueError("the schedule was changed in the Anker app meanwhile, so nothing was sent: close this and press Edit again to change it as it is now")

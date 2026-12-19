@@ -79,6 +79,49 @@ async def tariff_guess(h):
                   {"levels": two[:1], "varies": False, "entity": "sensor.rate_now"}):
         coord.tariff_bands = other                 # another sensor's, a market price, or one level: the flat tariff as before
         assert coord.view()["tariff_lines"].splitlines()[0] == "My tariff; peak=0.2886", other
+    # ...and planned with, its prices and hours left blank (#612): not the price now alone
+    opts = {**coord.config_entry.options, "rates_entity": "sensor.rate_now", "price_peak": None, "price_offpeak": None,
+            "offpeak_start": "", "offpeak_end": "", "price_dear": None, "dear_windows": "", "offpeak_auto": False, "rates_unit": "auto"}
+    def settings(**kw):          # (apply_settings does not write the options back: each change carries the rest)
+        opts.update(kw)
+        coord.apply_settings(dict(opts))
+    settings()
+    coord.tariff_bands = {"levels": two, "varies": False, "entity": "sensor.rate_now"}
+    def prices_ok():
+        return next(x for x in coord.setup_check() if x["key"] == "prices")["ok"]
+    r = coord._rates()
+    assert (r.peak, r.offpeak, [(a.strftime("%H:%M"), b.strftime("%H:%M")) for a, b in r.windows]) == (0.2886, 0.1358, [("23:30", "07:30")]), r.windows
+    assert prices_ok() and coord.view()["band_prices"]["offpeak"] == 0.1358
+    coord.tariff_bands = None                        # nothing recorded yet: the price now alone, and the setup check says so
+    assert coord._rates().peak is None and not prices_ok() and coord.view()["band_prices"] is None
+    # typed prices and hours win; the bands fill only the blanks
+    settings(**{"price_offpeak": 0.09, "offpeak_start": "00:30", "offpeak_end": "04:30"})
+    coord.tariff_bands = {"levels": two, "varies": False, "entity": "sensor.rate_now"}      # (settings saved: worked out again)
+    r = coord._rates()
+    assert (r.peak, r.offpeak, r.offpeak_start.strftime("%H:%M")) == (0.2886, 0.09, "00:30"), (r.peak, r.offpeak)
+    # three levels: the dearest in its own hours; a cheap rate in two windows is both
+    split = [{"price": 0.1, "windows": [["00:00", "05:00"], ["13:00", "16:00"]], "hours": 8.0}, three[1], three[2]]
+    settings(**{"price_offpeak": None, "offpeak_start": "", "offpeak_end": ""})
+    coord.tariff_bands = {"levels": split, "varies": False, "entity": "sensor.rate_now"}
+    r = coord._rates()
+    assert (r.offpeak, r.peak, r.dear, len(r.windows), [(a.strftime("%H:%M"), b.strftime("%H:%M")) for a, b in r.dear_windows]) \
+        == (0.1, 0.25, 0.4, 2, [("16:00", "19:00")]), (r.offpeak, r.peak, r.dear, r.windows)
+    settings(**{"offpeak_extra": "02:00-03:00"})     # cheap hours typed: kept as they are
+    coord.tariff_bands = {"levels": split, "varies": False, "entity": "sensor.rate_now"}
+    assert len(coord._rates().windows) == 1
+    settings(**{"offpeak_extra": ""})
+    # a sensor in pence: the bands (main units) are put back in pence, as the price now is
+    h.hass.states.async_set("sensor.rate_now", "28.86", {"unit_of_measurement": "p/kWh"})
+    coord.tariff_bands = {"levels": two, "varies": False, "entity": "sensor.rate_now"}
+    r = coord._rates()
+    assert (round(r.peak, 2), round(r.offpeak, 2)) == (28.86, 13.58), (r.peak, r.offpeak)
+    h.hass.states.async_set("sensor.rate_now", "28.86", {})      # no unit: 5 or more is pence
+    assert round(coord._rates().offpeak, 2) == 13.58
+    settings(**{"rates_unit": "main"})      # the unit chosen in Settings wins
+    coord.tariff_bands = {"levels": two, "varies": False, "entity": "sensor.rate_now"}
+    assert coord._rates().offpeak == 0.1358
+    settings(**{"rates_unit": "auto"})
+    h.hass.states.async_set("sensor.rate_now", "0.2886")
     coord.tariff_bands = None
     import datetime as dtm
     from homeassistant.util import dt as dt_util
@@ -90,6 +133,41 @@ async def tariff_guess(h):
     assert not coord.view()["tariff_lines"].startswith("My tariff"), coord.view()["tariff_lines"][:60]   # Agile-like: no flat line
     coord.apply_settings({**coord.config_entry.options, "rates_entity": ""})
     print("tariff   : a week of importing in Octopus Go's hours is recognised; comparison lines start with your own prices")
+    await anker_rates(h)
+
+
+async def anker_rates(h):
+    """The X1's rate plan in the Anker app fills prices still blank, with Settings > Anker app's switch on (#636)."""
+    from types import SimpleNamespace
+
+    from custom_components.homepower.core import anker_app as aapp
+    coord = h.coord
+    rows = [{"start_time_period": a, "end_time_period": b, "peak_type": t, "day_type": d, "buy": p}
+            for d in (1, 2) for a, b, t, p in (("00:00", "07:00", 1, 0.15), ("07:00", "24:00", 4, 0.28))]
+    plan = {"peak_sessions": [{"start_time": "2026-01-01 00:00:00", "end_time": "2026-12-01 00:00:00", "peak_valley_prices": rows}]}
+    real = coord.manager.anker
+    coord.manager.anker = SimpleNamespace(sites=[aapp.Site("e", "Solarbank", [("AE103", "S1")]), aapp.Site("x", "X1", [("A5102", "S2")], rate_plan=plan)])
+    opts = {**coord.config_entry.options, "rates_entity": "", "price_peak": None, "price_offpeak": None, "offpeak_start": "", "offpeak_end": "",
+            "price_dear": None, "dear_windows": "", "offpeak_extra": "", "offpeak_auto": False, "rates_unit": "auto"}
+    coord.apply_settings(dict(opts))
+    coord.tariff_bands = None
+    assert coord._base_rates() is None                              # off (the default): nothing from the app
+    coord.apply_settings({**opts, "anker_rate_prices": True})
+    r = coord._base_rates()
+    assert (r.peak, r.offpeak, [(a.strftime("%H:%M"), b.strftime("%H:%M")) for a, b in r.windows]) == (0.28, 0.15, [("00:00", "07:00")]), r
+    coord.apply_settings({**opts, "anker_rate_prices": True, "price_offpeak": 0.09})
+    assert (coord._base_rates().offpeak, coord._base_rates().peak) == (0.09, 0.28)          # typed in: wins
+    coord.apply_settings({**opts, "anker_rate_prices": True, "rates_entity": "sensor.rate_now"})
+    h.hass.states.async_set("sensor.rate_now", "28.86", {"unit_of_measurement": "p/kWh"})
+    assert round(coord._base_rates().offpeak, 2) == 15.0            # a price sensor in pence: in pence
+    coord.manager.anker = SimpleNamespace(sites=[aapp.Site("e", "Solarbank", [("AE103", "S1")])])
+    coord.apply_settings({**opts, "anker_rate_prices": True})
+    assert coord._base_rates() is None and coord.anker_tariff() is None       # no rate plan in the account
+    coord.manager.anker = None
+    assert coord.anker_tariff() is None                             # no Anker login
+    coord.manager.anker = real
+    coord.apply_settings({**coord.config_entry.options, "rates_entity": ""})
+    print("anker    : the X1's rate plan in the Anker app fills blank prices, with its switch on")
 
 
 async def shadow(h):

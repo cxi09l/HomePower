@@ -96,6 +96,22 @@ must("an order saved before the smart meter source shows it ticked after the sen
   && /data-key="meter"><input type="checkbox" class="o-on" checked/.test(go2));
 p.data.settings = { grid_order: "sensor,battery,-meter" };
 must("a switched-off meter stays unticked", /data-key="meter"><input type="checkbox" class="o-on" {2}aria/.test(p._settingsView()));
+// each smart meter with a grid part is a row of its own (#634): new ones where "any smart meter" is, in the Meters tab's order
+const wasMeters = p.data.meters;
+p.data.meters = [{ meter_id: "anker", name: "Anker meter", channels: [{ role: "grid" }] }, { meter_id: "x1m", name: "X1 meter", channels: [{ role: "grid" }] },
+  { meter_id: "shelly", name: "Shelly", channels: [{ role: "house" }] }];
+p.data.settings = { grid_order: "sensor,glow,ihd,meter,battery,cloud" };
+const go3 = p._settingsView(), at = (k) => go3.indexOf(`data-key="${k}"`);
+must("each grid meter is its own row, before any other smart meter, the house-only one not listed",
+  at("ihd") < at("meter:anker") && at("meter:anker") < at("meter:x1m") && at("meter:x1m") < at("meter") && at("meter") < at("battery") && at("meter:shelly") < 0
+  && go3.includes("Smart meter: X1 meter") && go3.includes("Any other smart meter"), go3.slice(at("sensor"), at("cloud")));
+p.data.settings = { grid_order: "sensor,meter:x1m,glow,ihd,-meter:anker,meter,battery,cloud" };
+const go4 = p._settingsView(), at4 = (k) => go4.indexOf(`data-key="${k}"`);
+must("the saved place of each meter kept, one left out unticked", at4("meter:x1m") < at4("glow") && /data-key="meter:anker"><input type="checkbox" class="o-on" {2}aria/.test(go4)
+  && /data-key="meter:x1m"><input type="checkbox" class="o-on" checked/.test(go4));
+els["st-grid_order"] = { querySelectorAll: () => [mkRow("meter:x1m", true), mkRow("glow", true), mkRow("meter:anker", false), mkRow("meter", true)] };
+must("collected with each meter by name", p._collectSettings().grid_order === "meter:x1m,glow,-meter:anker,meter", p._collectSettings().grid_order);
+p.data.meters = wasMeters;
 
 // ---- EcoFlow report, plan versus actual, weather, why-idle chips, safe mode
 p.live.devices.a = { online: true, soc: 40, power_w: 1200, mode: "charge", desired_mode: "charge", why: "Held by the software charge limit.", awaiting_confirm: true,

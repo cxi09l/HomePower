@@ -1,5 +1,6 @@
 """The Anker app's schedules on the Schedules and Plan tabs (#554): the login, reading them at every start and every half hour, and what
-the panel shows. Only read: what HomePower sends to a battery does not depend on any of this."""
+the panel shows; and the schedule changed from there (#613). What HomePower sends to a battery itself does not
+depend on any of this."""
 from __future__ import annotations
 
 import asyncio
@@ -83,18 +84,45 @@ class AnkerSchedules:
             try:
                 self.sites = await self.client.sites()
                 self._tried = True
-                self.error, self.read_at, self._read = "", dt_util.utcnow(), time.monotonic()
+                self._read = time.monotonic()
                 self._next = self._read + app.POLL_S
-                self.conf["last"] = {"at": self.read_at.isoformat(), "sites": app.pack(self.sites)}
-                self._save()
+                self._kept()
             except app.AnkerError as err:
                 self.auth_failed = isinstance(err, app.AnkerAuthError)     # (not tried again: Anker blocks repeated failures for a day)
                 if self.error != str(err):
                     _LOGGER.log(logging.WARNING if self.auth_failed else logging.INFO, "Anker app schedules: %s", err)
                 first, self._tried = not self._tried, True
                 self.error, self._next = str(err), time.monotonic() + (app.FIRST_RETRY_S if first else app.RETRY_S)
+        self._tell()
+
+    def _kept(self) -> None:
+        self.error, self.read_at = "", dt_util.utcnow()
+        self.conf["last"] = {"at": self.read_at.isoformat(), "sites": app.pack(self.sites)}
+        self._save()
+
+    def _tell(self) -> None:
         if self.changed is not None and not self._stopped:
             self.changed()
+
+    async def write(self, site_id: str, raw: dict[str, Any], limits: dict[str, int], check: bool = False) -> None:
+        """Replace a schedule's week (ValidationError, in words, when it cannot be or the cloud did not show it)."""
+        async with self._lock:
+            site = next((s for s in self.sites if s.site_id == site_id), None)
+            if site is None:
+                raise ValidationError("that battery is no longer in the Anker account: press Refresh Anker")
+            if self.auth_failed:                       # (not tried again with a login refused)
+                raise ValidationError(self.error)
+            try:
+                await self.client.set_week(site, raw, limits, check=check)
+                self._kept()
+            except ValueError as err:
+                raise ValidationError(str(err)) from err
+            except app.AnkerError as err:
+                self.error, self.auth_failed = str(err), isinstance(err, app.AnkerAuthError)
+                self._read = self._next = -1e18        # (it may have been saved all the same: read again at once)
+                raise ValidationError(str(err)) from err
+            finally:
+                self._tell()                           # (it may have been changed in the app: shown as it is now)
 
 
 class AnkerMixin:
@@ -126,8 +154,9 @@ class AnkerMixin:
         now, where = dt_util.now(), app.match(self.devices.values(), running.sites)
         views = [None if s.plan is None else {
             "site_name": s.name, "model": s.model, "x1": s.x1, "mode": s.plan.mode, "custom": s.plan.custom, "week": app.week_view(s.plan),
-            "segments": app.segments(s.plan, now, 24, dt_util.DEFAULT_TIME_ZONE)} for s in running.sites]
-        out["batteries"] = {did: views[n] for did, n in where.items() if views[n] is not None}
+            "segments": app.segments(s.plan, now, 24, dt_util.DEFAULT_TIME_ZONE),
+            "key": f"#{n}", "editable": s.editable, "rates": app.rates_view(s.rate_plan, now.month)} for n, s in enumerate(running.sites)]
+        out["batteries"] = {did: {**v, "key": did} for did, n in where.items() if (v := views[n]) is not None}
         # a site whose battery is not in HomePower (or could not be told apart): its schedule, under the app's name for it
         out["others"] = [v for n, v in enumerate(views) if v is not None and v["week"] and n not in where.values()]
         return out
@@ -158,6 +187,26 @@ class AnkerMixin:
         if self.anker is None:
             raise ValidationError("no Anker login is kept")
         await self.anker.poll()
+        return self.anker_view()
+
+    async def set_anker_week(self, raw: dict[str, Any]) -> dict[str, Any] | None:
+        """Replace a battery's schedule in the Anker app, as set on the Schedules tab: key (its battery), was (its week as shown),
+        week ([{days, slots: [{start, end, mode, power_w, soc}]}]) and, for an E5000 Pro, mode (custom or self)."""
+        if self.anker is None:
+            raise ValidationError("no Anker login is kept")
+        key, sites = str(raw["key"]), self.anker.sites
+        where = app.match(self.devices.values(), sites)
+        n = where.get(key)
+        if n is None and key.startswith("#") and key[1:].isdecimal() and int(key[1:]) not in where.values():
+            n = int(key[1:])
+        if n is None or n >= len(sites):
+            raise ValidationError("that battery is not in the Anker account: press Refresh Anker")
+        if not sites[n].editable:
+            raise ValidationError("this schedule can only be changed in the Anker app")
+        dev = self.devices.get(key) or {}
+        limits = {"charge": int(dev.get("max_charge_w") or app.SLOT_MAX_W), "discharge": int(dev.get("max_discharge_w") or app.SLOT_MAX_W)}
+        c = getattr(self, "coordinator", None)            # (Settings > Anker app: the battery's own answer listened for, #637)
+        await self.anker.write(sites[n].site_id, raw, limits, bool(c is not None and c.settings.anker_battery_check))
         return self.anker_view()
 
     async def remove_anker(self) -> dict[str, Any] | None:

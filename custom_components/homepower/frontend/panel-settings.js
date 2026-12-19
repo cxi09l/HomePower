@@ -53,6 +53,16 @@ export default (U) => {
     return o.active ? ` ${_t("settings.now_backup_mode_is_on_for", { when })}` : ` ${_t("settings.next", { when })}`;
   },
 
+  // Prices left blank, filled from the meter's price history (#612): what is used, and where it comes from.
+  _bandPricesText(s) {
+    const b = this.live.band_prices;
+    if (!b || (s.price_peak != null && s.price_offpeak != null)) return "";
+    const cur = this.live.currency || "", p = (v) => `${cur}${Number(v).toFixed(4)}`;
+    if (s.price_peak != null) return ` ${_t("settings.band_cheap_used", { cheap: p(b.offpeak) })}`;      // (only the blank one is filled, #628)
+    if (s.price_offpeak != null) return ` ${_t("settings.band_standard_used", { peak: p(b.peak) })}`;
+    return ` ${_t("settings.band_prices_used", { peak: p(b.peak), cheap: p(b.offpeak) })}`;
+  },
+
   // Backup mode from a number (#261): what it reads now.
   _stormText() {
     const st = (this.live.advice || {}).storm;
@@ -98,13 +108,16 @@ export default (U) => {
     const num = (k, label, hint, step = 1) => ({ k, t: "num", label, hint, step });
     // Pushover's sounds: as loaded from Pushover, else its built-in ones; a saved sound in neither is still offered, once
     const sounds = this._poSounds || Object.fromEntries((this.live.pushover_sounds || []).map((x) => [x, x]));
+    // each smart meter with a grid part, to be put in its own place in the grid reading order (#634)
+    const gridMeters = (this.data.meters || []).filter((m) => m && m.meter_id && (m.channels || []).some((c) => c && c.role === "grid"));
     const SEC = [
       [_t("settings.grid_meter"), "mdi:transmission-tower", "grid", [
         { k: "grid_import_entity", t: "entity", dom: ["sensor"], label: _t("settings.smart_meter_import_sensor_optional"), hint: (this.live.meter_entity && !s.grid_import_entity ? `${_t("settings.using_automatically", { meter_entity: this.live.meter_entity })} ` : "") + _t("settings.power_w_kw_or_a_cumulative") },
         { k: "grid_export_entity", t: "entity", dom: ["sensor"], label: _t("settings.smart_meter_export_sensor_optional"), hint: _t("settings.subtracted_from_import_power_or_energy") },
         { k: "grid_invert", t: "bool", label: _t("settings.sensor_is_positive_when_exporting") },
         { k: "grid_order", t: "order", label: _t("settings.where_the_grid_reading_comes_from"), hint: (this.live.grid_source ? `${_t("settings.using_now", { grid_source: this.live.grid_source })} ` : _t("settings.no_grid_reading_right_now")) + _t("settings.the_first_one_with_a_reading"),
-          items: [["sensor", _t("settings.the_sensor_chosen_above")], ["meter", _t("settings.a_smart_meter_added_on_the")], ["battery", _t("settings.a_battery_that_measures_the_whole")], ["glow", _t("settings.hildebrand_glow_the_display_s_live")], ["ihd", _t("settings.a_meter_reader_added_on_the_ihd")], ["cloud", _t("settings.ecoflow_s_cloud_figure")]], added: [["meter", "sensor"], ["ihd", "glow", "cloud"]] }]],
+          items: [["sensor", _t("settings.the_sensor_chosen_above")], ...gridMeters.map((m) => [`meter:${m.meter_id}`, _t("settings.smart_meter_named", { name: m.name || m.meter_id })]),
+            ["meter", gridMeters.length ? _t("settings.any_other_smart_meter") : _t("settings.a_smart_meter_added_on_the")], ["battery", _t("settings.a_battery_that_measures_the_whole")], ["glow", _t("settings.hildebrand_glow_the_display_s_live")], ["ihd", _t("settings.a_meter_reader_added_on_the_ihd")], ["cloud", _t("settings.ecoflow_s_cloud_figure")]], added: [["meter", "sensor"], ["ihd", "glow", "cloud"]], before: gridMeters.map((m) => `meter:${m.meter_id}`) }]],
       [_t("settings.limits"), "mdi:shield-check", "grid", [
         num("import_limit_w", _t("settings.house_import_limit_w"), _t("settings.caps_total_charging_with_peak_shaving")),
         { k: "peak_shaving", t: "bool", label: _t("settings.peak_shaving_discharge_to_keep_import") },
@@ -117,7 +130,7 @@ export default (U) => {
         { k: "tariff_presets", t: "presets", label: _t("settings.quick_fill_the_cheap_rate_hours") },
         { k: "rates_entity", t: "entity", dom: ["sensor", "event"], label: _t("settings.tariff_sensor_octopus_agile_nord_pool"), hint: (this.live.rates_entity && !s.rates_entity ? `${_t("settings.using_automatically_2", { rates_entity: this.live.rates_entity })} ` : "") + _t("settings.a_list_of_start_end_value") },
         { k: "rates_unit", t: "select", label: _t("settings.rates_are_in"), options: [["auto", _t("settings.detect_automatically")], ["pence", _t("settings.pence_or_cents")], ["main", _t("settings.pounds_or_euros")]] },
-        num("price_peak", _t("settings.standard_rate"), _t("settings.used_when_there_is_no_rates"), "any"), num("price_offpeak", _t("settings.cheap_rate"), "", "any"),
+        num("price_peak", _t("settings.standard_rate"), _t("settings.used_when_there_is_no_rates") + this._bandPricesText(s), "any"), num("price_offpeak", _t("settings.cheap_rate"), "", "any"),
         num("export_price", _t("settings.export_price_what_you_are_paid"), _t("settings.same_unit_as_the_prices_above") + (this.live.export_better ? _t("settings.right_now_exporting_pays_more") : ""), "any"),
         num("export_price_dear", _t("settings.export_price_in_the_peak_hours"), _t("settings.flux_and_the_like_pay_more"), "any"),
         num("export_price_cheap", _t("settings.export_price_in_the_cheap_hours"), _t("settings.left_empty_the_export_price_above"), "any"),
@@ -255,7 +268,11 @@ export default (U) => {
         { k: "octopus_region", t: "select", label: _t("settings.octopus_region"), options: [["", _t("settings.octopus_region_off")], ...Object.entries(this.live.octopus_regions || {}).map(([r, n]) => [esc(r), `${esc(r)}: ${esc(n)}`])] },
         { k: "octopus_note", t: "note", label: this._octopusText() }]],
       [_t("settings.ecoflow"), "mdi:flash", "system", [{ k: "ecoflow_live", t: "bool", label: _t("settings.use_ecoflow_s_live_feed_for") },
-        { k: "ecoflow_live_note", t: "note", label: _t("settings.off_by_default_it_opens_a") + this._liveText() }]],
+        { k: "ecoflow_live_note", t: "note", label: _t("settings.off_by_default_it_opens_a") + this._liveText() },
+        { k: "eco_overlap_warn", t: "bool", label: _t("settings.eco_overlap_warn") }]],
+      [_t("settings.anker_app"), "mdi:cellphone-link", "system", [
+        { k: "anker_rate_prices", t: "bool", label: _t("settings.anker_rate_prices") },
+        { k: "anker_battery_check", t: "bool", label: _t("settings.anker_battery_check") }]],
       [_t("settings.finding_batteries"), "mdi:lan-pending", "system", [{ k: "auto_discover", t: "bool", label: _t("settings.find_batteries_automatically") },
         { k: "auto_discover_note", t: "note", label: _t("settings.on_anker_batteries_and_smart_meters") }]],
       [_t("settings.updates"), "mdi:update", "system", [
@@ -295,6 +312,8 @@ export default (U) => {
         const cur = String(s[f.k] || f.items.map(([k]) => k).join(",")).split(",").map((x) => x.trim()).filter(Boolean);
         // as the backend reads an order saved before k existed: after `after`; without it, before `before` (else last), or first
         for (const [k, after, before] of f.added || []) if (!cur.includes(k) && !cur.includes("-" + k)) cur.splice(cur.includes(after) ? cur.indexOf(after) + 1 : !before ? 0 : cur.includes(before) ? cur.indexOf(before) : cur.length, 0, k);
+        // rows not in the order saved that go just before another (a smart meter by name: where "any smart meter" was, #634)
+        for (const k of f.before || []) if (!cur.includes(k) && !cur.includes("-" + k)) cur.splice(cur.includes("meter") ? cur.indexOf("meter") : cur.includes("-meter") ? cur.indexOf("-meter") : cur.length, 0, k);
         const all = [...cur.filter((k) => f.items.some(([i]) => i === k)), ...f.items.map(([k]) => k).filter((k) => !cur.includes(k))];
         const label = Object.fromEntries(f.items);
         return `<div class="f"><label>${esc(f.label)}</label><div id="st-${f.k}" class="ordlist">${all.map((k) => `<div class="ord" data-key="${k}"><input type="checkbox" class="o-on" ${cur.includes(k) ? "checked" : ""} aria-label="${_t("settings.use", { p0: esc(label[k]) })}"><span>${esc(label[k])}</span><button class="btn sm" data-act="ord-up" title="${_t("settings.move_up")}" aria-label="${_t("settings.move_up")}">▲</button><button class="btn sm" data-act="ord-down" title="${_t("settings.move_down")}" aria-label="${_t("settings.move_down")}">▼</button></div>`).join("")}</div>${f.hint ? `<span class="hint">${esc(f.hint)}</span>` : ""}</div>`;
