@@ -407,6 +407,9 @@ async def main():
     hass.states.async_set("number.long_min", "0", {"unit_of_measurement": "h", "min": 2, "max": 24, "step": 1})
     run3 = (await call("homepower/appliance/plan", entity_id="number.long_min", minutes=120, by="07:00", switch_off=True))[1]
     assert "its shortest" in run3["note"], run3                         # starts later than planned: said (#274)
+    hass.states.async_set("number.inf_delay", "0", {"unit_of_measurement": "h", "min": "inf", "max": "nan", "step": "inf"})
+    run4 = (await call("homepower/appliance/plan", entity_id="number.inf_delay", minutes=120, by="07:00", switch_off=True))[1]
+    assert run4["state"] == "done" and 0 <= set_calls[-1]["value"] <= 24, (run4, set_calls)    # nan or inf: as if not given (#653)
     r = await call("homepower/appliance/plan", entity_id="number.broken", minutes=120, by="07:00", switch_off=True)
     assert r[0] == "err" and "could not set" in r[2], r
     print("delay    :", run["note"])
