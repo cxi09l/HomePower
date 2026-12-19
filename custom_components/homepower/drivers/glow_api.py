@@ -139,9 +139,10 @@ def _parse_single_reading(payload: Any) -> CurrentReading | None:
         return None
     data = payload.get("data") or []
     entry = data[0] if isinstance(data, list) and data else None
-    if not isinstance(entry, (list, tuple)) or len(entry) < 2 or entry[1] is None:
+    # (JSON's NaN and Infinity read as numbers: no reading, never a sensor showing nan)
+    if not isinstance(entry, (list, tuple)) or len(entry) < 2 or (value := _as_float(entry[1])) is None:
         return None
-    return CurrentReading(timestamp=datetime.fromtimestamp(entry[0], tz=UTC), value=float(entry[1]),
+    return CurrentReading(timestamp=datetime.fromtimestamp(entry[0], tz=UTC), value=value,
                           units=payload.get("units") if isinstance(payload.get("units"), str) else None)
 
 
@@ -302,7 +303,8 @@ class GlowApiClient:
         payload = await self._request(f"resource/{resource_id}/readings", params)
         data = payload.get("data") if isinstance(payload, dict) else None
         return [(datetime.fromtimestamp(e[0], tz=UTC), float(e[1])) for e in (data if isinstance(data, list) else [])
-                if isinstance(e, (list, tuple)) and len(e) >= 2 and isinstance(e[1], (int, float)) and not isinstance(e[1], bool)]
+                if isinstance(e, (list, tuple)) and len(e) >= 2 and isinstance(e[1], (int, float)) and not isinstance(e[1], bool)
+                and _as_float(e[1]) is not None]
 
     async def catchup(self, resource_id: str) -> Any:
         """Ask Hildebrand to fetch the newest readings from the DCC."""

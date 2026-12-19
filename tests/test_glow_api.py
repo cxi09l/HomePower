@@ -39,6 +39,9 @@ def test_login_and_every_call():
         assert [r.id for r in res] == [E, EC, EX, "g-use", GC] and res[3].active is False
         r = await c.get_readings(E, datetime(2026, 1, 1, tzinfo=UTC), datetime(2026, 1, 2, tzinfo=UTC), "P1D")
         assert [v for _, v in r] == [7.5, 0.25]
+        fake.readings[E] = [[0, 7.5], [1, float("nan")], [2, float("inf")]]          # never summed into a nan day total
+        r = await c.get_readings(E, datetime(2026, 1, 1, tzinfo=UTC), datetime(2026, 1, 2, tzinfo=UTC), "P1D")
+        assert [v for _, v in r] == [7.5]
         assert await c.catchup(E) == {"valid": True} and await c.clear_cache(E) == {"valid": True}
         rates = await c.get_tariff(E)
         assert rates.rate == 24.5 and rates.standing_charge == 60.1
@@ -97,6 +100,8 @@ def test_odd_answers():
         with pytest.raises(G.GlowApiError) as err:
             await c.get_current(E)
         assert err.value.status == 404
+        assert G._parse_single_reading({"data": [[0, float("nan")]]}) is None          # (JSON's NaN: no reading, #678)
+        assert G._parse_single_reading({"data": [[0, "inf"]]}) is None and G._parse_single_reading({"data": [[0, 1.5]]}).value == 1.5
         assert G._parse_single_reading("x") is None and G._parse_iso_datetime(5) is None and G._parse_iso_datetime("soon") is None
         assert G._parse_iso_datetime("2026-01-01T00:00:00").tzinfo == UTC and G._as_float(float("inf")) is None
         assert G._parse_tariff({"plan": [{"planDetail": "x"}]}) is None
