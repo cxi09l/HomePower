@@ -413,7 +413,7 @@ export default (U) => {
       const bw = Math.min(gw * 0.8 / Math.max(1, shown.length), gw * 0.16);       // a few months: slim bars, not slabs
       return months.map((mo, i) => shown.map((n, k) => {
         const j = names.indexOf(n), v = m.totals[n][i], x = cx(i) - (bw * shown.length) / 2 + k * bw;      // a tariff keeps its colour
-        return `<rect x="${x.toFixed(1)}" y="${Math.min(Y(v), Y(0)).toFixed(1)}" width="${(bw * 0.88).toFixed(1)}" height="${Math.max(1, Math.abs(Y(v) - Y(0))).toFixed(1)}" fill="${SERIES[j % SERIES.length]}"><title>${esc(n)}, ${mo}: ${cur}${v.toFixed(2)}</title></rect>`;
+        return `<rect x="${x.toFixed(1)}" y="${Math.min(Y(v), Y(0)).toFixed(1)}" width="${(bw * 0.88).toFixed(1)}" height="${Math.max(1, Math.abs(Y(v) - Y(0))).toFixed(1)}" fill="${SERIES[j % SERIES.length]}"><title>${esc(n)}, ${mo}: ${U.fmtMoney(cur, v)}</title></rect>`;
       }).join("")).join("");
     };
     const f = m.cheaper_than_current;
@@ -431,7 +431,7 @@ export default (U) => {
     if (t.error) return `<div class="card" style="margin-top:16px"><h2><ha-icon icon="mdi:scale-balance"></ha-icon>${_t("insights.tariff_comparison")}</h2><div class="err">${esc(t.error)}</div></div>`;
     if (!t.tariffs.length) return `<div class="card" style="margin-top:16px"><h2><ha-icon icon="mdi:scale-balance"></ha-icon>${_t("insights.tariff_comparison")}</h2><p class="sub" style="color:var(--secondary-text-color)">${_t("insights.list_other_tariffs_in_settings_compare")}</p></div>`;
     const best = t.tariffs[0].total;
-    const rows = t.tariffs.map((x, i) => `<tr><td>${esc(x.name)}${i === 0 ? ` <span class="chip">${_t("insights.cheapest")}</span>` : ""}</td><td>${cur}${x.import_cost.toFixed(2)}</td><td>${x.export_earned ? "-" + cur + x.export_earned.toFixed(2) : "–"}</td><td>${x.standing ? cur + x.standing.toFixed(2) : "–"}</td><td><b>${U.fmtMoney(cur, x.total)}</b></td><td>${i === 0 ? "" : "+" + cur + (x.total - best).toFixed(2)}</td></tr>`).join("");
+    const rows = t.tariffs.map((x, i) => `<tr><td>${esc(x.name)}${i === 0 ? ` <span class="chip">${_t("insights.cheapest")}</span>` : ""}</td><td>${U.fmtMoney(cur, x.import_cost)}</td><td>${x.export_earned ? U.fmtMoney(cur, -x.export_earned) : "–"}</td><td>${x.standing ? cur + x.standing.toFixed(2) : "–"}</td><td><b>${U.fmtMoney(cur, x.total)}</b></td><td>${i === 0 ? "" : "+" + cur + (x.total - best).toFixed(2)}</td></tr>`).join("");
     return `<div class="card" style="margin-top:16px"><h2><ha-icon icon="mdi:scale-balance"></ha-icon>${_t("insights.tariff_comparison_last_day", { days: t.days, p0: t.days === 1 ? "" : "s" })}</h2>
       <div class="tblw"><table class="tbl"><tr><th>${_t("insights.tariff")}</th><th>${_t("insights.import")}</th><th>${_t("insights.export")}</th><th>${_t("insights.standing")}</th><th>${_t("insights.total")}</th><th>${_t("insights.vs_cheapest")}</th></tr>${rows}</table></div>
       ${this._monthChart(t.monthly, cur)}${this._tariffCsv(t)}
@@ -524,7 +524,7 @@ export default (U) => {
         ${tile(_t("insights.solar"), `${kwh("pv_in")} kWh`, E.pv_used_in != null && E.pv_since_used ? _t("insights.what_the_panels_gave_since_homepower", { p0: kwh("pv_used_in"), p1: kwh("pv_since_used") }) : _t("insights.as_reported_by_your_batteries"))}
         ${L.daily && L.daily.self_consumption != null ? tile(_t("insights.solar_used_at_home_today"), `${L.daily.self_consumption}%`, _t("insights.not_exported_to_the_grid")) : ""}
         ${L.daily && L.daily.cheap_share != null ? tile(_t("insights.cheap_rate_share_today"), `${L.daily.cheap_share}%`, _t("insights.of_the_grid_energy_you_imported")) : ""}
-        ${L.export && L.export.price_now != null && L.export.buyback != null ? tile(_t("insights.exporting_now_pays"), `${cur}${L.export.price_now.toFixed(3)}`, _t("insights.buying_back_costs", { cur, p0: L.export.buyback.toFixed(3), p1: L.export.pays ? _t("insights.worth_exporting") : "", p2: L.export.on ? "" : _t("insights.paid_export_is_off") })) : ""}
+        ${L.export && L.export.price_now != null && L.export.buyback != null ? tile(_t("insights.exporting_now_pays"), U.fmtPrice(cur, L.export.price_now), _t("insights.buying_back_costs", { cur: "", p0: U.fmtPrice(cur, L.export.buyback), p1: L.export.pays ? _t("insights.worth_exporting") : "", p2: L.export.on ? "" : _t("insights.paid_export_is_off") })) : ""}
       </div>${this._solarForecastCard()}${this._tariffCard(cur)}${this._solarStringsCard()}${this._healthCard()}${this._energyCheckCard()}${this._readingsCard()}${this._energyGuideCard()}${this._ecoflowCard()}${this._planCard()}${this._shadowCard()}${this._adviceCards()}${this._monthlyCard()}${this._trendCard()}${this._gridEventsCard()}${this._whatifCard()}
       <div class="card" style="margin-top:16px"><h2><ha-icon icon="mdi:battery-sync"></ha-icon>${_t("insights.batteries_since_homepower_started_recording")}</h2>
         <div class="tblw"><table class="tbl"><tr><th>${_t("insights.battery")}</th><th>${_t("insights.charged")}</th><th>${_t("insights.discharged")}</th><th>${_t("insights.round_trip")}</th><th>${_t("insights.cycles")}</th></tr>${rows || ""}</table></div>

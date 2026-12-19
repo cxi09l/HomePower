@@ -155,7 +155,7 @@ export default (U) => {
     const delay = !!(this.data.settings || {}).appliance_extras;       // its own delay-start number may be picked (#262)
     const t = (iso) => new Date(iso).toLocaleString(U.loc(), this._tzOpt({ weekday: "short", hour: "2-digit", minute: "2-digit" }));
     const st = { waiting: _t("plan.appliance_waiting"), running: _t("plan.appliance_running"), stopping: _t("plan.appliance_stopping"), done: _t("plan.appliance_done"), failed: _t("plan.appliance_failed") };
-    const rows = runs.map((r) => `<tr><td>${esc(r.name || r.entity_id)}</td><td>${t(r.start)}</td><td>${_t("plan.minutes", { p0: r.minutes })}</td><td>${r.price == null ? "–" : `${cur}${r.price.toFixed(3)}`}</td><td>${st[r.state] || esc(r.state)}${r.note ? ` <span class="sub">(${esc(r.note)})</span>` : ""}</td><td>${["waiting", "running", "stopping"].includes(r.state) ? `<button class="btn sm" data-act="appliance-cancel" data-id="${esc(r.id)}">${_t("plan.cancel")}</button>` : ""}</td></tr>`).join("");
+    const rows = runs.map((r) => `<tr><td>${esc(r.name || r.entity_id)}</td><td>${t(r.start)}</td><td>${_t("plan.minutes", { p0: r.minutes })}</td><td>${r.price == null ? "–" : U.fmtPrice(cur, r.price)}</td><td>${st[r.state] || esc(r.state)}${r.note ? ` <span class="sub">(${esc(r.note)})</span>` : ""}</td><td>${["waiting", "running", "stopping"].includes(r.state) ? `<button class="btn sm" data-act="appliance-cancel" data-id="${esc(r.id)}">${_t("plan.cancel")}</button>` : ""}</td></tr>`).join("");
     return `<div class="card" style="margin-top:16px"><h2><ha-icon icon="mdi:washing-machine"></ha-icon>${_t("plan.run_an_appliance_at_the_cheapest")}</h2>
       <p class="sub" style="font-size:12px;color:var(--secondary-text-color);margin-top:0">${_t("plan.pick_a_switch_how_long_it")}</p>${delay ? `<p class="sub" style="font-size:12px;color:var(--secondary-text-color);margin-top:0">${_t("plan.an_appliance_with_its_own_delay")}</p>` : ""}
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
@@ -272,7 +272,7 @@ export default (U) => {
 
   _ankerRates(b, p) {      // (a price as money: 0.1 as 0.10, 0.2735 kept)
     if (!(b.rates || []).length) return "";
-    const cur = this.live.currency || "", money = (v) => `${cur}${(+v).toFixed(Math.min(4, Math.max(2, (String(v).split(".")[1] || "").length)))}`, month = (m) => new Date(2026, m - 1, 1).toLocaleDateString(U.loc(), { month: "long" });
+    const cur = this.live.currency || "", money = (v) => U.fmtPrice(cur, v, Math.min(4, Math.max(2, (String(v).split(".")[1] || "").length))), month = (m) => new Date(2026, m - 1, 1).toLocaleDateString(U.loc(), { month: "long" });
     const line = (q) => `<li>${q.start} – ${q.end} <b>${this._ankerRate(q.rate)}</b>${q.buy == null ? "" : `, ${esc(_t("plan.rate_buy", { p0: money(q.buy) }))}`}${q.sell == null ? "" : `, ${esc(_t("plan.rate_sell", { p0: money(q.sell) }))}`}</li>`;
     const seasons = b.rates.map((s) => `<div style="margin-top:6px"><b>${esc(s.name)}</b> ${s.from === 1 && s.to === 12 ? _t("plan.rate_all_year") : `${month(s.from)} – ${month(s.to)}`}${s.now ? "" : ` (${_t("plan.rate_not_now")})`}
       ${s.groups.map((g) => `<div style="margin-top:4px">${g.days.length === 7 ? _t("plan.anker_every_day") : g.days.includes(0) ? _t("plan.rate_weekdays") : _t("plan.rate_weekends")}<ul style="margin:2px 0;padding-left:20px">${g.periods.map(line).join("")}</ul></div>`).join("")}</div>`).join("");

@@ -30,7 +30,7 @@ export default (U) => {
       solar: { title: _t("history.solar_power"), icon: "mdi:solar-power", unit: "power", zero: true, fmt: (v) => (v === 0 ? "0" : fmtW(v)),
         lead: _t("history.the_solar_power_really_measured_each"),
         series: [...perDevice("solar"), ...extSolar] },
-      price: { title: _t("history.price"), icon: "mdi:tag-outline", raw: true, step: true, zero: true, fmt: (v) => `${cur}${(+v).toFixed(3)}`,
+      price: { title: _t("history.price"), icon: "mdi:tag-outline", raw: true, step: true, zero: true, fmt: (v) => U.fmtPrice(cur, v),
         lead: _t("history.your_import_price_per_kwh_from"), series: one(ids.price_now, _t("history.price")) },
     };
     const s = specs[key];

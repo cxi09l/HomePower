@@ -38,6 +38,10 @@ el.live = { ...el.live, dear: { now: true, until, hours: ["16:00-19:00"], price:
 check(text().includes(`Peak rate until ${hm(until)}: use the batteries, not the grid`), "in the peak hours: the tile says so, and until when");
 el.live = { ...el.live, price_now: 0.30, dear: { now: false, next, hours: ["16:00-19:00"], price: 0.42 } }; el._lastHtml = ""; el._render();
 check(text().includes(`peak rate from ${hm(next)}`), "outside them: when the next peak begins");
+const dearWas = el.live.dear;
+el.live = { ...el.live, price_now: -0.0512, dear: null }; el._lastHtml = ""; el._render();
+check(text().includes("−£0.051") && !text().includes("£-"), "a price below zero: the minus before the currency");
+el.live = { ...el.live, price_now: 0.30, dear: dearWas };
 
 // ---- Settings: the fields, and the presets that fill (or clear) the peak hours
 el.tab = "settings"; await el._tabLoad(); el._lastHtml = ""; el._render();
