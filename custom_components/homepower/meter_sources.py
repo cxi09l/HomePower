@@ -12,7 +12,7 @@ import logging
 import math
 import time
 
-from .core.meter import MeterReader
+from .core.meter import _ENERGY_KWH, MeterReader, unit_key
 from .core.meters import (ANKER_METER_BLOCKS, KINDS, X1_METER_BLOCKS, MeterReading, combine, decode_anker_meter, decode_x1_meter,
                           shelly_channels, word_order)
 from .drivers.modbus import ModbusError, ModbusTcpClient, describe_failure
@@ -298,7 +298,7 @@ class EntityMeterSource:
                 continue
             unit = st.attributes.get("unit_of_measurement")
             raw[c["key"]] = self.reader.read(f"{self.cfg['meter_id']}:{c['key']}", st.state, unit, now)
-            energy = str(unit or "").strip().lower() in ("wh", "kwh", "mwh")
+            energy = unit_key(unit) in _ENERGY_KWH
             counting |= raw[c["key"]] is None and energy and _number(st.state)
             averaged |= energy and c["role"] == "grid"
             seen = getattr(st, "last_reported", None) or st.last_updated

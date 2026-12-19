@@ -446,7 +446,7 @@ PROFILES: list[dict[str, Any]] = [
        "ecoflow_cloud_entities",
        _EFC + " The panel's batteries as one: their combined level and, on a Smart Home Panel 3, its Storage Output Power. "
        "The panel's grid power is offered on the Meters tab."),
-    _p("goodwe", "GoodWe","GoodWe ET / EH / BT / BH hybrid (through the GoodWe integration)", "goodwe_entities",
+    _p("goodwe", "GoodWe", "GoodWe ET / EH / BT / BH hybrid (through the GoodWe integration)", "goodwe_entities",
        "Drives Home Assistant's own GoodWe integration: eco charge and eco discharge with the power as a percentage of the "
        "inverter's, general mode on Auto. Not verified on hardware by HomePower yet: run Test control first."),
     _p("victron_gx_ess", "Victron", "Victron GX with ESS (control)", "victron",

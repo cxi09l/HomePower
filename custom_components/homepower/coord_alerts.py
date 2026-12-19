@@ -13,6 +13,7 @@ from homeassistant.util import dt as dt_util
 
 from .adapters.base import DeviceAdapter
 from .const import DOMAIN
+from .core.meter import _ENERGY_KWH, unit_key
 from .core.meters import meter_label, solar_only
 from .core.models import Actual
 from .core.anker_x1_map import X1_ALARMS
@@ -664,8 +665,7 @@ class AlertsMixin:
         minutes, and comparing it with a battery's or meter's reading of the moment would find differences that are not there."""
         ent = str(getattr(self, "grid_source", "") or "")
         st = self.hass.states.get(ent) if ent else None
-        unit = str((st.attributes.get("unit_of_measurement") if st is not None else "") or "").strip().lower()
-        return unit in ("wh", "kwh", "mwh")
+        return unit_key(st.attributes.get("unit_of_measurement") if st is not None else "") in _ENERGY_KWH
 
     def _sample_grid_sources(self, now_s: float, found: dict[str, tuple[str, float]]) -> None:
         """An hour of the whole-house grid readings side by side, one sample every 30 s (Diagnostics: which one is right)."""
