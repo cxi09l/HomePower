@@ -470,6 +470,8 @@ class AnkerModbusDriver:
             blocks = await self._blocks()
             self._learn_order(*blocks)          # first: the PV total below cannot be read without the word order
             await self._read_meter()            # next: an X1's meter is the house's grid reading; the extras can wait
+            if self.read_pending is not None and not self.read_pending.done():
+                self.read_pending.set_result(None)  # the X1 meter waiting for this cycle's copy has it now, not after the extras (#643)
             await self._refresh_extras()
             await self._refresh_pv()
             await self._refresh_eps()

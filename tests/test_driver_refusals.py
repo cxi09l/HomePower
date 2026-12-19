@@ -318,3 +318,23 @@ def test_a_slow_x1_reads_its_meter_first_and_leaves_extras_for_later(monkeypatch
     run(x1._read_packs(_time.monotonic()))
     assert c.asked == [10249]                                           # the last packs stand
     assert x1._in_time() is False and run(x1.read()).online and x1._read_started is None
+
+
+def test_the_x1_meter_waiting_for_this_cycle_is_let_go_before_the_extras():
+    # the meter's copy is in right after the battery's blocks: whoever waits on read_pending need not wait for the extras (#643)
+    class Watch(Units):
+        drv = None
+        seen = None
+
+        async def read_holding(self, addr, count):
+            if addr == 10156 and self.seen is None:
+                self.seen = self.drv.read_pending.done()
+            return await super().read_holding(addr, count)
+
+        read_input = read_holding
+
+    c = Watch({10249: 1})
+    x1 = anker(c, extra={"house_meter": True})
+    x1.meter_wanted = True
+    c.drv = x1
+    assert run(x1.read()).online and c.seen is True
