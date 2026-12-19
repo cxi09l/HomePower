@@ -101,6 +101,7 @@ def to_text_low_first(regs: list[int]) -> str:
 
 
 CLOSE_WAIT_S = 3.0
+STALE_SKIPS = 4      # late replies to earlier requests passed over before ours (#640)
 
 
 class ModbusTcpClient:
@@ -157,12 +158,19 @@ class ModbusTcpClient:
                     self._w.write(struct.pack(">HHHB", self._tid, 0, len(pdu) + 1, self.unit) + pdu)
                     await self._w.drain()
                     sent = time.monotonic()
-                    tid, _proto, length, _unit = struct.unpack(
-                        ">HHHB", await asyncio.wait_for(self._r.readexactly(7), wait))
-                    if not 2 <= length <= 260 or _proto != 0:           # not a Modbus reply (another service on this port, or garbage)
-                        raise _BadReply("not a Modbus TCP reply")
-                    body = await asyncio.wait_for(self._r.readexactly(length - 1), wait)
-                    if tid != self._tid:
+                    for _skip in range(STALE_SKIPS + 1):
+                        tid, _proto, length, _unit = struct.unpack(
+                            ">HHHB", await asyncio.wait_for(self._r.readexactly(7), wait))
+                        if not 2 <= length <= 260 or _proto != 0:       # not a Modbus reply (another service on this port, or garbage)
+                            raise _BadReply("not a Modbus TCP reply")
+                        body = await asyncio.wait_for(self._r.readexactly(length - 1), wait)
+                        if tid == self._tid:
+                            break
+                        # A late reply to an earlier request (a battery that answers twice, or one still busy with an earlier
+                        # request) is passed over and ours read next; anything else is out of step (#640)
+                        if not 0 < (self._tid - tid) & 0xFFFF <= STALE_SKIPS:
+                            raise _OutOfStep("transaction id mismatch")
+                    else:
                         raise _OutOfStep("transaction id mismatch")
                     self.reply_s = time.monotonic() - sent
                     self._slow = self.reply_s > self.timeout

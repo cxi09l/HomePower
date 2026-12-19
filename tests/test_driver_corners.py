@@ -41,6 +41,29 @@ def test_a_reply_to_another_request_is_not_taken_as_this_one():
     asyncio.run(go())
 
 
+def test_a_late_reply_to_an_earlier_request_is_passed_over():
+    async def go():
+        # each request is answered twice: the second copy is read first by the next request, which skips it (#640)
+        srv, port = await _server(lambda tid, unit, pdu: _frame(tid, unit, bytes([4, 2, 0, tid & 0xFF])) * 2)
+        c = ModbusTcpClient("127.0.0.1", port, timeout=0.3, patience=0.3)
+        assert await c.read_input(10000, 1) == [1]
+        assert await c.read_input(10000, 1) == [2]
+        assert await c.read_input(10000, 1) == [3]
+        await c.close(); srv.close()
+    asyncio.run(go())
+
+
+def test_a_battery_that_only_sends_late_replies_is_out_of_step():
+    async def go():
+        srv, port = await _server(lambda tid, unit, pdu: _frame((tid - 1) & 0xFFFF, unit, bytes([4, 2, 0, 1])) * 9)
+        c = ModbusTcpClient("127.0.0.1", port, timeout=0.3, patience=0.3)
+        with pytest.raises(ModbusError) as e:
+            await c.read_input(10000, 1)
+        assert e.value.reason == "out_of_step"
+        await c.close(); srv.close()
+    asyncio.run(go())
+
+
 def test_a_reply_with_fewer_registers_than_asked_for():
     async def go():
         srv, port = await _server(lambda tid, unit, pdu: _frame(tid, unit, bytes([4, 2, 0, 1])))     # one register, two asked
