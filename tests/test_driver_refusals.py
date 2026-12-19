@@ -280,3 +280,41 @@ def test_impossible_half_hours_are_taken_out_of_the_records():
     day = usage.days["2026-11-27"]
     assert day["pv"][24] == 0 and day["load"][24] == 0 and day["pv"][18] == pytest.approx(0.2)
     assert daily.days["2026-11-27"]["pv"] == pytest.approx(0.2) and drop_impossible(usage, daily) == 0
+
+
+def test_a_slow_x1_reads_its_meter_first_and_leaves_extras_for_later(monkeypatch):
+    # a slow X1: the extras are only started EXTRAS_BUDGET_S into a read, so the read never runs past the coordinator's limit
+    # and loses the battery and meter readings already in (#642)
+    import time as _time
+    import hp.drivers.anker as anker_mod
+
+    class Slow(Units):
+        def __init__(self, regs=None):
+            super().__init__(regs)
+            self.asked = []
+
+        async def read_holding(self, addr, count):
+            self.asked.append(addr)
+            return await super().read_holding(addr, count)
+
+        read_input = read_holding
+
+    c = Slow({10249: 1})
+    x1 = anker(c, extra={"house_meter": True})
+    x1.meter_wanted = True
+    a = run(x1.read())
+    assert a.online and x1.meter_regs is not None
+    meter = c.asked.index(10620)
+    assert all(addr < 10100 for addr in c.asked[:meter])              # the meter right after the battery's own blocks
+    assert {10156, 10167, 10233, 10249, 10112} <= set(c.asked[meter:])  # in time: every extra asked for
+    monkeypatch.setattr(anker_mod, "EXTRAS_BUDGET_S", 0.0)
+    x1._slow_at = x1._pv_at = x1._packs_at = 0.0
+    c.asked.clear()
+    a = run(x1.read())
+    assert a.online and x1.meter_regs is not None and 10620 in c.asked  # out of time: battery and meter still read
+    assert not {10156, 10167, 10233, 10249, 10112} & set(c.asked)      # and no extra asked for
+    x1._read_started = _time.monotonic()                                # out of time part-way through the packs
+    c.asked.clear()
+    run(x1._read_packs(_time.monotonic()))
+    assert c.asked == [10249]                                           # the last packs stand
+    assert x1._in_time() is False and run(x1.read()).online and x1._read_started is None
