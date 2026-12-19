@@ -134,6 +134,8 @@ async def main():
     assert r[0] == "err" and "no battery is called 'Nobody'" in r[2] and "Workshop" in r[2], r
     r = await call(settings={"warranty": "barn: from 15/01/2026, 10 yrs, 6,000 cycles\nloft: 30000 kWh\n# Nobody: 5 MWh"})
     assert r[0] == "ok", r
+    r = await call(settings={"warranty": "barn: from 15/01/2026, 10 yrs\nBARN: 6000 cycles"})       # two lines, one battery
+    assert r[0] == "err" and "'barn' and 'BARN' are both" in r[2] and "one line" in r[2], r
     r = await call(settings={"warranty": "Barn: from 01-15-2026, 10 years"})
     assert r[0] == "err" and "the day first" in r[2], r
     # bad data the same: a period for a battery there is no such name for is refused; one by name or id is saved

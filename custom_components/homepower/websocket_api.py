@@ -571,6 +571,15 @@ async def ws_save_settings(hass: HomeAssistant, msg: dict[str, Any]) -> Any:
             if new.get(key) and (miss := [t.who for t in read(new[key]) if who_is(t.who, names) is None and t.who.lower() not in kept]):
                 have = ", ".join(str(d.get("name") or k) for k, d in mgr.devices.items()) or "none yet"
                 raise ValidationError(f"{label}: no battery is called '{miss[0][:60]}' (yours: {have[:300]})")
+        if new.get("warranty"):
+            # one line a battery: Insights shows one set of terms for each, so a second line would quietly replace the first
+            seen: dict[str, str] = {}
+            for t in parse_warranty(new["warranty"]):
+                if (did := who_is(t.who, names)) is not None and did in seen:
+                    raise ValidationError(f"warranty: '{seen[did][:60]}' and '{t.who[:60]}' are both {names[did] or did}: put its "
+                                          "terms on one line")
+                if did is not None:
+                    seen[did] = t.who
         # a newly picked grid sensor may not be one a socket measures
         mgr.check_not_a_socket([new.get(k) for k in ("grid_import_entity", "grid_export_entity") if new.get(k) != entry.options.get(k)],
                                "the grid reading")
