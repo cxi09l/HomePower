@@ -153,9 +153,9 @@ def test_solar_inverters_in_other_integrations_are_found():
         e("sensor.dtu_b", "hoymiles_x_sgs_data[1].active_power", "hoymiles_wifi", "w1"),
         e("sensor.dtu_all", "hoymiles_x_dtu_power", "hoymiles_wifi", "w1"),               # the sum: would count twice
         e("number.dtu_lim", "hoymiles_x_limit_power_mypower", "hoymiles_wifi", "w1", domain="number"),
-        e("sensor.ps_pv1", "ecoflow-api-HW51-20_1.pv1InputWatts", "ecoflow_cloud", "p1", device_name="PowerStream", device_model="PowerStream"),
-        e("sensor.ps_pv2", "ecoflow-api-HW51-20_1.pv2InputWatts", "ecoflow_cloud", "p1", device_model="PowerStream"),
-        e("sensor.ps_out", "ecoflow-api-HW51-20_1.invOutputWatts", "ecoflow_cloud", "p1", device_model="PowerStream"),   # solar + battery
+        e("sensor.ps_pv1", "ecoflow-api-HW51-20-1-pv1InputWatts", "ecoflow_cloud", "p1", device_name="PowerStream", device_model="PowerStream"),
+        e("sensor.ps_pv2", "ecoflow-api-HW51-20-1-pv2InputWatts", "ecoflow_cloud", "p1", device_model="PowerStream"),
+        e("sensor.ps_out", "ecoflow-api-HW51-20-1-invOutputWatts", "ecoflow_cloud", "p1", device_model="PowerStream"),   # solar + battery
         e("sensor.envoy_now", "122233334444_production", "enphase_envoy", "n1", device_name="Envoy"),
         e("sensor.envoy_today", "122233334444_daily_production", "enphase_envoy", "n1"),
         e("number.lonely", "E1_output_limit", "apsystems", "a9", domain="number"),        # a limit with no solar sensor: no meter
@@ -172,6 +172,34 @@ def test_solar_inverters_in_other_integrations_are_found():
     assert all(meter_from_dict({**f, "meter_id": "x"}) for f in found.values())           # ready to save as they are
     twice = integration_meters([sensors[0], sensors[0]])
     assert len(twice[0]["channels"]) == 1
+
+
+def test_ecoflow_cloud_meters_panels_and_loads_are_found():
+    """EcoFlow-Cloud's unique ids turn ".", "_" and "[" "]" into "-" (#658): an app-login Smart Meter, the Smart Home Panels
+    and the OCEAN Smart Panel on the grid (#661, #662), a WAVE 3 and a Smart Generator as circuits (#663, #664)."""
+    e = lambda eid, uid, dev, model, **kw: {"entity_id": eid, "unique_id": uid, "platform": "ecoflow_cloud", "device_id": dev,
+                                            "device_model": model, "device_name": model, **kw}
+    sensors = [
+        e("sensor.sm_total", "ecoflow-M9-254-21-totalPower", "m9", "SMART_METER"),
+        e("sensor.sm_l1", "ecoflow-M9-254-21-powerL1", "m9", "SMART_METER"),                     # one phase: not the grid
+        e("sensor.shp2_grid", "ecoflow-api-HD31-'wattInfo-gridWatt'", "s2", "Smart Home Panel 2"),
+        e("sensor.shp2_out", "ecoflow-api-HD31-'wattInfo-allHallWatt'", "s2", "Smart Home Panel 2"),
+        e("sensor.shp3_grid", "ecoflow-HD71-shp-grid-pwr", "s3", "SMART_HOME_PANEL_3"),
+        e("sensor.shp3_l1", "ecoflow-HD71-shp-grid-l1-pwr", "s3", "SMART_HOME_PANEL_3"),        # a leg: not the whole grid
+        e("sensor.op_grid", "ecoflow-HR61-shp-grid-pwr", "op", "OCEAN_SMART_PANEL"),
+        e("sensor.opi_grid", "ecoflow-HR51-ocean-grid-pwr", "oi", "OCEAN_PRO"),                  # reads ~1.8x high: never
+        e("sensor.wave_in", "ecoflow-KT21-pow-get-ac-in", "w3", "WAVE_3"),
+        e("sensor.wave_out", "ecoflow-KT21-pow-get-ac", "w3", "WAVE_3"),
+        e("sensor.gen_total", "ecoflow-DG11-pd-totalPower", "g1", "SMART_GENERATOR"),
+        e("sensor.gen_ac", "ecoflow-DG11-pd-acPower", "g1", "SMART_GENERATOR"),
+        e("sensor.dp3_in", "ecoflow-MR51-pow-get-ac-in", "d3", "DELTA_PRO_3"),                   # a battery's AC in: not a WAVE
+    ]
+    found = {f["ha_device"]: [(c["entity"], c["role"], c["label"]) for c in f["channels"]] for f in integration_meters(sensors)}
+    assert found == {
+        "m9": [("sensor.sm_total", "grid", "Grid")], "s2": [("sensor.shp2_grid", "grid", "Grid")],
+        "s3": [("sensor.shp3_grid", "grid", "Grid")], "op": [("sensor.op_grid", "grid", "Grid")],
+        "w3": [("sensor.wave_in", "circuit", "Air conditioner (AC in)")], "g1": [("sensor.gen_total", "circuit", "Generator output")]}
+    assert all(meter_from_dict({**f, "meter_id": "x"}) for f in integration_meters(sensors))
 
 
 # ---------------------------------------------------------------- the EZ1
