@@ -371,14 +371,19 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
         """Overrides saved before a restart; one that has run out, or is damaged, is dropped (the next cycle drops expired ones)."""
         out: dict[str, tuple[Desired, datetime]] = {}
 
-        def num(v: Any) -> int | None:
-            return None if v is None or isinstance(v, bool) else int(v)
+        def num(v: Any, top: int) -> int | None:
+            # (a damaged save: a power below 0 or beyond any battery, a target outside 0-100%, is dropped rather than sent)
+            if v is None:
+                return None
+            if isinstance(v, bool) or not 0 <= int(v) <= top:
+                raise ValueError("out of range")
+            return int(v)
         for did, o in (raw or {}).items() if isinstance(raw, dict) else ():
             try:
                 until = datetime.fromisoformat(str(o["until"]))
                 if until is None or until.tzinfo is None:
                     continue
-                out[str(did)] = (Desired(Mode(o["mode"]), num(o.get("power_w")), num(o.get("target_soc"))), until)
+                out[str(did)] = (Desired(Mode(o["mode"]), num(o.get("power_w"), 1_000_000), num(o.get("target_soc"), 100)), until)
             except (KeyError, TypeError, ValueError, OverflowError):
                 continue
         return out

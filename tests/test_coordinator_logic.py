@@ -775,7 +775,10 @@ def test_manual_overrides_are_kept_over_a_restart_and_damaged_or_naive_ones_drop
     back = coordinator.HomePowerCoordinator._load_overrides(json.loads(json.dumps(saved)))
     assert back == c.overrides
     damaged = {"x": {"mode": "fly"}, "y": "nonsense", "z": {"mode": "hold", "until": "2026-06-01T12:00:00"},   # no time zone
-               "w": {"mode": "charge", "until": "soon"}, "v": {"mode": "charge", "power_w": "lots", "until": until.isoformat()}}
+               "w": {"mode": "charge", "until": "soon"}, "v": {"mode": "charge", "power_w": "lots", "until": until.isoformat()},
+               "u": {"mode": "charge", "power_w": -500, "until": until.isoformat()},          # out of range: never sent
+               "t": {"mode": "charge", "target_soc": 500, "until": until.isoformat()},
+               "s": {"mode": "charge", "power_w": True, "until": until.isoformat()}}
     assert coordinator.HomePowerCoordinator._load_overrides({**saved, **damaged}) == c.overrides
     assert coordinator.HomePowerCoordinator._load_overrides(None) == {} and coordinator.HomePowerCoordinator._load_overrides([1]) == {}
 
