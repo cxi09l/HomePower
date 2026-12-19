@@ -141,8 +141,29 @@ def _plan_goodwe(extra: dict[str, Any], caps: Capabilities, d: Desired) -> list[
     return out + _select(ent, "mode", mm[d.mode.value])
 
 
+# ---------------------------------------------------------------- EcoFlow through EcoFlow-Cloud (#659-#662)
+def _interpret_ecoflow_cloud(extra: dict[str, Any], caps: Capabilities, st: dict[str, str | None]) -> Actual:
+    """EcoFlow's power stations and home systems as tolwi/hassio-ecoflow-cloud reads them: monitor-only, so always Auto. The
+    battery power is its own figure where it has one (+ charging), else the storage output (+ discharging, a Smart Home
+    Panel's), else what goes in less what comes out (a DELTA or RIVER: its losses count as discharging)."""
+    soc = num(st.get("soc"))
+    if soc is None:
+        return Actual(online=False)
+    power = _power(extra, st)
+    if power is None and (out := num(st.get("storage_out"))) is not None:
+        power = -out
+    if power is None and (got := num(st.get("total_in"))) is not None and (gave := num(st.get("total_out"))) is not None:
+        power = got - gave
+    pv = [v for k in ("solar", "solar2") if (v := num(st.get(k))) is not None]
+    return Actual(online=True, soc=soc, power_w=power, mode=Mode.AUTO, pv_w=sum(pv) if pv else None)
+
+
+def _plan_ecoflow_cloud(extra: dict[str, Any], caps: Capabilities, d: Desired) -> list[Command]:
+    return []                                   # monitor-only: nothing is ever sent (Auto is its only mode)
+
+
 _IMPL = {"generic": (_interpret_generic, _plan_generic), "anker_solix": (_interpret_anker_solix, _plan_anker_solix),
-         "goodwe": (_interpret_goodwe, _plan_goodwe)}
+         "goodwe": (_interpret_goodwe, _plan_goodwe), "ecoflow_cloud": (_interpret_ecoflow_cloud, _plan_ecoflow_cloud)}
 
 
 def interpret(extra: dict[str, Any], caps: Capabilities, states: dict[str, str | None]) -> Actual:

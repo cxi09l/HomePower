@@ -164,7 +164,11 @@
           "e_input_limit": "AC input limit number (W)",
           "e_output_limit": "Output limit number (W)",
           "e_grid_in": "Grid input power sensor (optional)",
-          "e_home_out": "Output home power sensor (optional)"
+          "e_home_out": "Output home power sensor (optional)",
+          "e_storage_out": "Storage output power sensor (W, + discharging; optional)",
+          "e_total_in": "Total in power sensor (optional)",
+          "e_total_out": "Total out power sensor (optional)",
+          "e_solar2": "Second solar input sensor (optional)"
         }
       },
       "battery_modes": {
