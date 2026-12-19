@@ -102,6 +102,8 @@ def test_odd_answers():
         assert err.value.status == 404
         assert G._parse_single_reading({"data": [[0, float("nan")]]}) is None          # (JSON's NaN: no reading, #678)
         assert G._parse_single_reading({"data": [[0, "inf"]]}) is None and G._parse_single_reading({"data": [[0, 1.5]]}).value == 1.5
+        assert G._parse_single_reading({"data": [[float("inf"), 1.0]]}) is None and G._parse_single_reading({"data": [["x", 1.0]]}) is None
+        assert G._stamp(1e20) is None and G._stamp(float("nan")) is None and G._stamp(True) is None and G._stamp(0).year == 1970
         assert G._parse_single_reading("x") is None and G._parse_iso_datetime(5) is None and G._parse_iso_datetime("soon") is None
         assert G._parse_iso_datetime("2026-01-01T00:00:00").tzinfo == UTC and G._as_float(float("inf")) is None
         assert G._parse_tariff({"plan": [{"planDetail": "x"}]}) is None
