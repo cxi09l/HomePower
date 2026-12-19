@@ -197,7 +197,8 @@ class HomePowerManager(MetersMixin, SocketsMixin, AnkerMixin, EcoFlowAppMixin, I
         self.grid_events, self.trend_data = list(seq("grid_events")), dict(plain("trend"))
         self.capacity_data = dict(plain("capacity"))
         self.register_notes = {k: dict(v) for k, v in plain("register_notes").items() if isinstance(v, dict)}
-        self.event_state, self.tests = dict(plain("event_state")), dict(plain("tests"))
+        self.event_state = dict(plain("event_state"))
+        self.tests = {k: v for k, v in plain("tests").items() if isinstance(v, dict)}       # (a damaged one: no test result, #651)
         self.divert_on = str(data.get("divert_on") or "")
         self.pv_seen = {x for x in seq("pv_seen") if isinstance(x, str)}
         hw: Any = data.get("hw_report") if isinstance(data.get("hw_report"), dict) else {}

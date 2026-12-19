@@ -75,6 +75,8 @@ async def main():
     import custom_components.homepower.manager as M
     M.async_get_clientsession = lambda hass: None       # (no network in the test Home Assistant: the battery's reads just fail)
     good = {**GOOD_DEVICE, "kind": "ecoflow_stream_ultra_x", "capacity_wh": 5000, "max_charge_w": 2000, "max_discharge_w": 800, "min_soc": 10}
+    mgr, coord = await start({"devices": [good], "tests": {"e": True, "f": {"ok": True}}})       # a test result that is not one (#651)
+    assert mgr.tests == {"f": {"ok": True}}, mgr.tests
     for _ in range(120):
         saved = {"devices": [good], **{k: j(1) for k in rnd.sample(fields, rnd.randint(1, 12))}}
         options = {k: rnd.choice(junk + ["25:00", "false"]) for k in rnd.sample(list(DEFAULTS), rnd.randint(0, 4))}
