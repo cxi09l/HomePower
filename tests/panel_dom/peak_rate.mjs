@@ -42,6 +42,13 @@ const dearWas = el.live.dear;
 el.live = { ...el.live, price_now: -0.0512, dear: null }; el._lastHtml = ""; el._render();
 check(text().includes("−£0.051") && !text().includes("£-"), "a price below zero: the minus before the currency");
 el.live = { ...el.live, price_now: 0.30, dear: dearWas };
+// the plan's price chart: a half-hour below zero says so the same way in its tooltip
+const keepPv = el._preview;
+el._preview = { prices: [{ start: t0.toISOString(), end: new Date(+t0 + 1800e3).toISOString(), price: -0.02 },
+                         { start: new Date(+t0 + 1800e3).toISOString(), end: new Date(+t0 + 3600e3).toISOString(), price: 0.25 }] };
+const tips = el._priceChart();
+check(tips.includes("−£0.020/kWh") && tips.includes("£0.250/kWh") && !tips.includes("£-"), "the plan's price chart: below zero, the minus first");
+el._preview = keepPv;
 
 // ---- Settings: the fields, and the presets that fill (or clear) the peak hours
 el.tab = "settings"; await el._tabLoad(); el._lastHtml = ""; el._render();

@@ -73,7 +73,7 @@ export default (U) => {
     const n = b.levels.length;
     const name = (i) => (n === 1 ? _t("ihd.single_rate") : i === 0 ? _t("ihd.cheap") : i === n - 1 ? _t("ihd.peak") : n === 3 ? _t("ihd.standard") : _t("ihd.mid_rate", { i }));
     const span = (w) => (w[0] === w[1] ? _t("ihd.all_day") : `${w[0]}–${w[1]}`);
-    const rows = b.levels.map((lv, i) => `<tr><td><b>${name(i)}</b></td><td>${lv.windows.map(span).join(", ")}</td><td>${_t("ihd.kwh_2", { cur, p0: lv.price.toFixed(4) })}</td><td>${lv.hours} h</td>
+    const rows = b.levels.map((lv, i) => `<tr><td><b>${name(i)}</b></td><td>${lv.windows.map(span).join(", ")}</td><td>${_t("ihd.kwh_2", { cur: "", p0: U.fmtPrice(cur, lv.price, 4) })}</td><td>${lv.hours} h</td>
       <td class="sub" style="color:var(--secondary-text-color)">${lv.last_began ? _t("ihd.last_began", { p0: t(lv.last_began, { weekday: "short", hour: "2-digit", minute: "2-digit" }) }) : ""}</td></tr>`).join("");
     const body = b.varies ? `<p>${_t("ihd.the_price_changes_through_the_day")}</p>`
       : `<div class="tblw"><table class="tbl"><tr><th>${_t("ihd.rate")}</th><th>${_t("ihd.times")}</th><th>${_t("ihd.price")}</th><th>${_t("ihd.a_day")}</th><th></th></tr>${rows}</table></div>`;
