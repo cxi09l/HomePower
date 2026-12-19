@@ -618,11 +618,8 @@ def _build(cfg: dict[str, Any]) -> AppSettings:
     )
 
 
-def _float_or(v: Any, default: float | None) -> float | None:
-    try:
-        return default if v in (None, "") else _finite(v)
-    except (TypeError, ValueError):
-        return default
+def _float_or(v: float | None, default: float | None) -> float | None:
+    return default if v is None else v          # (a number or None by now: _build made it so)
 
 
 def _time_or(v: Any) -> time | None:
