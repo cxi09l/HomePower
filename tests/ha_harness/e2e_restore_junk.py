@@ -50,6 +50,17 @@ async def main():
     assert dict(mgr.devices).keys() == before.keys()
     print("2 junk rows :", len(res["skipped"]), "reported, 1 good row kept")
 
+    # a damaged setup copy (a number where a list belongs) is refused in words, nothing changed (#644)
+    from custom_components.homepower.core.setup_copy import KIND
+    for damaged in ({"batteries": 5}, {"schedules": [{"device_ids": 5}]}, {"goals": 5}):
+        try:
+            await mgr.import_all({"homepower_export": 1, "kind": KIND, **damaged}, None)
+            raise AssertionError(damaged)
+        except ValidationError as err:
+            assert "setup copy is damaged" in str(err), err
+    assert dict(mgr.devices).keys() == before.keys()
+    print("2b damaged setup copy: refused in words")
+
     # an unexpected failure part way puts everything back
     class Boom(Exception): ...
     snapshot = {k: dict(v) for k, v in mgr.devices.items()}
