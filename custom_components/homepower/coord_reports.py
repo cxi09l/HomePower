@@ -410,7 +410,7 @@ class ReportsMixin:
         conns += [m.get("connection") or {} for m in getattr(self.manager, "meters", {}).values() if isinstance(m, dict)]   # smart meters
         if strict:      # a meter's serial as it reports it (one saved before its serial was learnt has none in its settings)
             conns += [{"serial": r.info.get("serial")} for r in getattr(self, "meter_readings", {}).values() if r.info.get("serial")]
-        keys = ("access_key", "secret_key", "password", "token") + (("host", "sn", "serial") if strict else ())
+        keys = ("access_key", "secret_key", "password", "token") + (("host", "sn", "serial", "mac") if strict else ())
         for conn in conns:
             if isinstance(conn, dict):
                 secrets |= {str(conn[k]) for k in keys if isinstance(conn.get(k), (str, int)) and len(str(conn[k])) >= 4}

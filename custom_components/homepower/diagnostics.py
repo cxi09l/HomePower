@@ -8,7 +8,7 @@ from homeassistant.core import HomeAssistant
 
 from .runtime import HomePowerData
 
-REDACT = {"secret_key", "access_key", "host", "sn", "serial", "notify_service", "username", "password", "pushover_user", "pushover_token", "token", "hw_tokens", "battery_host",
+REDACT = {"secret_key", "access_key", "host", "sn", "serial", "notify_service", "username", "password", "pushover_user", "pushover_token", "token", "hw_tokens", "battery_host", "mac",
           "pushover_device", "notify_routes", "site_name", "device_name"}      # (notify_routes: notify services, as notify_service, named after their phones' owners)
 
 

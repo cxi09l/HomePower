@@ -35,6 +35,11 @@ async def main():
                           "connection": {"sn": "BKSERIAL0001", "access_key": "AKSECRET9876", "secret_key": "SKSECRET5432", "region": "eu"}}
     from custom_components.homepower.core.serde import device_from_dict, device_to_dict
     mgr.devices["eco"] = device_to_dict(device_from_dict(mgr.devices["eco"]))     # (saved as the panel saves it)
+    # a plug-in solar meter followed by its MAC address (#503): an id of the home's hardware, hidden like a serial
+    from custom_components.homepower.core.meters import meter_from_dict
+    mgr.meters["zsol"] = meter_from_dict({"meter_id": "zsol", "name": "Solar", "kind": "zendure_solarflow_solar",
+                                          "connection": {"host": "10.1.2.3", "serial": "ZSERIAL55", "mac": "A1B2C3D4E5F6"}})
+    SECRETS.append("A1B2C3D4E5F6")
     coord.set_config(*mgr.build())
     # make errors that mention the secrets, the way a failing library or server might
     for a in coord.adapters:
