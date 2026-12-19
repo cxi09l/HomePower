@@ -13,6 +13,7 @@ from datetime import datetime, timedelta
 from homeassistant.util import dt as dt_util
 
 from .core.alarm_help import explain
+from .core.clock import later
 from .core.octopus_live import REGION_NAMES as OCTOPUS_REGIONS
 from .core.device_details import pack_fields
 from .core.models import Actual, battery_pv_used
@@ -179,7 +180,7 @@ class ReportsMixin:
                 left = 0.0
                 break
             left -= e
-            t += timedelta(minutes=30)
+            t = later(t, timedelta(minutes=30))          # (real time: the hour the clocks repeat counted, the skipped one not)
             hours += 0.5
         if hours is None:
             # what the house uses now (the same figure as everywhere: _house_load), not one battery's own load figure
