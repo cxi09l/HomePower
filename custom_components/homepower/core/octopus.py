@@ -74,7 +74,7 @@ def jwt_expiry(token: str) -> float | None:
         exp = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4))).get("exp")
     except (IndexError, ValueError, AttributeError):
         return None
-    return float(exp) if isinstance(exp, (int, float)) and not isinstance(exp, bool) else None
+    return _num(exp) if isinstance(exp, (int, float)) and not isinstance(exp, bool) else None      # (NaN: never refreshed)
 
 
 def check(raw: Any) -> Any:
