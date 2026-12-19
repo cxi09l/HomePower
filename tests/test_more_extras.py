@@ -88,6 +88,8 @@ def test_drift():
     t = billcheck.drift_text({**d, "kwh_pct": 20.0, "cost_pct": -30.0}, 15, "£")
     assert "grid sensor" in t and "+20%" in t and "-30%" in t and "£17.50" in t
     assert billcheck.drift_text({"kwh_pct": None, "days": 7}, 10, "£") is None
+    t = billcheck.drift_text({**d, "kwh_pct": 0.0, "cost_pct": -150.0, "own_cost": -0.4}, 15, "£")      # a week at prices below zero
+    assert "-£0.40" in t and "£-" not in t
 
 
 # ---------------------------------------------------------------- live Octopus prices (#411)

@@ -149,7 +149,8 @@ def drift_text(d: dict[str, Any], limit_pct: float, currency: str) -> str | None
                      f"{d['sup_kwh']:g} kWh ({d['kwh_pct']:+g}%). Check the grid sensor in Settings (and its 'invert' option): "
                      "every saving is worked out from it.")
     if d.get("cost_pct") is not None and abs(d["cost_pct"]) > limit_pct:
-        parts.append(f"At the prices in Settings that import cost {currency}{d['own_cost']:.2f}, the supplier's figure is "
-                     f"{currency}{d['sup_cost']:.2f} ({d['cost_pct']:+g}%). Check the prices, cheap hours and standing charge "
+        from .monthly import money          # (a week of prices below zero: -£0.40, never £-0.40)
+        parts.append(f"At the prices in Settings that import cost {money(d['own_cost'], currency)}, the supplier's figure is "
+                     f"{money(d['sup_cost'], currency)} ({d['cost_pct']:+g}%). Check the prices, cheap hours and standing charge "
                      "in Settings against your bill.")
     return " ".join(parts) or None

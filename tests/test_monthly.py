@@ -23,6 +23,11 @@ def test_sparse_and_empty():
     assert month_report("2026-10", LEDGER, DAILY, 10000) is None
 
 
+def test_charging_paid_for_at_prices_below_zero():
+    r = month_report("2026-11", {"2026-11-05": {"charged": 4.0, "discharged": 3.0, "cost": -0.2, "value": 0.9, "bought": -0.2}}, {}, 10000)
+    assert "were paid £0.20 to charge" in r["text"] and "£-" not in r["text"]
+
+
 def test_helpers():
     assert previous_month("2026-01-05") == "2025-12" and previous_month("2026-12-01") == "2026-11"
 

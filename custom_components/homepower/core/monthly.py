@@ -65,7 +65,9 @@ def month_report(month: str, ledger_days: dict[str, dict[str, float]], daily_day
         "cheap_pct": round(100 * ds("import_cheap") / known) if known >= 0.2 else None,
     }
     parts = [f"{month_name(month)}: the batteries {saved_text(saved, currency)}"
-             + (f" (they cost {currency}{r['bought']:.2f} to charge from the grid)" if r["bought"] else "") + "."]
+             + (f" (they cost {currency}{r['bought']:.2f} to charge from the grid)" if r["bought"] > 0
+                else f" (they were paid {currency}{-r['bought']:.2f} to charge from the grid, at prices below zero)" if r["bought"] < 0
+                else "") + "."]
     parts.append(f"In {r['charged_kwh']:g} kWh, out {r['discharged_kwh']:g} kWh"
                  + (f", about {r['cycles']:g} full cycles" if r["cycles"] is not None else "") + ".")
     if imp or exp:
