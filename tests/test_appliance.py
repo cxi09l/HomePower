@@ -49,7 +49,9 @@ def test_runs_go_on_off_and_are_pruned():
     r.switch_off = False
     assert due(r, T0 + timedelta(hours=3)) == "finish"                              # left on: just over
     runs = load({"r": r.dump(), "x": {**r.dump(), "id": "y"}, "z": {"id": "z"}, "w": {**r.dump(), "id": "w", "start": "bad"},
-                 "v": {**r.dump(), "id": "v", "state": "odd"}})
+                 "v": {**r.dump(), "id": "v", "state": "odd"}, "n": {**r.dump(), "id": "n", "by": "2026-12-19T10:00:00"},
+                 "m": {**r.dump(), "id": "m", "minutes": True}, "p": {**r.dump(), "id": "p", "price": "cheap"},
+                 "q": {**r.dump(), "id": "q", "price": float("nan")}, "e": {**r.dump(), "id": "e", "entity_id": 5}})
     assert set(runs) == {"r"} and load(None) == {}
     runs["r"].state = "done"
     prune(runs, T0 + timedelta(hours=10))

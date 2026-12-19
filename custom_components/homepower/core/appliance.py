@@ -83,8 +83,14 @@ def load(raw: Any) -> dict[str, Run]:
     for rid, r in (raw.items() if isinstance(raw, dict) else ()):
         try:
             run = Run(**{k: r[k] for k in r if k in Run.__dataclass_fields__})
-            datetime.fromisoformat(run.start), datetime.fromisoformat(run.by)
-            if run.id == rid and isinstance(run.minutes, int) and run.state in (*ACTIVE, "done", "failed"):
+            # times with their zone (one without would fail every comparison with now, every cycle), a whole number of
+            # minutes, and a price that is a number or none: anything else is a damaged save, dropped
+            aware = all(datetime.fromisoformat(x).tzinfo is not None for x in (run.start, run.by))
+            price_ok = run.price is None or (isinstance(run.price, (int, float)) and not isinstance(run.price, bool)
+                                             and abs(run.price) < float("inf"))
+            if (run.id == rid and aware and price_ok and isinstance(run.entity_id, str) and isinstance(run.minutes, int)
+                    and not isinstance(run.minutes, bool) and run.minutes > 0 and isinstance(run.note, str)
+                    and run.state in (*ACTIVE, "done", "failed")):
                 out[rid] = run
         except (TypeError, ValueError, KeyError):
             continue
