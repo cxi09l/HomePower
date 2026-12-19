@@ -203,6 +203,9 @@ def test_preview_text():
     t = evening.preview_text(many, now, now + timedelta(hours=24), soc=None, solar_kwh=None, cost=0, currency="£")
     assert "(and 2 more on the Plan tab)" in t and "B9" not in t and "£" not in t and "% now" not in t
     assert "Nothing planned" in evening.preview_text([], now, now + timedelta(hours=24), soc=None, solar_kwh=None, cost=None, currency="£")
+    paid = evening.preview_text([], now, now + timedelta(hours=24), soc=None, solar_kwh=None, cost=-0.5, currency="£")
+    assert "about £0.50 paid to you" in paid and "£-" not in paid
+    assert "Planned grid" not in evening.preview_text([], now, now + timedelta(hours=24), soc=None, solar_kwh=None, cost=-0.001, currency="£")
 
 
 def test_plan_cost():
