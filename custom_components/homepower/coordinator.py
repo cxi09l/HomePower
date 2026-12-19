@@ -140,6 +140,7 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
         self._started = False
         self._began = _time.monotonic()   # a battery not read since start-up counts its failed reads from here
         self._read_fails: dict[str, str] = {}   # why a battery's read last ended in an error or ran out of time (_read)
+        self._start_slow: set[str] = set()        # batteries whose first read after the start ran out of time: said at info (#646)
         self.rate_learner = RateLearner(manager.charge_rates)   # real charge rate of batteries that pick their own
         self.budget = CommandBudget()                       # daily cap on commands to cloud batteries
         self.charge_watch = ChargeWatch()                    # told to charge but nothing happens
@@ -439,10 +440,19 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
             # ends, or ends in an error of HomePower's own, otherwise leaves a battery shown offline with no reason anywhere.
             why = (f"reading it took longer than {READ_TIMEOUT_S} s, so it was stopped" if isinstance(err, asyncio.TimeoutError)
                    else f"HomePower could not read it ({type(err).__name__}: {str(err)[:200]})")
-            if self._read_fails.get(did) != why:
-                _LOGGER.warning("%s: %s", did, why, exc_info=not isinstance(err, asyncio.TimeoutError))
+            if self._read_fails.get(did) != why or did in self._start_slow:
+                if not self._started and isinstance(err, asyncio.TimeoutError):
+                    # the first read after a start, while Home Assistant is still starting everything else: often slow for every
+                    # battery at once (seen live), and the start's own note says which have answered since. Still failing on
+                    # the next read: a warning then (#646)
+                    self._start_slow.add(did)
+                    _LOGGER.info("%s: %s (the first read after a start)", did, why)
+                else:
+                    self._start_slow.discard(did)
+                    _LOGGER.warning("%s: %s", did, why, exc_info=not isinstance(err, asyncio.TimeoutError))
             self._read_fails[did] = why
             return Actual(online=False)
+        self._start_slow.discard(did)
         if self._read_fails.pop(did, None) is not None:
             _LOGGER.info("%s: can be read again", did)
         return got

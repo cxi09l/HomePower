@@ -124,6 +124,33 @@ async def read_errors():
     a.read = real
     await coord.async_refresh()
     assert [x[:2] for x in lines[2:]] == [("INFO", "a: can be read again")] and coord.read_failure(a) is None and coord.devices_view()["a"]["online"]
+    # the first read after a start running out of time (Home Assistant still starting everything): info, then a warning if
+    # the next read runs out too, and only once (#646)
+    del lines[:]
+    coord._started = False
+    a.read = stuck
+    C.READ_TIMEOUT_S = 0.05
+    try:
+        for _ in range(3):
+            await coord.async_refresh()
+    finally:
+        C.READ_TIMEOUT_S = was
+    assert [x[:2] for x in lines if x[1].startswith("a:")] == [("INFO", "a: reading it took longer than 0.05 s, so it was stopped (the first read after a start)"),
+                                      ("WARNING", "a: reading it took longer than 0.05 s, so it was stopped")], lines
+    a.read = real
+    await coord.async_refresh()                                         # reads again: the failure cleared
+    a.read = stuck
+    coord._started = False                                              # one that answers on the next read: never a warning
+    del lines[:]
+    C.READ_TIMEOUT_S = 0.05
+    try:
+        await coord.async_refresh()
+    finally:
+        C.READ_TIMEOUT_S = was
+    a.read = real
+    await coord.async_refresh()
+    mine = [x[:2] for x in lines if x[1].startswith("a:")]
+    assert [x[0] for x in mine] == ["INFO", "INFO"] and mine[1][1] == "a: can be read again" and not coord._start_slow, lines
     log.removeHandler(keep)
     print("read     : an error or a time-out logged once and shown as the battery's failure; cleared when it reads again")
     await h.stop()
