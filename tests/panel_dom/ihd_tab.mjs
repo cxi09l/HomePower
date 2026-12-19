@@ -100,6 +100,10 @@ el._ihd = { glow: { ...account, meters: [{ ...account.meters[0], power_w: -400, 
 tl = tiles();
 check(tl.some((x) => /Cost today £4\.62 electricity £3\.12 · gas £1\.50/.test(x)) && tl.some((x) => /Gas today 20\.50 kWh costing £1\.50/.test(x)), "with gas: the total split, and gas today");
 check(tl.some((x) => /Power now 400 W exporting/.test(x)) && tl.some((x) => /Unit rate £0\.245\/kWh Fixed/.test(x)), "exporting; with no standing charge, the tariff");
+el._ihd = { glow: { ...account, meters: [{ ...account.meters[0], rate: -0.0512, cost: -0.4 }] } }; el._render();
+tl = tiles();
+check(tl.some((x) => /Unit rate −£0\.051\/kWh/.test(x)) && /−£0\.0512\/kWh/.test(text()) && /−£0\.40/.test(text()) && !/£-/.test(text()),
+  "a rate and a cost below zero (Agile): the minus before the £");
 el._ihd = { glow: { ...account, status: "starting" } }; el._render();
 check(!el.shadowRoot.querySelector(".g-over"), "nothing at a glance while the account is being read");
 for (const [status, re] of [["auth_failed", /Login refused/], ["error", /Could not read the account: down/], ["starting", /Reading the account/]]) {

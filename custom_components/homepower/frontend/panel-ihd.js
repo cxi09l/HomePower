@@ -8,6 +8,8 @@ export default (U) => {
   const INK = U.INK || {};
   const hint = (t) => `<span class="hint" style="font-size:12px;color:var(--secondary-text-color)">${t}</span>`;
   const num = (v, d) => v == null ? "–" : Number(v).toFixed(d);
+  // money and prices in £ (the meters' own figures): below zero (Agile) the minus before the £, as everywhere else (#675)
+  const gbp = (v, d) => v == null ? "–" : d === 2 ? U.fmtMoney("£", v) : U.fmtPrice("£", v, d);
   // a stamp on the home's clock (tz: the panel's _tzOpt(), Home Assistant's time zone), as every other time the panel shows
   const when = (iso, tz) => { if (!iso) return "–"; const d = new Date(iso); return isNaN(d) ? "–" : d.toLocaleString(U.loc(), { dateStyle: "short", timeStyle: "short", ...tz }); };
   return {
@@ -39,11 +41,11 @@ export default (U) => {
         <button class="btn sm danger" data-act="remove-ihd"><ha-icon icon="mdi:delete" style="--mdc-icon-size:16px"></ha-icon>${_t("ihd.remove")}</button></div></div>`;
     const meters = (g.meters || []).map((m) => {
       const chips = [`<span class="chip">${_t("ihd.today")} <b>${num(m.usage_kwh, 2)} kWh</b></span>`];
-      if (m.has_cost) chips.push(`<span class="chip">${_t("ihd.cost_today")} <b>£${num(m.cost, 2)}</b></span>`);
+      if (m.has_cost) chips.push(`<span class="chip">${_t("ihd.cost_today")} <b>${gbp(m.cost, 2)}</b></span>`);
       if (m.has_export) chips.push(`<span class="chip">${_t("ihd.export_today")} <b>${num(m.export_kwh, 2)} kWh</b></span>`);
       if (m.power_w != null) chips.push(`<span class="chip">${_t("ihd.now")} <b>${fmtW(m.power_w)}</b></span>`);
-      if (m.rate != null) chips.push(`<span class="chip">${_t("ihd.kwh", { p0: _t("ihd.rate"), p1: num(m.rate, 4) })}</span>`);
-      if (m.standing != null) chips.push(`<span class="chip">${_t("ihd.day", { p0: _t("ihd.standing_charge"), p1: num(m.standing, 4) })}</span>`);
+      if (m.rate != null) chips.push(`<span class="chip">${_t("ihd.kwh", { p0: _t("ihd.rate"), p1: gbp(m.rate, 4) })}</span>`);
+      if (m.standing != null) chips.push(`<span class="chip">${_t("ihd.day", { p0: _t("ihd.standing_charge"), p1: gbp(m.standing, 4) })}</span>`);
       const rows = [];
       if (m.tariff) rows.push(`<tr><td>${_t("ihd.tariff")}</td><td>${esc(m.tariff)}</td></tr>`);
       if (m.supplier) rows.push(`<tr><td>${_t("ihd.supplier")}</td><td>${esc(m.supplier)}</td></tr>`);
@@ -87,7 +89,7 @@ export default (U) => {
     const g = (v.glow && v.glow.status === "ok" && v.glow.meters) || [];
     const elec = g.find((m) => m.supply !== "gas" && m.available) || null, gas = g.find((m) => m.supply === "gas" && m.available) || null;
     const hws = (v.homewizard || []).filter((m) => m.online && m.reading);
-    const money = (x) => `£${num(x, 2)}`;
+    const money = (x) => gbp(x, 2);
     const tile = (label, val, sub, icon, colour) => `<div class="card tile"><ha-icon icon="${icon}" style="color:${colour || INK.auto || "var(--primary-color)"}"></ha-icon>
       <div class="lbl">${label}</div><div class="val"${colour ? ` style="color:${colour}"` : ""}>${val}</div><div class="sub">${sub}</div></div>`;
     const tiles = [];
@@ -133,10 +135,10 @@ export default (U) => {
       tiles.push(tile(_t("ihd.top_exported_today"), `${num(elec.export_kwh, 2)}<small> kWh</small>`, _t("ihd.top_to_the_grid"), "mdi:transmission-tower-export", INK.charge));
     }
     if (elec && elec.rate != null) {
-      tiles.push(tile(_t("ihd.top_unit_rate"), _t("ihd.top_rate_value", { p0: num(elec.rate, 3) }),
-        elec.standing != null ? _t("ihd.top_standing", { p0: `£${num(elec.standing, 2)}` }) : esc(elec.tariff || ""), "mdi:tag-outline"));
+      tiles.push(tile(_t("ihd.top_unit_rate"), _t("ihd.top_rate_value", { p0: gbp(elec.rate, 3) }),
+        elec.standing != null ? _t("ihd.top_standing", { p0: gbp(elec.standing, 2) }) : esc(elec.tariff || ""), "mdi:tag-outline"));
     } else if (geoE && geoE.rate != null) {
-      tiles.push(tile(_t("ihd.top_unit_rate"), _t("ihd.top_rate_value", { p0: num(geoE.rate, 3) }), _t("ihd.geo_title"), "mdi:tag-outline"));
+      tiles.push(tile(_t("ihd.top_unit_rate"), _t("ihd.top_rate_value", { p0: gbp(geoE.rate, 3) }), _t("ihd.geo_title"), "mdi:tag-outline"));
     }
     const hwGas = hws.find((m) => m.reading.gas_m3 != null);
     if (hwGas && !gas) {
@@ -244,8 +246,8 @@ export default (U) => {
       const chips = [];
       if (s.power_w != null && g.online) chips.push(`<span class="chip">${_t("ihd.now")} <b>${fmtW(s.power_w)}</b></span>`);
       if (s.today_kwh != null) chips.push(`<span class="chip">${_t("ihd.today")} <b>${num(s.today_kwh, 2)} kWh</b></span>`);
-      if (s.cost_today != null) chips.push(`<span class="chip">${_t("ihd.cost_today")} <b>£${num(s.cost_today, 2)}</b></span>`);
-      if (s.rate != null) chips.push(`<span class="chip">${_t("ihd.kwh", { p0: _t("ihd.rate"), p1: num(s.rate, 4) })}</span>`);
+      if (s.cost_today != null) chips.push(`<span class="chip">${_t("ihd.cost_today")} <b>${gbp(s.cost_today, 2)}</b></span>`);
+      if (s.rate != null) chips.push(`<span class="chip">${_t("ihd.kwh", { p0: _t("ihd.rate"), p1: gbp(s.rate, 4) })}</span>`);
       if (s.register != null) chips.push(`<span class="chip">${_t("ihd.meter_reading")} <b>${num(s.register, 3)} ${sup === "gas" ? _t("ihd.unit_m3") : _t("ihd.unit_kwh")}</b></span>`);
       return `<div class="card"><div class="nm" style="display:flex;gap:8px;align-items:center"><ha-icon icon="${sup === "gas" ? "mdi:fire" : "mdi:flash"}"></ha-icon><b>${sup === "gas" ? _t("ihd.top_gas_meter") : _t("ihd.n3_electricity")}</b></div>
         <div class="chips">${chips.join("")}</div></div>`;
