@@ -57,8 +57,8 @@ def load(raw: Any) -> dict[str, Trial]:
     for did, r in (raw.items() if isinstance(raw, dict) else ()):
         try:
             t = Trial(**{k: r[k] for k in r if k in Trial.__dataclass_fields__})
-            datetime.fromisoformat(t.stage_started), datetime.fromisoformat(t.started)
-            if t.device_id == did and t.stage in STAGES + ("passed", "failed", "stopped") and isinstance(t.days, int):
+            aware = all(datetime.fromisoformat(x).tzinfo is not None for x in (t.stage_started, t.started))  # (else: fails with now)
+            if aware and t.device_id == did and t.stage in STAGES + ("passed", "failed", "stopped") and isinstance(t.days, int):
                 out[did] = t
         except (TypeError, ValueError, KeyError):
             continue

@@ -93,7 +93,7 @@ def test_stop_view_and_load():
     tr.stop(t, T0 + timedelta(minutes=31), "ended early, handed back")
     assert t.stage == "stopped" and not t.active
     back = tr.load({"a": t.dump(), "b": {**t.dump(), "device_id": "x"}, "c": {"junk": 1}, "d": {**t.dump(), "device_id": "d", "started": "x"},
-                    "e": {**t.dump(), "device_id": "e", "stage": "odd"}})
+                    "e": {**t.dump(), "device_id": "e", "stage": "odd"}, "f": {**t.dump(), "device_id": "f", "stage_started": "2026-01-01T00:00:00"}})
     assert set(back) == {"a"} and back["a"] == t
     assert tr.load(None) == {} and tr.load([1]) == {}
 
