@@ -356,6 +356,8 @@ def test_a_limit_through_a_number_entity_in_w_kw_or_percent():
     assert run(src.limit_get()) == (600.0, 18.0, 600.0)                    # (no max: what it is now)
     run(src.limit_set(333))
     assert hass.calls[-1][2]["value"] == 0.35
+    hass.st["number.lim"] = NS(state="nan", attributes={"unit_of_measurement": "W", "max": "inf"})
+    assert run(src.limit_get()) == (None, 0.0, 0.0)                         # neither a reading nor a range: never NaN or infinity
     hass.st["number.lim"] = NS(state="50", attributes={"unit_of_measurement": "%", "max": "x"})
     with pytest.raises(curtail.CurtailError, match="most output"):
         run(src.limit_get())

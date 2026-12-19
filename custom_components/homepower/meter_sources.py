@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 import asyncio
 import logging
+import math
 import time
 
 from .core.meter import MeterReader
@@ -342,6 +343,8 @@ class EntityMeterSource:
             now: float | None = float(st.state) * scale
         except (TypeError, ValueError):
             now = None
+        if now is not None and not math.isfinite(now):          # (#652)
+            now = None                      # ("nan" or "inf" as a state: no reading, never a limit to work from)
         lo, hi = _attr_float(st, "min", 0.0), _attr_float(st, "max", 0.0)
         top = hi * scale if hi > 0 else float(self.cfg.get("rated_w") or 0) or (now or 0.0)
         # never below a few % of its size: a microinverter at 0 W (a Hoymiles' absolute limit takes 0) may stop and not restart
@@ -367,7 +370,7 @@ def _attr_float(st: Any, key: str, default: float) -> float:
         v = float(st.attributes.get(key))
     except (TypeError, ValueError):
         return default
-    return v if v == v else default
+    return v if math.isfinite(v) else default
 
 
 def _number(state: Any) -> bool:
