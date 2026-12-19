@@ -58,7 +58,7 @@ def test_saved_restored_pruned_and_forgotten():
     assert len(log.days) == ShadowLog.KEEP_DAYS
     back = ShadowLog(log.dump())
     assert back.days == log.days and back.offset == log.offset
-    junk = ShadowLog({"days": {"2026-11-20": {"a": {"c": "x"}}, "nonsense": {"a": {"c": 1, "e": 1, "s": 1}}, "2026-11-21": "x"},
+    junk = ShadowLog({"days": {"2026-11-20": {"a": {"c": "x"}, "b": {"c": "nan", "e": 1, "s": 1}, "d": {"c": 1, "e": "inf", "s": 1}}, "nonsense": {"a": {"c": 1, "e": 1, "s": 1}}, "2026-11-21": "x"},
                       "offset": {"a": float("nan"), "b": 1.5, "c": "x"}})
     assert junk.days == {} and junk.offset == {"b": 1.5}
     assert ShadowLog({"days": [], "offset": []}).days == {} and ShadowLog("x").offset == {}
