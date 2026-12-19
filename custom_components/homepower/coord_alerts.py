@@ -20,6 +20,7 @@ from .core.alarm_help import FAULT, with_help
 from .core.rates import RateTable
 from .core.sanity import CHARGING_W, grid_sign_mismatch, judge_grid_sources, mirror_images, offline_hint, readings_disagree, reverse_fix
 from .core.reconcile import Decision
+from .core.serde import ValidationError
 from .coord_base import (_LOGGER, OFFLINE_ALERT_AFTER_S, PROTECT_ALERT_AFTER_S, UNCONFIRMED_ALERT_AFTER, ACTION_PAUSE, ACTION_HAND_BACK, ACTION_SNOOZE, ACTION_BACKUP, ACTION_HOLD, REPAIR_KINDS, repair_id)
 from .drivers.local_http import err_words
 
@@ -529,7 +530,10 @@ class AlertsMixin:
             except ValueError:
                 done = True                     # a damaged time: the snooze ends rather than lasting for ever
             if done:
-                await self.manager.suppress_alert(key, False)
+                try:
+                    await self.manager.suppress_alert(key, False)
+                except ValidationError:          # one that cannot be ended (damaged): dropped, the others still end (#650)
+                    self.manager.suppressed.pop(key, None)
 
     async def _check_alerts(self, now_s: float, adapters: list[DeviceAdapter]) -> None:
         try:

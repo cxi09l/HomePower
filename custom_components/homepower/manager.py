@@ -16,6 +16,7 @@ from .adapters.direct import DirectAdapter
 from .adapters.ha_entities import HaEntityAdapter
 from .const import DOMAIN, STORAGE_KEY, STORAGE_VERSION
 from .coordinator import HomePowerCoordinator
+from .core.alerts import silenceable
 from .core.insights import DEFAULT_SCENES, SceneError, clean_scene
 from .core.meters import meter_from_dict, solar_only
 from .core.sockets import socket_from_dict
@@ -204,7 +205,7 @@ class HomePowerManager(MetersMixin, SocketsMixin, AnkerMixin, EcoFlowAppMixin, I
         self.hw_never = bool(hw.get("never"))
         sup: Any = data.get("suppressed") if isinstance(data.get("suppressed"), dict) else {}
         self.suppressed = {str(k): {"label": str(v.get("label") or k)[:200], "at": str(v.get("at") or ""), "until": str(v.get("until") or "")[:40]}
-                           for k, v in sup.items() if isinstance(v, dict) and k}
+                           for k, v in sup.items() if isinstance(v, dict) and silenceable(k)}
         self.forecast_days = {k: v for k, v in plain("forecast_days").items() if isinstance(v, (int, float)) and v == v and abs(v) != float("inf")}
         self.plan_log_data, self.trace_data, self.weather_data = dict(plain("plan_log")), dict(plain("traces")), dict(plain("weather"))
         self.pv_health_data = dict(plain("pv_health"))
@@ -480,7 +481,7 @@ class HomePowerManager(MetersMixin, SocketsMixin, AnkerMixin, EcoFlowAppMixin, I
     async def suppress_alert(self, key: str, on: bool, hours: float | None = None) -> None:
         """Silence one alert (one battery's or meter's: its key names it), for good or for `hours` (a snooze), or bring it back."""
         key = str(key).strip()
-        if not key or len(key) > 300 or ":" not in key and key not in ("tariffdrift",):     # (300: as a restored backup's)
+        if not silenceable(key):
             raise ValidationError("unknown alert")
         c = self.coordinator
         if on:

@@ -93,6 +93,19 @@ async def main():
     await coord._end_snoozes()
     assert "alarm:x1:nozone" not in mgr.suppressed and "alarm:x1:later" in mgr.suppressed, "a time without a zone is local time"
     mgr.suppressed.pop("alarm:x1:later")
+    # a key that cannot name an alert (a damaged file), its snooze over: dropped, and the snoozes after it still end (#650)
+    mgr.suppressed["junk"] = {"label": "x", "at": "", "until": "2020-01-01T00:00+00:00"}
+    mgr.suppressed["alarm:x1:after"] = {"label": "x", "at": "", "until": "2020-01-01T00:00+00:00"}
+    await coord._end_snoozes()
+    assert "junk" not in mgr.suppressed and "alarm:x1:after" not in mgr.suppressed, mgr.suppressed
+    saved = {"suppressed": {"junk": {"until": ""}, "": {}, "alarm:x1:k": {"label": "K"}}}
+
+    async def load():
+        return saved
+    keep, again._store.async_load = again._store.async_load, load
+    await again.async_load()
+    assert list(again.suppressed) == ["alarm:x1:k"], again.suppressed          # only keys that can name an alert are kept
+    again._store.async_load = keep
     print("snooze   : silenced for a while, back by itself")
 
     # renamed: the list shows its new name
