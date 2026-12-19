@@ -66,6 +66,9 @@ check(/A-1234ABCD/.test(t) && /Gas is not read/.test(t), "the account, and gas s
 check(/Octopus Home Mini <b>/.test(t) && !$(".card b b"), "a meter's name shown as text");
 check(/432 W/.test(t) && /5\.68 kWh/.test(t) && /12345\.6 kWh/.test(t) && /78\.9 kWh/.test(t), "power now, today, registers");
 check(/Home Mini not sending/.test(t) && /No readings today yet/.test(t), "a meter not sending, one with nothing today");
+el._hass.config = { time_zone: "Asia/Tokyo" }; el._render();          // the home's clock, whatever the browser's zone (+9 h here)
+check(/04\/12\/2026,? 19:30/.test(text()), "the newest reading's time on the home's clock");
+delete el._hass.config; el._render();
 const tiles = [...el.shadowRoot.querySelectorAll(".g-over .tile")].map((x) => [...x.children].map((c) => c.textContent.trim()).join(" ").replace(/\s+/g, " "));
 check(tiles.some((x) => /Power now 432 W importing · Octopus Home Mini <b>/.test(x)) && tiles.some((x) => /Electricity today 5\.68 kWh/.test(x)), "at a glance: the Home Mini's power and today");
 el._ihd = { ...ihd, octopus: { ...account, gas_meters: 0, auth_failed: true, meters: [quiet] } }; el._render();

@@ -8,7 +8,8 @@ export default (U) => {
   const INK = U.INK || {};
   const hint = (t) => `<span class="hint" style="font-size:12px;color:var(--secondary-text-color)">${t}</span>`;
   const num = (v, d) => v == null ? "–" : Number(v).toFixed(d);
-  const when = (iso) => { if (!iso) return "–"; const d = new Date(iso); return isNaN(d) ? "–" : d.toLocaleString(U.loc(), { dateStyle: "short", timeStyle: "short" }); };
+  // a stamp on the home's clock (tz: the panel's _tzOpt(), Home Assistant's time zone), as every other time the panel shows
+  const when = (iso, tz) => { if (!iso) return "–"; const d = new Date(iso); return isNaN(d) ? "–" : d.toLocaleString(U.loc(), { dateStyle: "short", timeStyle: "short", ...tz }); };
   return {
   // The IHD tab.
   _ihdView() {
@@ -47,18 +48,18 @@ export default (U) => {
       if (m.tariff) rows.push(`<tr><td>${_t("ihd.tariff")}</td><td>${esc(m.tariff)}</td></tr>`);
       if (m.supplier) rows.push(`<tr><td>${_t("ihd.supplier")}</td><td>${esc(m.supplier)}</td></tr>`);
       if (m.register) rows.push(`<tr><td>${_t("ihd.meter_reading")}</td><td>${num(m.register.value, 3)} ${esc(m.register.unit || "")}</td></tr>`);
-      rows.push(`<tr><td>${_t("ihd.newest_half_hour")}</td><td>${when(m.last_reading)}</td></tr>`);
-      if (m.first_reading) rows.push(`<tr><td>${_t("ihd.data_held_since")}</td><td>${when(m.first_reading)}</td></tr>`);
-      if (m.mqtt_at) rows.push(`<tr><td>${_t("ihd.display_last_sent")}</td><td>${when(m.mqtt_at)}</td></tr>`);
+      rows.push(`<tr><td>${_t("ihd.newest_half_hour")}</td><td>${when(m.last_reading, this._tzOpt())}</td></tr>`);
+      if (m.first_reading) rows.push(`<tr><td>${_t("ihd.data_held_since")}</td><td>${when(m.first_reading, this._tzOpt())}</td></tr>`);
+      if (m.mqtt_at) rows.push(`<tr><td>${_t("ihd.display_last_sent")}</td><td>${when(m.mqtt_at, this._tzOpt())}</td></tr>`);
       if (g.mqtt && m.source === "api") rows.push(`<tr><td>${_t("ihd.figures_from")}</td><td style="color:${INK.warn || "inherit"}">${_t("ihd.feed_quiet_from_hildebrand")}</td></tr>`);
       return `<div class="card"><div class="nm" style="display:flex;gap:8px;align-items:center"><ha-icon icon="${m.supply === "gas" ? "mdi:meter-gas" : "mdi:meter-electric"}"></ha-icon><b>${esc(m.name)}</b>${m.available ? "" : ` <span class="chip warn">${_t("ihd.no_data_yet")}</span>`}</div>
         <div class="chips">${chips.join("")}</div><table class="kv" style="margin-top:8px;font-size:13px">${rows.join("")}</table></div>`;
     }).join("");
     const points = (g.meter_points || []).length ? `<div class="card" style="margin-top:12px"><h3>${_t("ihd.meter_points")}</h3><table class="kv" style="font-size:13px">${g.meter_points.map((p) =>
-      `<tr><td>${esc(p.kind)}${p.meter ? " · " + esc(p.meter) : ""}</td><td>${p.verified ? _t("ihd.verified") : _t("ihd.not_verified")}${p.valid_until ? " · " + _t("ihd.data_may_be_read_until") + " " + when(p.valid_until) : ""}</td></tr>`).join("")}</table>
+      `<tr><td>${esc(p.kind)}${p.meter ? " · " + esc(p.meter) : ""}</td><td>${p.verified ? _t("ihd.verified") : _t("ihd.not_verified")}${p.valid_until ? " · " + _t("ihd.data_may_be_read_until") + " " + when(p.valid_until, this._tzOpt()) : ""}</td></tr>`).join("")}</table>
       ${hint(_t("ihd.the_meter_point_numbers_are_on"))}</div>` : "";
     const displays = (g.displays || []).length ? `<div class="card" style="margin-top:12px"><h3>${_t("ihd.glow_displays")}</h3><table class="kv" style="font-size:13px">${g.displays.map((d) =>
-      `<tr><td>${esc(d.name)}</td><td>${d.online == null ? "–" : d.online ? `<span style="color:var(--hp-ok)">${_t("ihd.online")}</span>` : `<span style="color:#b45309">${_t("ihd.offline")}</span>`} · ${_t("ihd.last_seen")} ${when(d.last_seen)}</td></tr>`).join("")}</table></div>` : "";
+      `<tr><td>${esc(d.name)}</td><td>${d.online == null ? "–" : d.online ? `<span style="color:var(--hp-ok)">${_t("ihd.online")}</span>` : `<span style="color:#b45309">${_t("ihd.offline")}</span>`} · ${_t("ihd.last_seen")} ${when(d.last_seen, this._tzOpt())}</td></tr>`).join("")}</table></div>` : "";
     const none = g.status === "ok" && !(g.meters || []).length ? `<div class="card empty"><h3>${_t("ihd.no_smart_meters_on_this_account")}</h3>${_t("ihd.check_in_the_bright_app_that")}</div>` : "";
     return head + take + top + this._tariffBandsCard() + acct + none + `<div class="grid g-cards">${meters}</div>` + points + displays + this._hwView() + this._tbView() + this._geoView() + this._octoView() + this._n3View() + this._ihdMore();
   },
@@ -291,7 +292,7 @@ export default (U) => {
       if (r) chips.push(`<span class="chip">${_t("ihd.today")} <b>${num(r.today_kwh, 2)} kWh</b></span>`);
       if (r && r.import_kwh != null) chips.push(`<span class="chip">${_t("ihd.hw_imported")} <b>${num(r.import_kwh, 1)} kWh</b></span>`);
       if (r && r.export_kwh != null) chips.push(`<span class="chip">${_t("ihd.hw_exported")} <b>${num(r.export_kwh, 1)} kWh</b></span>`);
-      const rows = r && r.read_at ? `<tr><td>${_t("ihd.octo_newest")}</td><td>${esc(new Date(r.read_at).toLocaleString(U.loc()))}</td></tr>` : "";
+      const rows = r && r.read_at ? `<tr><td>${_t("ihd.octo_newest")}</td><td>${when(r.read_at, this._tzOpt())}</td></tr>` : "";
       return `<div class="card"><div class="nm" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><ha-icon icon="mdi:meter-electric"></ha-icon><b>${esc(m.name)}</b> ${status}</div>
         <div class="chips">${chips.join("")}</div>${rows ? `<table class="kv" style="margin-top:8px;font-size:13px">${rows}</table>` : ""}</div>`;
     }).join("");
@@ -323,7 +324,7 @@ export default (U) => {
       const chips = !r ? `<span class="chip bad">${_t("ihd.n3_no_data")}</span>` : [
         `<span class="chip">${_t("ihd.today")} <b>${r.today == null ? "–" : `${num(r.today, 2)} ${u}`}</b></span>`,
         `<span class="chip">${_t("ihd.n3_yesterday")} <b>${r.yesterday != null ? `${num(r.yesterday, 2)} ${u}` : r.yesterday_so_far != null ? _t("ihd.n3_incomplete", { p0: `${num(r.yesterday_so_far, 2)} ${u}` }) : "–"}</b></span>`,
-        r.newest_at ? `<span class="chip">${_t("ihd.n3_newest")} <b>${esc(new Date(r.newest_at).toLocaleString(U.loc()))}</b></span>` : ""].join("");
+        r.newest_at ? `<span class="chip">${_t("ihd.n3_newest")} <b>${when(r.newest_at, this._tzOpt())}</b></span>` : ""].join("");
       return `<div class="card"><div class="nm" style="display:flex;gap:8px;align-items:center"><ha-icon icon="${fuel === "gas" ? "mdi:fire" : "mdi:flash"}"></ha-icon><b>${fuel === "gas" ? _t("ihd.top_gas_meter") : _t("ihd.n3_electricity")}</b></div>
         <div class="chips">${chips}</div></div>`;
     }).join("");
