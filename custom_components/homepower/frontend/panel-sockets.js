@@ -91,7 +91,7 @@ export default (U) => {
     const watts = /^kw$/i.test(unit) ? v * 1000 : v;
     const neg = !isNaN(v) && (inv ? -watts : watts) < -15 && /^k?w$/i.test(unit);
     const counter = /^[km]?wh$/i.test(unit);
-    box.innerHTML = hint(`${_t("sockets.reads_now", { p0: esc(st.state), p1: unit ? " " + esc(unit) : "", p2: neg ? ` <span style="color:#b45309">${_t("sockets.below_0_tick_reverse_if_it")}</span>` : "", p3: counter ? ". An energy counter: its power is worked out as it rises (a few minutes), and Reverse does not apply to it" : "" })}`);
+    box.innerHTML = hint(`${_t("sockets.reads_now", { p0: esc(st.state), p1: unit ? " " + esc(unit) : "", p2: neg ? ` <span style="color:#b45309">${_t("sockets.below_0_tick_reverse_if_it")}</span>` : "", p3: counter ? _t("sockets.an_energy_counter_its_power_is") : "" })}`);
     const name = r.getElementById("sk-name");
     if (name && !name.value && st.attributes && st.attributes.friendly_name) name.value = String(st.attributes.friendly_name).replace(/\s+(power|energy|consumption)$/i, "");
   },

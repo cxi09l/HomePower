@@ -2211,6 +2211,7 @@ export default {
  "sockets.a_socket_with_that_name_already": "A socket with that name already exists.",
  "sockets.add_a_socket": "Add a socket",
  "sockets.add_socket": "Add socket",
+ "sockets.an_energy_counter_its_power_is": ". An energy counter: its power is worked out as it rises (a few minutes), and Reverse does not apply to it",
  "sockets.at_the_price_of_each_moment": "At the price of each moment",
  "sockets.below_0_tick_reverse_if_it": ": below 0, tick Reverse if it reads negative while drawing power",
  "sockets.cancel": "Cancel",

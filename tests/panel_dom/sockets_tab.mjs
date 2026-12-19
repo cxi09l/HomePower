@@ -173,6 +173,9 @@ check(!/tick Reverse/.test(R.getElementById("sk-now").textContent), "the warning
 states["sensor.heater_power"] = { state: "-0.5", attributes: { unit_of_measurement: "kW" } };
 R.getElementById("sk-inv").checked = false; R.getElementById("sk-ent").value = "sensor.heater_power"; R.getElementById("sk-ent").dispatchEvent(new w.Event("input", { bubbles: true }));
 check(/tick Reverse/.test(R.getElementById("sk-now").textContent), "a kW sensor below 0 is warned about");
+states["sensor.dryer_energy"] = { state: "12.5", attributes: { unit_of_measurement: "kWh" } };
+R.getElementById("sk-ent").value = "sensor.dryer_energy"; R.getElementById("sk-ent").dispatchEvent(new w.Event("input", { bubbles: true }));
+check(/Reads 12\.5 kWh now\. An energy counter: its power is worked out as it rises/.test(R.getElementById("sk-now").textContent), "an energy counter: said how its power is found");
 R.getElementById("sk-ent").value = "sensor.kettle_plug_power"; R.getElementById("sk-inv").checked = true; R.getElementById("sk-ent").dispatchEvent(new w.Event("input", { bubbles: true }));
 check([...R.querySelectorAll("#sk-par option")].map((o) => o.value).join(",") === ["", ...payload.get.devices.map((d) => d.device_id)].join(","), "powered from: the house or each battery");
 R.getElementById("sk-name").value = "New kettle"; R.getElementById("sk-group").value = "Kitchen"; R.getElementById("sk-bat").checked = true;
