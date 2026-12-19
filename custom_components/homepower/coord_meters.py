@@ -221,6 +221,8 @@ class CoordMetersMixin:
             info = dict(r.info) if r is not None else {}
             for k in ("serial", "channel_age_s"):        # (each channel's age is by its sensor's entity id)
                 info.pop(k, None)
+            if isinstance(info.get("inverters"), list):  # (an OpenDTU's: each by its name, or its serial when it has none, #657)
+                info["inverters"] = len(info["inverters"])
             out.append({"meter": f"meter {n}", "kind": m["kind"], "online": bool(r and r.online), "error": r.error if r else None,
                         "grid_w": r.grid_w if r else None, "solar_w": r.solar_w if r else None, "house_w": r.house_w if r else None,
                         "channels": [{"channel": f"channel {i}", "role": c["role"], "reverse": bool(c.get("invert")),

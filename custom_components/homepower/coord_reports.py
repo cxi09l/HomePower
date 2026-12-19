@@ -409,7 +409,9 @@ class ReportsMixin:
         conns += [d.get("connection", {}) for d in self.manager.devices.values() if isinstance(d, dict)]   # also ones that failed to build
         conns += [m.get("connection") or {} for m in getattr(self.manager, "meters", {}).values() if isinstance(m, dict)]   # smart meters
         if strict:      # a meter's serial as it reports it (one saved before its serial was learnt has none in its settings)
-            conns += [{"serial": r.info.get("serial")} for r in getattr(self, "meter_readings", {}).values() if r.info.get("serial")]
+            # (each on its own: an OpenDTU gives its inverters' serials joined, and lists an unnamed inverter by its serial, #657)
+            conns += [{"serial": one.strip()} for r in getattr(self, "meter_readings", {}).values() if r.info.get("serial")
+                      for one in str(r.info["serial"]).split(",")]
         # (a connection's device_id: a Hoymiles' id from its MQTT topics, its serial; not HomePower's own battery ids, #655)
         keys = ("access_key", "secret_key", "password", "token") + (("host", "battery_host", "sn", "serial", "mac", "device_id") if strict else ())
         for conn in conns:
