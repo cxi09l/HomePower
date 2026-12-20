@@ -266,3 +266,61 @@ def test_a_read_cut_off_while_a_dead_connection_will_not_close_is_never_a_cancel
         assert "cancelled" not in seen, seen
 
     asyncio.run(go())
+
+
+def test_a_battery_that_went_quiet_is_read_again_once_it_answers_and_its_dead_connections_are_dropped(monkeypatch):
+    # #685, after the X1 seen live (#682): it took connections and never answered, and each close never finished (Python kept
+    # the socket open, still sending). Once the battery answers again, the next read works, and none of the dead connections is
+    # left open on the battery's side, where they could use up the few it takes.
+    import struct as _s
+
+    from hp.drivers import modbus as M
+
+    state = {"answer": False, "open": 0}
+
+    async def handler(r, w):
+        state["open"] += 1
+        try:
+            while True:
+                head = await r.readexactly(7)
+                tid, _p, length, unit = _s.unpack(">HHHB", head)
+                await r.readexactly(length - 1)
+                if state["answer"]:
+                    w.write(_s.pack(">HHHB", tid, 0, 7, unit) + bytes([4, 4]) + _s.pack(">HH", 11, 22))
+                    await w.drain()
+        except (asyncio.IncompleteReadError, ConnectionError):
+            pass
+        finally:
+            state["open"] -= 1
+
+    async def go():
+        monkeypatch.setattr(M, "CLOSE_WAIT_S", 0.2)
+        real_close = asyncio.StreamWriter.close
+        monkeypatch.setattr(asyncio.StreamWriter, "close", lambda self: None)     # a dead peer: no close ever finishes
+        srv = await asyncio.start_server(handler, "127.0.0.1", 0)
+        c = ModbusTcpClient("127.0.0.1", srv.sockets[0].getsockname()[1], timeout=0.2)
+        for limit in (0.3, 0.45, 0.6, 1.0):                   # quiet: cut off by the time limit, or no reply
+            with pytest.raises((asyncio.TimeoutError, M.ModbusError)):
+                await asyncio.wait_for(c.read_input(0, 2), limit)
+        await asyncio.sleep(0.2)
+        assert state["open"] == 0, state                      # every dead connection dropped, none left on the battery
+        state["answer"] = True
+        assert await asyncio.wait_for(c.read_input(0, 2), 2) == [11, 22]
+        monkeypatch.setattr(asyncio.StreamWriter, "close", real_close)
+        await c.close()
+        srv.close()
+
+    asyncio.run(go())
+
+
+def test_dropping_a_connection_that_is_already_gone_is_quiet():
+    from hp.drivers import modbus as M
+
+    class Gone:
+        def abort(self):
+            raise OSError("already closed")
+
+    class W:
+        transport = Gone()
+
+    M._abort(W())                                         # no error: there was nothing left to drop
