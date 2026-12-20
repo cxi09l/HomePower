@@ -2,6 +2,7 @@
 from __future__ import annotations
 from typing import Any
 
+import asyncio
 import re
 import logging
 from collections import deque
@@ -41,6 +42,12 @@ REPAIR_KINDS = {   # alert kinds shown under Settings > Repairs (until fixed), w
     "griddisagree": "whole-house grid readings disagree", "meterreversed": "smart meter reads the wrong way round",
     "countgap": "battery readings missed", "handback": "choose the mode again in the Anker app",
 }
+
+
+def _cancelling() -> bool:
+    """This task itself is being cancelled (an unload, a time limit), not merely handed a CancelledError of someone else's (#682)."""
+    task = asyncio.current_task()
+    return task is not None and task.cancelling() > 0
 
 
 def repair_id(key: str) -> str:

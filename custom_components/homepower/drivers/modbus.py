@@ -122,15 +122,21 @@ class ModbusTcpClient:
 
     async def close(self) -> None:
         self._closes += 1
-        if self._w is not None:
-            self._w.close()
+        w, self._r, self._w = self._w, None, None      # let go first: nothing uses a connection that is being closed
+        if w is not None:
+            w.close()
             try:
                 # a few seconds at most: waiting for the close to finish can hang (seen on Windows when the other end has gone),
                 # which would stall a reload or a shutdown; the connection is closed on our side either way
-                await asyncio.wait_for(self._w.wait_closed(), CLOSE_WAIT_S)
+                await asyncio.wait_for(w.wait_closed(), CLOSE_WAIT_S)
             except (OSError, asyncio.TimeoutError):
                 pass
-        self._r = self._w = None
+            except asyncio.CancelledError:
+                # The close's own waiter was cancelled (a close that never finished, with a battery gone quiet), not this task:
+                # passed over. Let through, it ended every later update of every battery, silently (#682)
+                task = asyncio.current_task()
+                if task is not None and task.cancelling():
+                    raise
 
     async def _txn(self, pdu: bytes) -> bytes:
         async with self._lock:

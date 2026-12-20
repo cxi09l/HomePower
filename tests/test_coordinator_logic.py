@@ -910,3 +910,53 @@ def test_a_damaged_saved_setting_is_said_and_left_at_its_default(caplog):
         Coord._say_damaged({"import_limit_w": 4000})
     said = [r.getMessage() for r in caplog.records]
     assert said == ["these saved settings cannot be used and are left at their defaults until saved again: offline_after_min"], said
+
+
+class _CancelledReader(FakeAdapter):
+    async def read(self):
+        raise asyncio.CancelledError          # a driver's own CancelledError (#682): nothing cancelled the update
+
+
+def test_a_read_ending_in_a_cancellation_of_the_drivers_own_is_a_failed_read_not_a_stopped_update():
+    # #682, seen live: the X1's read ended in a CancelledError of its own; it went through `except Exception` and ended every
+    # update, so Home Assistant showed every battery's sensors unavailable with nothing in the log
+    c = bare()
+    c.testing, c._started = set(), True
+    a = _CancelledReader(eco_cfg(), None)
+    got = asyncio.run(c._read(a))
+    assert got.online is False and "CancelledError" in c._read_fails["e"]
+
+
+def test_a_read_stopped_because_the_update_itself_is_cancelled_still_stops():
+    c = bare()
+    c.testing, c._started = set(), True
+    started = asyncio.Event()
+
+    class Slow(FakeAdapter):
+        async def read(self):
+            started.set()
+            await asyncio.sleep(3600)
+
+    async def go():
+        task = asyncio.ensure_future(c._read(Slow(eco_cfg(), None)))
+        await started.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    asyncio.run(go())
+    assert "e" not in c._read_fails
+
+
+def test_a_meter_read_ending_in_a_cancellation_of_its_own_is_a_failed_reading():
+    c = bare()
+    failures = []
+    c._log_failure = lambda *a, **k: failures.append(a)
+
+    class Src:
+        async def read(self):
+            raise asyncio.CancelledError
+
+    c.meters = [({"meter_id": "m1", "name": "Meter", "kind": "shelly_em"}, Src())]
+    c._meter_good, c.meter_readings = {}, {}
+    asyncio.run(c._read_meters())
+    assert failures and failures[0][0] == "meter m1"

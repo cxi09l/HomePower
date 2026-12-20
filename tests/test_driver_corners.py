@@ -191,3 +191,78 @@ def test_closing_a_connection_that_will_not_finish_closing_does_not_hang(monkeyp
         await c.close()
         assert time.monotonic() - t < 2 and c._w is None and c._r is None
     asyncio.run(go())
+
+
+def test_closing_a_connection_whose_close_waiter_was_cancelled_is_not_a_cancellation_of_the_read(monkeypatch):
+    # #682: a battery gone quiet, its close never finishing, the waiter cancelled: wait_closed raises CancelledError although
+    # nothing cancelled this task. It ended every update of every battery, all shown unavailable with nothing in the log.
+    class Cancelled:
+        def close(self):
+            self.closed = True
+
+        async def wait_closed(self):
+            raise asyncio.CancelledError
+
+    async def go():
+        c = ModbusTcpClient("127.0.0.1", 1)
+        w = Cancelled()
+        c._w, c._r = w, object()
+        await c.close()
+        assert c._w is None and c._r is None and w.closed
+
+    asyncio.run(go())
+
+
+def test_closing_while_the_read_itself_is_being_cancelled_still_stops(monkeypatch):
+    # an unload or a time limit cancelling this task during the close: that cancellation is not swallowed
+    from hp.drivers import modbus as M
+
+    started = asyncio.Event()
+
+    class Slow:
+        def close(self):
+            pass
+
+        async def wait_closed(self):
+            started.set()
+            await asyncio.sleep(3600)
+
+    async def go():
+        monkeypatch.setattr(M, "CLOSE_WAIT_S", 60)
+        c = ModbusTcpClient("127.0.0.1", 1)
+        c._w, c._r = Slow(), object()
+        task = asyncio.ensure_future(c.close())
+        await started.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert c._w is None
+
+    asyncio.run(go())
+
+
+def test_a_read_cut_off_while_a_dead_connection_will_not_close_is_never_a_cancellation(monkeypatch):
+    # the X1 seen live (#682): it took the connection, never answered, and the close never finished. Every read under a time
+    # limit ends in a timeout or a Modbus error, never a CancelledError of its own.
+    from hp.drivers import modbus as M
+
+    async def handler(r, w):
+        await asyncio.sleep(3600)
+
+    async def go():
+        monkeypatch.setattr(M, "CLOSE_WAIT_S", 0.3)
+        monkeypatch.setattr(asyncio.StreamWriter, "close", lambda self: None)       # a dead peer: the close never finishes
+        srv = await asyncio.start_server(handler, "127.0.0.1", 0)
+        c = ModbusTcpClient("127.0.0.1", srv.sockets[0].getsockname()[1], timeout=0.2)
+        seen = set()
+        for limit in (0.42, 0.45, 0.48, 0.51, 0.54, 0.57, 0.6, 0.66, 0.72):
+            try:
+                await asyncio.wait_for(c.read_input(0, 2), limit)
+            except asyncio.CancelledError:
+                seen.add("cancelled")
+            except (asyncio.TimeoutError, M.ModbusError) as err:
+                seen.add(type(err).__name__)
+        srv.close()
+        assert "cancelled" not in seen, seen
+
+    asyncio.run(go())

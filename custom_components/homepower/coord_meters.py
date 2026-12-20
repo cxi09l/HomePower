@@ -13,7 +13,7 @@ import time as _time
 from .core.meters import KINDS as METER_KINDS, SOLAR_FLOOR_W, MeterReading, ext_solar, solar_only
 from .core.models import Actual
 from .core.sanity import REVERSED_MIN_W, cannot_export
-from .coord_base import _LOGGER, OFFLINE_ALERT_AFTER_S, OTHER_SOLAR
+from .coord_base import _LOGGER, OFFLINE_ALERT_AFTER_S, OTHER_SOLAR, _cancelling
 from .drivers.local_http import err_words
 
 if TYPE_CHECKING:
@@ -75,7 +75,9 @@ class CoordMetersMixin:
             try:
                 r: MeterReading = await src.read()
                 return r
-            except Exception as err:  # noqa: BLE001 - one meter can never stop the cycle
+            except (Exception, asyncio.CancelledError) as err:  # noqa: BLE001 - one meter can never stop the cycle
+                if isinstance(err, asyncio.CancelledError) and _cancelling():
+                    raise               # this update itself is being stopped: not the meter's failure (#682)
                 self._log_failure(f"meter {m['meter_id']}", "could not read the %s %s", "solar inverter" if solar_only(m) else "meter", m["name"])
                 return MeterReading(online=False, error=err_words(err))
 

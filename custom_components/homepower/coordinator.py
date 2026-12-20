@@ -40,6 +40,7 @@ from .coord_base import (  # noqa: F401 - shared names, also re-exported from co
     TARIFF_HISTORY_DAYS, FORECAST_PLATFORMS, GLOW_DOMAIN, KEEPALIVE_EVERY_S, OFFLINE_ALERT_AFTER_S, PROTECT_ALERT_AFTER_S,
     UNCONFIRMED_ALERT_AFTER, GRID_SLOW_AFTER_S, GRID_STALE_AFTER_S, ACTION_PAUSE, ACTION_HAND_BACK, FORCING_REASONS,
     REPAIR_KINDS, repair_id, DeviceStatus, x1_limits_take, x1_limits_keep, Snapshot, _PRIVATE_KEY, _real, MONEY_SAVED, MONEY_EXPORT,
+    _cancelling,
 )
 from .coord_prices import PricesMixin
 from .coord_alerts import AlertsMixin
@@ -448,7 +449,11 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
         did = a.config.device_id
         try:
             got = self._finite(await asyncio.wait_for(a.read(), READ_TIMEOUT_S))
-        except Exception as err:  # noqa: BLE001 - one device must not stop the others
+        except (Exception, asyncio.CancelledError) as err:  # noqa: BLE001 - one device must not stop the others
+            if isinstance(err, asyncio.CancelledError) and _cancelling():
+                raise                   # this update itself is being stopped (an unload): not the battery's failure
+            # A CancelledError of a driver's own (not this task's) is a failed read too: let through, it ended every update of
+            # every battery, and Home Assistant shows them all unavailable without a word in the log (#682).
             # Said in the log (once for each reason) and on the battery's Details, not only at debug level: a read that never
             # ends, or ends in an error of HomePower's own, otherwise leaves a battery shown offline with no reason anywhere.
             why = (f"reading it took longer than {READ_TIMEOUT_S} s, so it was stopped" if isinstance(err, asyncio.TimeoutError)
