@@ -8,6 +8,7 @@ import _harness  # noqa: F401 - Python 3.12+ server shutdown (see _harness.py)
 from test_drivers import FakeAnker  # simulated Anker device
 from custom_components.homepower.options_flow import HomePowerOptionsFlow
 from custom_components.homepower.core.serde import device_from_dict, device_to_dict, ValidationError
+from custom_components.homepower.core.models import Mode
 from custom_components.homepower.drivers import discovery
 from custom_components.homepower.drivers.anker import AnkerModbusDriver
 
@@ -234,7 +235,16 @@ async def main():
     gw = mgr.devices["goodwe"]
     assert r["type"] == "create_entry" and gw["driver"] == "goodwe_entities", gw
     assert device_from_dict(gw).extra["strategy"] == "goodwe"
-    print("entities  :", pw["driver"], gw["driver"])
+    # an EcoFlow through EcoFlow-Cloud: monitor only, its level alone is needed, no modes asked (#659)
+    f = mkflow(mgr)
+    r = await f.async_step_add_battery({"name": "DELTA Pro 3", "kind": "ecoflow_cloud_delta_pro_3"})
+    assert r["step_id"] == "entity_details" and "EcoFlow-Cloud" in r["description_placeholders"]["help"], r
+    r = await f.async_step_entity_details({"capacity_wh": 4096, "max_charge_w": 3000, "max_discharge_w": 4000, "min_soc": 10,
+                                           "e_soc": "sensor.dp3_level", "e_total_in": "sensor.dp3_in", "e_total_out": "sensor.dp3_out"})
+    dp = mgr.devices["delta_pro_3"]
+    assert r["type"] == "create_entry" and dp["driver"] == "ecoflow_cloud_entities" and dp["mode_map"] == {}, dp
+    assert device_from_dict(dp).caps.supported_modes == frozenset({Mode.AUTO})
+    print("entities  :", pw["driver"], gw["driver"], dp["driver"])
 
     srv.close(); await srv.wait_closed()
     print("ALL FLOWS OK")

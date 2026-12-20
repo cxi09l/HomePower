@@ -527,8 +527,45 @@ def _int_or(v: Any, default: int) -> int:
     return default if v in (None, "") else int(v)
 
 
+def damaged(cfg: dict[str, Any]) -> list[str]:
+    """Stored settings that cannot be used (a hand-edited or damaged file, a value from a much older version): each is left
+    at its default by build(), rather than Home Assistant failing to load HomePower at all (#647)."""
+    out = []
+    for k, v in cfg.items():
+        if k in DEFAULTS and v != DEFAULTS[k]:
+            try:
+                _build({k: v})
+            except Exception:  # noqa: BLE001 - any failure: this one value cannot be used
+                out.append(k)
+    return sorted(out)
+
+
 def build(cfg: dict[str, Any]) -> AppSettings:
+    try:
+        return _build(cfg)
+    except Exception:  # noqa: BLE001 - see damaged(): the rest of the settings still apply
+        bad = set(damaged(cfg))
+        try:
+            return _build({k: v for k, v in cfg.items() if k not in bad})
+        except Exception:  # noqa: BLE001 - damaged only together: the defaults, never no HomePower at all
+            return _build({})
+
+
+def _build(cfg: dict[str, Any]) -> AppSettings:
     c = {**DEFAULTS, **{k: v for k, v in cfg.items() if k in DEFAULTS}}
+    # each number a number (as clean() saves them): text or a list from a damaged store raises here, so damaged() names it,
+    # rather than being taken as a price or a limit and failing later in every cycle (#649)
+    for k in FLOAT_KEYS:
+        c[k] = None if c[k] in (None, "") else _finite(c[k])
+    for k in INT_KEYS:
+        if c[k] not in (None, "") and not isinstance(c[k], bool):
+            c[k] = int(_finite(c[k]))
+    for k in STR_KEYS:                       # (and each text setting text, as clean() saves them; an older file's None: none)
+        if c[k] is None:
+            c[k] = DEFAULTS[k]
+        elif not isinstance(c[k], str):
+            raise SettingsError(f"{k} is not text")
+    c["load_rules"] = clean_rules(c["load_rules"])
     eng = EngineSettings(
         charge_cap_w=c["total_charge_limit_w"] or None, discharge_cap_w=c["total_discharge_limit_w"] or None,
         import_limit_w=c["import_limit_w"] or None, export_limit_w=c["export_limit_w"] or None,
@@ -540,7 +577,7 @@ def build(cfg: dict[str, Any]) -> AppSettings:
         rates_entity=c["rates_entity"], rates_unit=c["rates_unit"] or "auto", price_peak=c["price_peak"],
         price_offpeak=c["price_offpeak"], export_price=c["export_price"], offpeak_start=_t(c["offpeak_start"]), offpeak_end=_t(c["offpeak_end"]), offpeak_auto=bool(c["offpeak_auto"]),
         currency=c["currency"] or "£", forecast_entity=c["forecast_entity"], forecast_use_pct=_int_or(c["forecast_use_pct"], 100), weather_boost=bool(c["weather_boost"]), weather_entity=c["weather_entity"], temp_sensor_entity=c["temp_sensor_entity"], forecast_temp_entity=c["forecast_temp_entity"], weather_online=bool(c["weather_online"]), storm_entity=c["storm_entity"],
-        away_entity=c["away_entity"], notify_service=c["notify_service"], load_rules=list(c["load_rules"] or []),
+        away_entity=c["away_entity"], notify_service=c["notify_service"], load_rules=c["load_rules"],
         ecoflow_live=bool(c["ecoflow_live"]), dry_run=bool(c["dry_run"]), divert_cheap=bool(c["divert_cheap"]), x1_grid_limits=bool(c["x1_grid_limits"]), compare_tariffs=c["compare_tariffs"], weekly_digest=bool(c["weekly_digest"]), forecast_reserve_kwh=int(c["forecast_reserve_kwh"] or 0), forecast_reserve_pct=int(c["forecast_reserve_pct"] or 0), solar_room=bool(c["solar_room"]), base_load_w=int(c["base_load_w"] or 0), base_load_auto=bool(c["base_load_auto"]), offpeak_extra=parse_windows(c["offpeak_extra"]),
         daily_summary_time=_t(c["daily_summary_time"]), divert_entity=c["divert_entity"],
         divert_export_w=_int_or(c["divert_export_w"], 500), divert_min_soc=_int_or(c["divert_min_soc"], 95), notify_full=bool(c["notify_full"]), notify_low_pct=int(c["notify_low_pct"] or 0),
@@ -581,11 +618,8 @@ def build(cfg: dict[str, Any]) -> AppSettings:
     )
 
 
-def _float_or(v: Any, default: float | None) -> float | None:
-    try:
-        return default if v in (None, "") else _finite(v)
-    except (TypeError, ValueError):
-        return default
+def _float_or(v: float | None, default: float | None) -> float | None:
+    return default if v is None else v          # (a number or None by now: _build made it so)
 
 
 def _time_or(v: Any) -> time | None:

@@ -7,6 +7,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import asyncio
+import math
 import time as _time
 import uuid
 from datetime import datetime, time, timedelta
@@ -91,9 +92,10 @@ class ApplianceMixin:
 
         def num(k: str, d: float) -> float:
             try:
-                return float(attrs.get(k, d))
+                v = float(attrs.get(k, d))
             except (TypeError, ValueError):
                 return d
+            return v if math.isfinite(v) else d          # ("nan" or "inf": as if it gave none, #653)
         value, cut = ap_delay(start, now, unit, num("min", 0.0), num("max", 24.0), num("step", 1.0))
         try:
             await asyncio.wait_for(self.hass.services.async_call(run.entity_id.split(".", 1)[0], "set_value",

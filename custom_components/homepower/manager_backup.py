@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import logging
 
+from .core.alerts import silenceable
 from .core.insights import SceneError, clean_scene
 from .core.meters import meter_from_dict, meter_label, solar_only
 from .core.sockets import clash, socket_from_dict
@@ -222,7 +223,7 @@ class BackupMixin:
                 skipped.append(f"scene {self._row_name(raw, 'name')}: {self._why(err)}")
         sup = data.get("suppressed")
         for k, v in (sup.items() if isinstance(sup, dict) else ()):     # silenced alerts: added to the ones already silenced
-            if isinstance(k, str) and k and len(k) <= 300 and isinstance(v, dict):
+            if silenceable(k) and isinstance(v, dict):
                 self.suppressed.setdefault(k, {"label": str(v.get("label") or k)[:200], "at": str(v.get("at") or "")[:40],
                                                "until": str(v.get("until") or "")[:40]})
         dis = data.get("setup_dismissed")

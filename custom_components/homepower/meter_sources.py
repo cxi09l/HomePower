@@ -9,9 +9,10 @@ from typing import TYPE_CHECKING, Any
 
 import asyncio
 import logging
+import math
 import time
 
-from .core.meter import MeterReader
+from .core.meter import _ENERGY_KWH, MeterReader, unit_key
 from .core.meters import (ANKER_METER_BLOCKS, KINDS, X1_METER_BLOCKS, MeterReading, combine, decode_anker_meter, decode_x1_meter,
                           shelly_channels, word_order)
 from .drivers.modbus import ModbusError, ModbusTcpClient, describe_failure
@@ -297,7 +298,7 @@ class EntityMeterSource:
                 continue
             unit = st.attributes.get("unit_of_measurement")
             raw[c["key"]] = self.reader.read(f"{self.cfg['meter_id']}:{c['key']}", st.state, unit, now)
-            energy = str(unit or "").strip().lower() in ("wh", "kwh", "mwh")
+            energy = unit_key(unit) in _ENERGY_KWH
             counting |= raw[c["key"]] is None and energy and _number(st.state)
             averaged |= energy and c["role"] == "grid"
             seen = getattr(st, "last_reported", None) or st.last_updated
@@ -342,6 +343,8 @@ class EntityMeterSource:
             now: float | None = float(st.state) * scale
         except (TypeError, ValueError):
             now = None
+        if now is not None and not math.isfinite(now):          # (#652)
+            now = None                      # ("nan" or "inf" as a state: no reading, never a limit to work from)
         lo, hi = _attr_float(st, "min", 0.0), _attr_float(st, "max", 0.0)
         top = hi * scale if hi > 0 else float(self.cfg.get("rated_w") or 0) or (now or 0.0)
         # never below a few % of its size: a microinverter at 0 W (a Hoymiles' absolute limit takes 0) may stop and not restart
@@ -367,7 +370,7 @@ def _attr_float(st: Any, key: str, default: float) -> float:
         v = float(st.attributes.get(key))
     except (TypeError, ValueError):
         return default
-    return v if v == v else default
+    return v if math.isfinite(v) else default
 
 
 def _number(state: Any) -> bool:

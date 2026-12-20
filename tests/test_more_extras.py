@@ -88,6 +88,8 @@ def test_drift():
     t = billcheck.drift_text({**d, "kwh_pct": 20.0, "cost_pct": -30.0}, 15, "£")
     assert "grid sensor" in t and "+20%" in t and "-30%" in t and "£17.50" in t
     assert billcheck.drift_text({"kwh_pct": None, "days": 7}, 10, "£") is None
+    t = billcheck.drift_text({**d, "kwh_pct": 0.0, "cost_pct": -150.0, "own_cost": -0.4}, 15, "£")      # a week at prices below zero
+    assert "-£0.40" in t and "£-" not in t
 
 
 # ---------------------------------------------------------------- live Octopus prices (#411)
@@ -203,6 +205,9 @@ def test_preview_text():
     t = evening.preview_text(many, now, now + timedelta(hours=24), soc=None, solar_kwh=None, cost=0, currency="£")
     assert "(and 2 more on the Plan tab)" in t and "B9" not in t and "£" not in t and "% now" not in t
     assert "Nothing planned" in evening.preview_text([], now, now + timedelta(hours=24), soc=None, solar_kwh=None, cost=None, currency="£")
+    paid = evening.preview_text([], now, now + timedelta(hours=24), soc=None, solar_kwh=None, cost=-0.5, currency="£")
+    assert "about £0.50 paid to you" in paid and "£-" not in paid
+    assert "Planned grid" not in evening.preview_text([], now, now + timedelta(hours=24), soc=None, solar_kwh=None, cost=-0.001, currency="£")
 
 
 def test_plan_cost():

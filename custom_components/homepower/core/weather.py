@@ -21,7 +21,7 @@ MAX_POINTS = 25        # the target is never raised by more than this many point
 
 def to_celsius(value: float, unit: str | None) -> float:
     u = (unit or "").upper().replace("°", "").strip()
-    return (value - 32) * 5 / 9 if u == "F" else value
+    return (value - 32) * 5 / 9 if u == "F" else value - 273.15 if u == "K" else value     # (Home Assistant has kelvin too)
 
 
 def degree_days(temp_c: float) -> float:
@@ -97,8 +97,9 @@ class ColdModel:
     def __init__(self, data: dict[str, Any] | None = None) -> None:
         d = data if isinstance(data, dict) else {}
         self.k: float | None = float(d["k"]) if isinstance(d.get("k"), (int, float)) and isfinite(d["k"]) else None     # Wh per degree-day
-        self.days: int = int(d.get("days", 0)) if isinstance(d.get("days"), (int, float)) else 0
-        self.r: float | None = float(d["r"]) if isinstance(d.get("r"), (int, float)) else None
+        # (a damaged saved figure, infinity or NaN, is no figure: never a failed start, #648)
+        self.days: int = int(d["days"]) if isinstance(d.get("days"), (int, float)) and isfinite(d["days"]) else 0
+        self.r: float | None = float(d["r"]) if isinstance(d.get("r"), (int, float)) and isfinite(d["r"]) else None
 
     def fit(self, temps: TempLog, usage_days: dict[str, Any], today: str) -> None:
         """Line through (degree-days, kWh used) for every finished day with both figures."""

@@ -57,8 +57,14 @@ def load(raw: Any) -> dict[str, Trial]:
     for did, r in (raw.items() if isinstance(raw, dict) else ()):
         try:
             t = Trial(**{k: r[k] for k in r if k in Trial.__dataclass_fields__})
-            datetime.fromisoformat(t.stage_started), datetime.fromisoformat(t.started)
-            if t.device_id == did and t.stage in STAGES + ("passed", "failed", "stopped") and isinstance(t.days, int):
+            aware = all(datetime.fromisoformat(x).tzinfo is not None for x in (t.stage_started, t.started))  # (else: fails with now)
+            # its counts whole numbers, its step a direction and its days as a trial can have (a huge one would overflow the
+            # date it ends): anything else would fail the trial's step or its view every cycle
+            counts = all(isinstance(x, int) and not isinstance(x, bool) and x >= 0 for x in (t.power_w, t.ok, t.n, t.offline))
+            parts = (t.mode in ("charge", "discharge", "") and isinstance(t.reason, str) and isinstance(t.steps, list)
+                     and all(isinstance(x, dict) for x in t.steps) and isinstance(t.hand_back, bool))
+            if (aware and counts and parts and t.device_id == did and t.stage in STAGES + ("passed", "failed", "stopped")
+                    and isinstance(t.days, int) and not isinstance(t.days, bool) and 1 <= t.days <= 60):
                 out[did] = t
         except (TypeError, ValueError, KeyError):
             continue

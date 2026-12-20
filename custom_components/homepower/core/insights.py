@@ -406,7 +406,15 @@ class GridEvents:
     KEEP = 50
 
     def __init__(self, data: list[Any] | None = None) -> None:
-        self.events: list[dict[str, Any]] = [dict(e) for e in (data or []) if isinstance(e, dict) and isinstance(e.get("start"), str) and e.get("start") and e.get("did")][-self.KEEP:]
+        def aware(v: Any) -> bool:
+            try:
+                return isinstance(v, str) and datetime.fromisoformat(v).tzinfo is not None
+            except ValueError:
+                return False
+        # times with their zone (one without, or junk, would fail sorting and comparing them with now, failing the view)
+        self.events: list[dict[str, Any]] = [dict(e) for e in (data if isinstance(data, list) else []) if isinstance(e, dict)
+                                             and aware(e.get("start")) and (e.get("end") is None or aware(e.get("end")))
+                                             and isinstance(e.get("did"), str) and e.get("did")][-self.KEEP:]
 
     def observe(self, did: str, name: str, off_grid: bool | None, now: datetime, soc: float | None) -> None:
         if off_grid is None:
@@ -434,11 +442,8 @@ class GridEvents:
         for e in self.events:
             if e.get("start", "") < cutoff_iso:
                 continue
-            try:
-                a = datetime.fromisoformat(e["start"])
-                b = datetime.fromisoformat(e["end"]) if e.get("end") else now
-            except (ValueError, TypeError):
-                continue
+            a = datetime.fromisoformat(e["start"])             # (each one read when loaded: a time with its zone)
+            b = datetime.fromisoformat(e["end"]) if e.get("end") else now
             spans.append((a, max(a, b)))
         spans.sort()
         merged: list[list[Any]] = []
@@ -647,7 +652,9 @@ class PlanLog:
             for did, r in (devs.items() if isinstance(devs, dict) and is_day(day) else ()):
                 try:
                     if all(len(r[k]) == 48 for k in ("ps", "pn", "as", "an")):
-                        self.days.setdefault(day, {})[did] = {k: [float(x) for x in r[k]] for k in ("ps", "pn", "as", "an")}
+                        rows = {k: [float(x) for x in r[k]] for k in ("ps", "pn", "as", "an")}
+                        if all(x == x and abs(x) != float("inf") for v in rows.values() for x in v):
+                            self.days.setdefault(day, {})[did] = rows     # (a NaN would fail the chart's rounding for good)
                 except (KeyError, TypeError, ValueError):
                     continue                                    # a damaged day is dropped, never fatal
 

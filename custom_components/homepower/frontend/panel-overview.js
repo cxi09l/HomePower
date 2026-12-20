@@ -121,7 +121,7 @@ export default (U) => {
       ${tile(_t("overview.batteries_online"), `${online} / ${ds.length}`, _t("overview.reading_directly_from_the_batteries"), "", "mdi:server", online < ds.length ? U.INK.warn : U.INK.ok)}
       ${this.live.savings ? tile(_t("overview.saved_today"), U.fmtMoney(esc(this.live.currency || "£"), this.live.savings.today), _t("overview.this_month_estimate", { p0: "", p1: U.fmtMoney(esc(this.live.currency || "£"), this.live.savings.month) }), Math.round((+this.live.savings.today || 0) * 100) >= 0 ? U.INK.charge : U.INK.err, "mdi:piggy-bank-outline", "", "savings") : ""}
       ${this._solarTile(tile)}
-      ${this.live.price_now != null ? tile(_t("overview.price_now"), `${esc(this.live.currency || "£")}${this.live.price_now.toFixed(3)}<small>${_t("overview.kwh")}</small>`, this._dearSub(), this.live.dear && this.live.dear.now ? U.INK.err : "", "mdi:tag-outline", "", "price") : ""}
+      ${this.live.price_now != null ? tile(_t("overview.price_now"), `${U.fmtPrice(esc(this.live.currency || "£"), this.live.price_now)}<small>${_t("overview.kwh")}</small>`, this._dearSub(), this.live.dear && this.live.dear.now ? U.INK.err : "", "mdi:tag-outline", "", "price") : ""}
     </div>`;
     const cards = ds.map((d, i) => this._batCard(d, rd[i], i)).join("");
     return `${this._alertsBanner()}${this._setupCard(false)}${this._tariffBanner()}${this._hwReportBanner()}${this._homeBattery()}${this._readinessCard()}${tiles}

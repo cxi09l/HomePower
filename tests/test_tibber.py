@@ -58,6 +58,9 @@ def test_aliases_scalers_and_odd_frames():
     r = tb.reading(tb.sml_values(frame(entry("0100010700ff", 27, 0, 0), entry("0100020700ff", 27, 0, 900))))
     assert r.power_w == -900
     assert tb.reading(tb.sml_values(frame(entry("01000f0700ff", 27, 0, 300)))).power_w == 300     # (its size only: last resort)
+    # a power far beyond any house (a scaler read wrong): no reading, the import register still read
+    r = tb.reading(tb.sml_values(frame(entry(tb.POWER, 27, 100, 5), entry(tb.PHASES[1], 27, 100, 5), entry(tb.IMPORT, 30, 0, 1000))))
+    assert r.power_w is None and r.phases_w == {} and r.import_kwh == 1.0
     unsigned_scaler = lst(octet(bytes.fromhex(tb.POWER)), NONE, NONE, num(27, 1, False), num(255, 1, False), num(50, 2, True), NONE)
     assert tb.sml_values(frame(unsigned_scaler))[tb.POWER][0] == 5.0            # (a scaler of 255 sent unsigned: -1)
     no_scaler = lst(octet(bytes.fromhex(tb.POWER)), NONE, NONE, NONE, NONE, num(7, 1, True), NONE)

@@ -104,6 +104,20 @@ CLOSE_WAIT_S = 3.0
 STALE_SKIPS = 4      # late replies to earlier requests passed over before ours (#640)
 
 
+def _abort(w: Any) -> None:
+    """Drop a connection at once. A close waits to send what is still queued, and with a battery gone quiet that never ends:
+    the socket stays open, still sending, and the battery may keep the connection and not take the fresh one HomePower opens
+    to reconnect (#685)."""
+    transport = getattr(w, "transport", None)
+    try:
+        if transport is not None:
+            transport.abort()
+        else:
+            w.close()
+    except Exception:  # noqa: BLE001 - already gone
+        pass
+
+
 class ModbusTcpClient:
     def __init__(self, host: str, port: int = 502, unit: int = 1, timeout: float = 3.0, patience: float | None = None,
                  settle: float = 0.0) -> None:
@@ -122,15 +136,22 @@ class ModbusTcpClient:
 
     async def close(self) -> None:
         self._closes += 1
-        if self._w is not None:
-            self._w.close()
+        w, self._r, self._w = self._w, None, None      # let go first: nothing uses a connection that is being closed
+        if w is not None:
+            w.close()
             try:
                 # a few seconds at most: waiting for the close to finish can hang (seen on Windows when the other end has gone),
                 # which would stall a reload or a shutdown; the connection is closed on our side either way
-                await asyncio.wait_for(self._w.wait_closed(), CLOSE_WAIT_S)
+                await asyncio.wait_for(w.wait_closed(), CLOSE_WAIT_S)
             except (OSError, asyncio.TimeoutError):
-                pass
-        self._r = self._w = None
+                _abort(w)
+            except asyncio.CancelledError:
+                _abort(w)
+                # The close's own waiter was cancelled (a close that never finished, with a battery gone quiet), not this task:
+                # passed over. Let through, it ended every later update of every battery, silently (#682)
+                task = asyncio.current_task()
+                if task is not None and task.cancelling():
+                    raise
 
     async def _txn(self, pdu: bytes) -> bytes:
         async with self._lock:
@@ -179,7 +200,7 @@ class ModbusTcpClient:
                     # Cut off mid-request (a read stopped by its time limit, an unload): its reply may still come, or be half
                     # read, so the connection is not used again; the next request starts on a fresh one (#641)
                     if self._w is not None:
-                        self._w.close()
+                        _abort(self._w)
                     self._r = self._w = None
                     raise
                 except (OSError, asyncio.TimeoutError, asyncio.IncompleteReadError) as err:

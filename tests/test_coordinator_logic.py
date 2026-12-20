@@ -72,7 +72,7 @@ def bare(manager=None):
     c.plan_log = PlanLog()
     c.pv_health = PvHealth()
     c._snap = coordinator.Snapshot()
-    c._read_fails = {}
+    c._read_fails, c._start_slow = {}, set()
     c.last_grid = 120.0
     c._log = lambda *a, **k: None
     c._set_release = lambda *a, **k: None
@@ -775,7 +775,10 @@ def test_manual_overrides_are_kept_over_a_restart_and_damaged_or_naive_ones_drop
     back = coordinator.HomePowerCoordinator._load_overrides(json.loads(json.dumps(saved)))
     assert back == c.overrides
     damaged = {"x": {"mode": "fly"}, "y": "nonsense", "z": {"mode": "hold", "until": "2026-06-01T12:00:00"},   # no time zone
-               "w": {"mode": "charge", "until": "soon"}, "v": {"mode": "charge", "power_w": "lots", "until": until.isoformat()}}
+               "w": {"mode": "charge", "until": "soon"}, "v": {"mode": "charge", "power_w": "lots", "until": until.isoformat()},
+               "u": {"mode": "charge", "power_w": -500, "until": until.isoformat()},          # out of range: never sent
+               "t": {"mode": "charge", "target_soc": 500, "until": until.isoformat()},
+               "s": {"mode": "charge", "power_w": True, "until": until.isoformat()}}
     assert coordinator.HomePowerCoordinator._load_overrides({**saved, **damaged}) == c.overrides
     assert coordinator.HomePowerCoordinator._load_overrides(None) == {} and coordinator.HomePowerCoordinator._load_overrides([1]) == {}
 
@@ -897,3 +900,63 @@ def test_a_diverted_load_that_cannot_be_switched_off_while_stopping_stays_rememb
     assert c.diverter.on and c.manager.divert_on == "switch.immersion"
     c.diverter.on = False
     asyncio.run(c._release_diverter())                              # nothing on: nothing to do
+
+
+def test_a_damaged_saved_setting_is_said_and_left_at_its_default(caplog):
+    # a hand-edited or damaged stored setting must not stop HomePower loading: it is left at its default, and said (#647)
+    import logging
+    with caplog.at_level(logging.WARNING):
+        Coord._say_damaged({"offline_after_min": "x", "import_limit_w": 4000})
+        Coord._say_damaged({"import_limit_w": 4000})
+    said = [r.getMessage() for r in caplog.records]
+    assert said == ["these saved settings cannot be used and are left at their defaults until saved again: offline_after_min"], said
+
+
+class _CancelledReader(FakeAdapter):
+    async def read(self):
+        raise asyncio.CancelledError          # a driver's own CancelledError (#682): nothing cancelled the update
+
+
+def test_a_read_ending_in_a_cancellation_of_the_drivers_own_is_a_failed_read_not_a_stopped_update():
+    # #682, seen live: the X1's read ended in a CancelledError of its own; it went through `except Exception` and ended every
+    # update, so Home Assistant showed every battery's sensors unavailable with nothing in the log
+    c = bare()
+    c.testing, c._started = set(), True
+    a = _CancelledReader(eco_cfg(), None)
+    got = asyncio.run(c._read(a))
+    assert got.online is False and "CancelledError" in c._read_fails["e"]
+
+
+def test_a_read_stopped_because_the_update_itself_is_cancelled_still_stops():
+    c = bare()
+    c.testing, c._started = set(), True
+    started = asyncio.Event()
+
+    class Slow(FakeAdapter):
+        async def read(self):
+            started.set()
+            await asyncio.sleep(3600)
+
+    async def go():
+        task = asyncio.ensure_future(c._read(Slow(eco_cfg(), None)))
+        await started.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    asyncio.run(go())
+    assert "e" not in c._read_fails
+
+
+def test_a_meter_read_ending_in_a_cancellation_of_its_own_is_a_failed_reading():
+    c = bare()
+    failures = []
+    c._log_failure = lambda *a, **k: failures.append(a)
+
+    class Src:
+        async def read(self):
+            raise asyncio.CancelledError
+
+    c.meters = [({"meter_id": "m1", "name": "Meter", "kind": "shelly_em"}, Src())]
+    c._meter_good, c.meter_readings = {}, {}
+    asyncio.run(c._read_meters())
+    assert failures and failures[0][0] == "meter m1"

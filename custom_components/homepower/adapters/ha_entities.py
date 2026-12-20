@@ -69,4 +69,4 @@ class HaEntityAdapter(DeviceAdapter):
         return value
 
 
-POWER_KEYS = ("power", "set_power", "set_power_discharge")
+POWER_KEYS = ("power", "set_power", "set_power_discharge", "storage_out", "total_in", "total_out", "solar", "solar2")

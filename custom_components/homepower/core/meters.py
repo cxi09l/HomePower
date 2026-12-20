@@ -531,11 +531,24 @@ _HEX_SERIAL = r"^[0-9a-f]{8,16}"
 _OTHER_INTEGRATIONS: tuple[dict[str, Any], ...] = (
     {"platform": "anker_solix_official", "source": "Anker SOLIX integration", "channels": (
         (re.compile(r"_primary_total_active_power$"), "CT1", "grid"), (re.compile(r"_secondary_total_active_power$"), "CT2", "solar"))},
+    # EcoFlow-Cloud's unique ids are "ecoflow-[api-]<serial>-<key>" with the key's ".", "_", "[" and "]" made "-" (#658):
+    # its developer-API devices (api-) and its app-login ones name the same figure differently
     {"platform": "ecoflow_cloud", "source": "EcoFlow-Cloud integration", "model": re.compile(r"smart.?meter", re.I), "channels": (
-        (re.compile(r"-powGetSysGrid$"), "Grid", "grid"),)},
+        (re.compile(r"-(powGetSysGrid|254-21-totalPower)$"), "Grid", "grid"),)},
     {"platform": "ecoflow_cloud", "source": "EcoFlow-Cloud integration", "model": re.compile(r"power.?stream", re.I), "channels": (
         # its two solar inputs, not its AC output: with an EcoFlow battery attached that is solar plus the battery
-        (re.compile(r"-20_1\.pv1InputWatts$"), "Solar input 1", "solar"), (re.compile(r"-20_1\.pv2InputWatts$"), "Solar input 2", "solar"))},
+        (re.compile(r"-20-1-pv1InputWatts$"), "Solar input 1", "solar"), (re.compile(r"-20-1-pv2InputWatts$"), "Solar input 2", "solar"))},
+    # Smart Home Panel 2 (developer API, its key quoted: 'wattInfo.gridWatt'), Smart Home Panel 3 and the OCEAN Smart Panel
+    # (app login): the panel sits on the grid connection (#662, #661). (The OCEAN Pro inverter's own grid figure reads about
+    # 1.8 times high, EcoFlow-Cloud says: not offered.)
+    {"platform": "ecoflow_cloud", "source": "EcoFlow-Cloud integration", "model": re.compile(r"smart.?home.?panel|ocean.?smart.?panel", re.I),
+     "channels": ((re.compile(r"-('?wattInfo-gridWatt'?|shp-grid-pwr)$"), "Grid", "grid"),)},
+    # WAVE 3, an air conditioner: what it takes from the mains, as a circuit (#663)
+    {"platform": "ecoflow_cloud", "source": "EcoFlow-Cloud integration", "model": re.compile(r"wave.?3", re.I), "channels": (
+        (re.compile(r"-pow-get-ac-in$"), "Air conditioner (AC in)", "circuit"),)},
+    # Smart Generator: its output, as a circuit (#664)
+    {"platform": "ecoflow_cloud", "source": "EcoFlow-Cloud integration", "model": re.compile(r"smart.?generator", re.I), "channels": (
+        (re.compile(r"-pd-totalPower$"), "Generator output", "circuit"),)},
     # OpenDTU (tbnobody/OpenDTU, MqttHandleHass.cpp: "<serial>_ch0_<field>") and AhoyDTU (lumapu/ahoy: "<serial hex>_ch0_P_AC"),
     # each inverter its own device; channel 0 is the AC side. OpenDTU's non-persistent absolute limit is in W.
     {"platform": "mqtt", "source": "OpenDTU / AhoyDTU (MQTT)", "channels": (

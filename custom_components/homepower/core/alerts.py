@@ -1,6 +1,8 @@
 """Debounced alert tracking: raise once when a problem persists, clear once when it ends."""
 from __future__ import annotations
 
+from typing import Any
+
 
 class AlertTracker:
     def __init__(self) -> None:
@@ -38,3 +40,9 @@ class AlertTracker:
             self._since.pop(k, None)
             self._raised.discard(k)
         return dropped
+
+
+def silenceable(key: Any) -> bool:
+    """Whether `key` can name a silenced alert: one battery's or meter's ("kind:id"), or the tariff check. A saved or restored
+    one that cannot (damaged) is dropped, rather than failing to end its snooze every cycle (#650)."""
+    return isinstance(key, str) and 0 < len(key) <= 300 and (":" in key or key == "tariffdrift")

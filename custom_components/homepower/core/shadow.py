@@ -30,9 +30,11 @@ class ShadowLog:
         for day, devs in (src.get("days") or {}).items() if isinstance(src.get("days"), dict) else ():
             for did, r in (devs.items() if isinstance(devs, dict) and is_day(day) else ()):
                 try:
-                    self.days.setdefault(day, {})[did] = {k: float(r[k]) for k in ("c", "e", "s")}
+                    row = {k: float(r[k]) for k in ("c", "e", "s")}
                 except (KeyError, TypeError, ValueError):
                     continue                                            # a damaged day is dropped, never fatal
+                if all(abs(v) < float("inf") for v in row.values()):     # ("nan" or "inf": the view's sums would be NaN)
+                    self.days.setdefault(day, {})[did] = row
         for did, v in (src.get("offset") or {}).items() if isinstance(src.get("offset"), dict) else ():
             if isinstance(v, (int, float)) and v == v and abs(v) != float("inf"):
                 self.offset[did] = float(v)

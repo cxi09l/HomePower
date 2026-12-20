@@ -13,6 +13,7 @@ from homeassistant.util import dt as dt_util
 
 from .adapters.base import DeviceAdapter
 from .const import DOMAIN
+from .core.meter import _ENERGY_KWH, unit_key
 from .core.meters import meter_label, solar_only
 from .core.models import Actual
 from .core.anker_x1_map import X1_ALARMS
@@ -20,6 +21,7 @@ from .core.alarm_help import FAULT, with_help
 from .core.rates import RateTable
 from .core.sanity import CHARGING_W, grid_sign_mismatch, judge_grid_sources, mirror_images, offline_hint, readings_disagree, reverse_fix
 from .core.reconcile import Decision
+from .core.serde import ValidationError
 from .coord_base import (_LOGGER, OFFLINE_ALERT_AFTER_S, PROTECT_ALERT_AFTER_S, UNCONFIRMED_ALERT_AFTER, ACTION_PAUSE, ACTION_HAND_BACK, ACTION_SNOOZE, ACTION_BACKUP, ACTION_HOLD, REPAIR_KINDS, repair_id)
 from .drivers.local_http import err_words
 
@@ -529,7 +531,10 @@ class AlertsMixin:
             except ValueError:
                 done = True                     # a damaged time: the snooze ends rather than lasting for ever
             if done:
-                await self.manager.suppress_alert(key, False)
+                try:
+                    await self.manager.suppress_alert(key, False)
+                except ValidationError:          # one that cannot be ended (damaged): dropped, the others still end (#650)
+                    self.manager.suppressed.pop(key, None)
 
     async def _check_alerts(self, now_s: float, adapters: list[DeviceAdapter]) -> None:
         try:
@@ -660,8 +665,7 @@ class AlertsMixin:
         minutes, and comparing it with a battery's or meter's reading of the moment would find differences that are not there."""
         ent = str(getattr(self, "grid_source", "") or "")
         st = self.hass.states.get(ent) if ent else None
-        unit = str((st.attributes.get("unit_of_measurement") if st is not None else "") or "").strip().lower()
-        return unit in ("wh", "kwh", "mwh")
+        return unit_key(st.attributes.get("unit_of_measurement") if st is not None else "") in _ENERGY_KWH
 
     def _sample_grid_sources(self, now_s: float, found: dict[str, tuple[str, float]]) -> None:
         """An hour of the whole-house grid readings side by side, one sample every 30 s (Diagnostics: which one is right)."""

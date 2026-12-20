@@ -14,6 +14,16 @@ def test_power_units():
     assert m.read("g", "unavailable", "W", 0) is None
 
 
+def test_milli_units_are_not_read_as_mega():
+    from core.billcheck import kwh_from
+    from core.meter import unit_key
+    m = MeterReader()
+    assert m.read("p", "2500", "mW", 0) == 2.5 and m.read("p", "0.002", "MW", 0) == 2000     # a milliwatt plug, a megawatt
+    assert m.read("c", "1000000", "mWh", 0) is None and round(m.read("c", "1000010", "mWh", 36)) == 1   # 10 mWh in 36 s: 1 W
+    assert unit_key(" kW ") == "kw" and unit_key("MWh") == "mwh" and unit_key(None) == ""
+    assert kwh_from("5000", "mWh") == 0.005 and kwh_from("2", "MWh") == 2000
+
+
 def test_energy_counter_becomes_power():
     m = MeterReader()
     assert m.read("g", "100.000", "kWh", 0) is None          # first sight

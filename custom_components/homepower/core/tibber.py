@@ -18,6 +18,7 @@ STALE_S = 30.0
 NEW_URLS_FROM = 1794        # firmware from this build serves node_data.json
 PASSWORD_RX = re.compile(r"^[A-Za-z0-9]{4}-[A-Za-z0-9]{4}$")
 MAX_DEPTH = 16              # a real frame nests a handful of lists: deeper is not one
+MAX_W = 200_000.0           # a power beyond this is a misread (a scaler read wrong), not a house: no reading, as with Glow
 _START = b"\x1b\x1b\x1b\x1b\x01\x01\x01\x01"
 _END = b"\x1b\x1b\x1b\x1b\x1a"
 
@@ -124,13 +125,17 @@ def reading(values: dict[str, tuple[float, int | None]]) -> TibberReading:
     def get(*keys: str) -> float | None:
         return next((values[k][0] for k in keys if k in values), None)
 
+    def watts(*keys: str) -> float | None:
+        v = get(*keys)
+        return v if v is not None and abs(v) <= MAX_W else None
+
     imp, exp = get(IMPORT), get(EXPORT)
-    power = get(POWER)
-    if power is None and (drawn := get(*IMPORT_W)) is not None:
-        power = drawn - (get(*EXPORT_W) or 0.0)       # a meter giving the two directions apart: fed in reads below 0
-    r = TibberReading(power_w=power if power is not None else get(*POWER_ALIASES), import_kwh=imp / 1000.0 if imp is not None else None,
+    power = watts(POWER)
+    if power is None and (drawn := watts(*IMPORT_W)) is not None:
+        power = drawn - (watts(*EXPORT_W) or 0.0)       # a meter giving the two directions apart: fed in reads below 0
+    r = TibberReading(power_w=power if power is not None else watts(*POWER_ALIASES), import_kwh=imp / 1000.0 if imp is not None else None,
                       export_kwh=exp / 1000.0 if exp is not None else None,
-                      phases_w={n: v for n, k in PHASES.items() if (v := get(k)) is not None})
+                      phases_w={n: v for n, k in PHASES.items() if (v := watts(k)) is not None})
     if r.power_w is None and r.import_kwh is None:
         raise TibberError("the meter's frame has neither its power nor its register in it")
     return r

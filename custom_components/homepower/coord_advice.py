@@ -19,6 +19,7 @@ from homeassistant.util import dt as dt_util
 
 from .core.advice import (FrostLog, HouseNights, LossLog, PeakImport, PowerEff, RunLog, calendar_spans, frost_floor_pct, import_cause,
                           max_gust, night_low, night_of, outage_window, peak_text, sized_target, storm_from_number, yearly_cost)
+from .core.meter import unit_key
 from .core.models import Actual
 from .core.rates import RateTable, to_main_units
 from .core.weather import to_celsius
@@ -40,8 +41,8 @@ WEATHER_EVERY_S = 3600       # the forecast for gusts and the night's low is ask
 FROST_GUESS_H = 6            # with no cold night recorded yet, a heater's power is assumed to run this long
 SOLAR_FORECASTS = ("forecast_solar", "solcast_solar", "open_meteo_solar_forecast")
 NOT_PHONES = ("notify", "persistent_notification", "send_message")
-POWER_UNITS = {"w": 1.0, "kw": 1000.0}
-ENERGY_UNITS = {"wh": 0.001, "kwh": 1.0, "mwh": 1000.0}
+POWER_UNITS = {"w": 1.0, "kw": 1000.0, "milliw": 0.001}             # (keys as core/meter.unit_key gives them)
+ENERGY_UNITS = {"wh": 0.001, "kwh": 1.0, "mwh": 1000.0, "milliwh": 1e-6}
 
 
 class AdviceMixin:
@@ -167,7 +168,7 @@ class AdviceMixin:
         self.appliance_runs.keep_only(set(ents))      # a sensor taken off the list: its runs go
         for ent in ents:
             st = self.hass.states.get(ent)
-            unit = str((st.attributes.get("unit_of_measurement") if st is not None else "") or "").strip().lower()
+            unit = unit_key(st.attributes.get("unit_of_measurement") if st is not None else "")
             try:
                 v = _real(st.state) if st is not None else None
             except (TypeError, ValueError):
@@ -184,7 +185,7 @@ class AdviceMixin:
         if st is None:
             return None
         if s.frost_entity.startswith("sensor."):
-            unit = str(st.attributes.get("unit_of_measurement") or "w").strip().lower()
+            unit = unit_key(st.attributes.get("unit_of_measurement") or "w")
             try:
                 return max(0.0, _real(st.state) * POWER_UNITS.get(unit, 1.0))
             except (TypeError, ValueError):

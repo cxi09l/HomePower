@@ -144,6 +144,9 @@ def test_weather_functions_never_raise_on_odd_input():
     assert m.k is None
     assert cold_extra_wh(800, -5, 3) >= 0 and boost_points(float("inf"), 10000) == 25 and boost_points(float("nan"), 10000) == 0 and boost_points(5, 0) == 0
     assert cold_extra_wh(float("nan"), -5, 3) == 0 and ColdModel({"k": float("nan")}).k is None
+    for bad in (float("inf"), float("nan")):            # a damaged saved model: no figures, never a failed start (#648)
+        m = ColdModel({"k": 12.0, "days": bad, "r": bad})
+        assert m.days == 0 and m.r is None and m.k == 12.0
     assert pick_tomorrow([{"datetime": "2026-11-11T00:00:00+00:00", "temperature": float("nan")}], datetime(2026, 11, 11).date(), UTC) is None
     assert window_drift(time(0), time(7), time(0, 30), time(7, 30)) is None and cycling_margin(0.1, 0.0, 0.0)["efficiency_pct"] == 5.0
 

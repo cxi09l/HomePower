@@ -33,13 +33,14 @@ from .core.weather import ColdModel, TempLog
 from .core.sanity import ChargeWatch, CommandBudget, RateLearner, next_unconfirmed
 from .core.reconcile import Decision, decide, materially_different
 from .core.schedule import ScheduleEntry
-from .core.settings import AppSettings, build as build_settings
+from .core.settings import AppSettings, build as build_settings, damaged as damaged_settings
 from .core.solar_forecast import SolarForecastLog
 from .coord_base import (  # noqa: F401 - shared names, also re-exported from coordinator.py
     _LOGGER, READ_TIMEOUT_S, HANDBACK_TIMEOUT_S, APPLY_TIMEOUT_S, PERSIST_EVERY_S, TARIFF_REFRESH_S,
     TARIFF_HISTORY_DAYS, FORECAST_PLATFORMS, GLOW_DOMAIN, KEEPALIVE_EVERY_S, OFFLINE_ALERT_AFTER_S, PROTECT_ALERT_AFTER_S,
     UNCONFIRMED_ALERT_AFTER, GRID_SLOW_AFTER_S, GRID_STALE_AFTER_S, ACTION_PAUSE, ACTION_HAND_BACK, FORCING_REASONS,
     REPAIR_KINDS, repair_id, DeviceStatus, x1_limits_take, x1_limits_keep, Snapshot, _PRIVATE_KEY, _real, MONEY_SAVED, MONEY_EXPORT,
+    _cancelling,
 )
 from .coord_prices import PricesMixin
 from .coord_alerts import AlertsMixin
@@ -73,6 +74,7 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
         self.manager = manager
         self.adapters, self.schedules, self.goals = adapters, schedules, goals
         self.settings: AppSettings = build_settings({**config_entry.data, **config_entry.options})
+        self._say_damaged({**config_entry.data, **config_entry.options})
         manager.set_live(self.settings.ecoflow_live)
         self.overrides: dict[str, tuple[Desired, datetime]] = self._load_overrides(getattr(manager, "overrides_data", None))   # manual "charge now" etc.: kept over a restart
         self.testing: set[str] = set()                              # batteries under a control test
@@ -140,6 +142,7 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
         self._started = False
         self._began = _time.monotonic()   # a battery not read since start-up counts its failed reads from here
         self._read_fails: dict[str, str] = {}   # why a battery's read last ended in an error or ran out of time (_read)
+        self._start_slow: set[str] = set()        # batteries whose first read after the start ran out of time: said at info (#646)
         self.rate_learner = RateLearner(manager.charge_rates)   # real charge rate of batteries that pick their own
         self.budget = CommandBudget()                       # daily cap on commands to cloud batteries
         self.charge_watch = ChargeWatch()                    # told to charge but nothing happens
@@ -253,10 +256,17 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
             self._retry_handback.discard(did)
         self.manager.on_forced_change(set(self._forced_ids))
 
+    @staticmethod
+    def _say_damaged(cfg: dict[str, Any]) -> None:
+        """A stored setting that cannot be used: left at its default, and said (#647)."""
+        if bad := damaged_settings(cfg):
+            _LOGGER.warning("these saved settings cannot be used and are left at their defaults until saved again: %s", ", ".join(bad))
+
     def apply_settings(self, cfg: dict[str, Any]) -> None:
         """Apply changed global settings in place (no integration reload)."""
         was, cal, region = self.settings.voice, self.settings.outage_calendar, self.settings.octopus_region
         self.settings = build_settings(cfg)
+        self._say_damaged(cfg)
         if self.settings.outage_calendar != cal:
             self._advice_weather_at = -1e18          # another calendar of power cuts: read at the next cycle, not in an hour
         if self.settings.octopus_region != region:
@@ -362,14 +372,19 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
         """Overrides saved before a restart; one that has run out, or is damaged, is dropped (the next cycle drops expired ones)."""
         out: dict[str, tuple[Desired, datetime]] = {}
 
-        def num(v: Any) -> int | None:
-            return None if v is None or isinstance(v, bool) else int(v)
+        def num(v: Any, top: int) -> int | None:
+            # (a damaged save: a power below 0 or beyond any battery, a target outside 0-100%, is dropped rather than sent)
+            if v is None:
+                return None
+            if isinstance(v, bool) or not 0 <= int(v) <= top:
+                raise ValueError("out of range")
+            return int(v)
         for did, o in (raw or {}).items() if isinstance(raw, dict) else ():
             try:
                 until = datetime.fromisoformat(str(o["until"]))
                 if until is None or until.tzinfo is None:
                     continue
-                out[str(did)] = (Desired(Mode(o["mode"]), num(o.get("power_w")), num(o.get("target_soc"))), until)
+                out[str(did)] = (Desired(Mode(o["mode"]), num(o.get("power_w"), 1_000_000), num(o.get("target_soc"), 100)), until)
             except (KeyError, TypeError, ValueError, OverflowError):
                 continue
         return out
@@ -434,15 +449,28 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
         did = a.config.device_id
         try:
             got = self._finite(await asyncio.wait_for(a.read(), READ_TIMEOUT_S))
-        except Exception as err:  # noqa: BLE001 - one device must not stop the others
+        except (Exception, asyncio.CancelledError) as err:  # noqa: BLE001 - one device must not stop the others
+            if isinstance(err, asyncio.CancelledError) and _cancelling():
+                raise                   # this update itself is being stopped (an unload): not the battery's failure
+            # A CancelledError of a driver's own (not this task's) is a failed read too: let through, it ended every update of
+            # every battery, and Home Assistant shows them all unavailable without a word in the log (#682).
             # Said in the log (once for each reason) and on the battery's Details, not only at debug level: a read that never
             # ends, or ends in an error of HomePower's own, otherwise leaves a battery shown offline with no reason anywhere.
             why = (f"reading it took longer than {READ_TIMEOUT_S} s, so it was stopped" if isinstance(err, asyncio.TimeoutError)
                    else f"HomePower could not read it ({type(err).__name__}: {str(err)[:200]})")
-            if self._read_fails.get(did) != why:
-                _LOGGER.warning("%s: %s", did, why, exc_info=not isinstance(err, asyncio.TimeoutError))
+            if self._read_fails.get(did) != why or did in self._start_slow:
+                if not self._started and isinstance(err, asyncio.TimeoutError):
+                    # the first read after a start, while Home Assistant is still starting everything else: often slow for every
+                    # battery at once (seen live), and the start's own note says which have answered since. Still failing on
+                    # the next read: a warning then (#646)
+                    self._start_slow.add(did)
+                    _LOGGER.info("%s: %s (the first read after a start)", did, why)
+                else:
+                    self._start_slow.discard(did)
+                    _LOGGER.warning("%s: %s", did, why, exc_info=not isinstance(err, asyncio.TimeoutError))
             self._read_fails[did] = why
             return Actual(online=False)
+        self._start_slow.discard(did)
         if self._read_fails.pop(did, None) is not None:
             _LOGGER.info("%s: can be read again", did)
         return got

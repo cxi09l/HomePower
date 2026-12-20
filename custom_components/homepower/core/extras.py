@@ -12,6 +12,7 @@
 Everything here only records and works out figures; the coordinator decides what to show, send or do with them."""
 from __future__ import annotations
 
+import math
 from datetime import date, time, timedelta
 from typing import Any
 
@@ -248,5 +249,6 @@ def divert_power(current: float | None, export_w: float, lo: float, hi: float, s
     base = lo if current is None else min(hi, max(lo, current))
     want = min(hi, max(lo, base + export_w))
     if step and step > 0:
-        want = min(hi, max(lo, lo + round((want - lo) / step) * step))
+        # rounded down: rounded to the nearest, 60 W spare on a 100 W step took 100 W and imported the other 40 for good
+        want = min(hi, max(lo, lo + math.floor((want - lo) / step + 1e-9) * step))
     return None if current is not None and abs(want - current) < max(step or 0.0, 1.0) else want

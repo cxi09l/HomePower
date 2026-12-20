@@ -326,6 +326,10 @@ async def main():
     hass.states.async_set("input_number.diverter", "unknown", {"min": "x", "max": 3000})
     await coord._divert_power(5500.0, True, -500.0)                   # a range that does not read: left alone
     await hass.async_block_till_done()
+    for bad in ({"min": "nan", "max": 3000}, {"min": 0, "max": "inf"}, {"min": 0, "max": 3000, "step": "inf"}):
+        hass.states.async_set("input_number.diverter", "unknown", bad)
+        await coord._divert_power(5500.0, True, -500.0)               # nan or inf in its range: left alone too (#653)
+        await hass.async_block_till_done()
     hass.states.async_set("input_number.diverter", "unknown", {"min": 0, "max": 3000})
     await coord._divert_power(5600.0, True, -500.0)                   # its value unknown: from the bottom, no step
     await hass.async_block_till_done()

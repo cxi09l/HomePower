@@ -120,6 +120,15 @@ async def main():
     del coord.meter_readings["sub2"]
     rep = json.dumps(coord._meters_for_report())
     assert "sensor." not in rep and "house_w" in rep, rep                   # the bug report names no sensor
+    keep = coord.meter_readings[m_id := coord.meters[0][0]["meter_id"]]
+    coord.meter_readings[m_id] = MeterReading(online=True, info={"model": "OpenDTU", "inverters": ["Roof", "116180001234"], "serial": "116180001234"})
+    rep = json.dumps(coord._meters_for_report())
+    assert "116180001234" not in rep and '"inverters": 2' in rep, rep      # an unnamed inverter is named by its serial: counted, not listed (#657)
+    coord.meter_readings[m_id] = MeterReading(online=True, info={"model": "OpenDTU", "inverters": ["116180001234", "116180005678"],
+                                                                 "serial": "116180001234, 116180005678"})
+    shown = json.dumps(coord.scrub(coord.view(), strict=True), default=str)
+    assert "11618000" not in shown, shown[:300]                             # the diagnostics download: each serial hidden on its own
+    coord.meter_readings[m_id] = keep
     print("readings : house", m["house_w"], "W (grid still from", coord.grid_source + ")", "| circuits", v["sockets"][OVEN]["w"], v["sockets"][LIGHTS]["w"])
 
     # a meter that reads the grid but disagrees with the grid sensor: the alert says it may be the house's or a circuit

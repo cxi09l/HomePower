@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, cast
 
+import math
 from datetime import datetime, timedelta
 
 from homeassistant.util import dt as dt_util
@@ -275,6 +276,8 @@ class ExtrasMixin:
             step = float(a["step"]) if a.get("step") is not None else None
         except (TypeError, ValueError):
             return
+        if not all(math.isfinite(x) for x in (lo, hi, step or 0.0)):
+            return                                           # a range of nan or inf: nothing sensible to send it (#653)
         try:
             cur: float | None = _real(st.state)
         except (TypeError, ValueError):

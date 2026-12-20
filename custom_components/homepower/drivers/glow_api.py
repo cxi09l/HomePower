@@ -139,9 +139,10 @@ def _parse_single_reading(payload: Any) -> CurrentReading | None:
         return None
     data = payload.get("data") or []
     entry = data[0] if isinstance(data, list) and data else None
-    if not isinstance(entry, (list, tuple)) or len(entry) < 2 or entry[1] is None:
+    # (JSON's NaN and Infinity read as numbers: no reading, never a sensor showing nan)
+    if not isinstance(entry, (list, tuple)) or len(entry) < 2 or (value := _as_float(entry[1])) is None or (at := _stamp(entry[0])) is None:
         return None
-    return CurrentReading(timestamp=datetime.fromtimestamp(entry[0], tz=UTC), value=float(entry[1]),
+    return CurrentReading(timestamp=at, value=value,
                           units=payload.get("units") if isinstance(payload.get("units"), str) else None)
 
 
@@ -161,6 +162,17 @@ def _parse_iso_datetime(value: Any) -> datetime | None:
     except ValueError:
         return None
     return when if when.tzinfo is not None else when.replace(tzinfo=UTC)
+
+
+def _stamp(ts: Any) -> datetime | None:
+    """A Unix time from the API as a UTC time; None for anything else (text, true/false, NaN, or out of range: those raise
+    OverflowError or OSError, which nothing above would catch)."""
+    if not isinstance(ts, (int, float)) or isinstance(ts, bool):
+        return None
+    try:
+        return datetime.fromtimestamp(ts, tz=UTC)
+    except (OverflowError, OSError, ValueError):
+        return None
 
 
 def _as_float(value: Any) -> float | None:
@@ -215,8 +227,8 @@ class GlowApiClient:
             return False
         self._token = str(data["token"])
         exp = data.get("exp")
-        self._token_expiry = (datetime.fromtimestamp(exp, tz=UTC) if isinstance(exp, (int, float)) and exp > 0
-                              else datetime.now(UTC) + TOKEN_LIFETIME_FALLBACK)
+        at = _stamp(exp) if isinstance(exp, (int, float)) and exp > 0 else None
+        self._token_expiry = at or datetime.now(UTC) + TOKEN_LIFETIME_FALLBACK
         return True
 
     async def _authenticate(self) -> None:
@@ -301,8 +313,9 @@ class GlowApiClient:
         params = {"from": _utc_string(t_from), "to": _utc_string(t_to), "period": period, "offset": "0", "function": func, "nulls": "1"}
         payload = await self._request(f"resource/{resource_id}/readings", params)
         data = payload.get("data") if isinstance(payload, dict) else None
-        return [(datetime.fromtimestamp(e[0], tz=UTC), float(e[1])) for e in (data if isinstance(data, list) else [])
-                if isinstance(e, (list, tuple)) and len(e) >= 2 and isinstance(e[1], (int, float)) and not isinstance(e[1], bool)]
+        return [(at, float(e[1])) for e in (data if isinstance(data, list) else [])
+                if isinstance(e, (list, tuple)) and len(e) >= 2 and isinstance(e[1], (int, float)) and not isinstance(e[1], bool)
+                and _as_float(e[1]) is not None and (at := _stamp(e[0])) is not None]
 
     async def catchup(self, resource_id: str) -> Any:
         """Ask Hildebrand to fetch the newest readings from the DCC."""
@@ -344,7 +357,7 @@ class GlowApiClient:
         payload = await self._request(path)
         data = payload.get("data") if isinstance(payload, dict) else None
         ts = data.get(key) if isinstance(data, dict) else None
-        return datetime.fromtimestamp(ts, tz=UTC) if isinstance(ts, (int, float)) and not isinstance(ts, bool) else None
+        return _stamp(ts)
 
     async def get_last_time(self, resource_id: str) -> datetime | None:
         return await self._get_timestamp(f"resource/{resource_id}/last-time", "lastTs")
@@ -389,4 +402,4 @@ class GlowApiClient:
         if not isinstance(payload, dict) or not payload.get("found"):
             return None
         ts = payload.get("value")
-        return datetime.fromtimestamp(ts, tz=UTC) if isinstance(ts, (int, float)) and not isinstance(ts, bool) and ts else None
+        return _stamp(ts) if ts else None

@@ -16,7 +16,7 @@ MAX_RISE_COST = 100.0
 WINDOW_DAYS = 7             # the drift is judged over this many whole days ...
 MIN_DAYS = 5                # ... once at least this many of them have both figures
 RESET_BY_H = 3              # a daily total may start again this late after midnight (its supplier's data arriving late)
-KWH_UNITS = {"kwh": 1.0, "wh": 0.001, "mwh": 1000.0}
+KWH_UNITS = {"kwh": 1.0, "wh": 0.001, "mwh": 1000.0, "milliwh": 1e-6}     # (keys as core/meter.unit_key gives them)
 PENCE_UNITS = ("p", "gbx", "pence", "c", "ct", "cent", "cents", "¢", "öre", "ore", "øre")   # (as price sensors' units are read, core/rates.unit_kind, #446)
 
 
@@ -28,7 +28,8 @@ def kwh_from(value: Any, unit: Any) -> float | None:
         return None
     if v != v or v in (float("inf"), float("-inf")) or v < 0:
         return None
-    u = str(unit or "kWh").strip().lower()
+    from .meter import unit_key
+    u = unit_key(unit or "kWh")
     return v * KWH_UNITS[u] if u in KWH_UNITS else None
 
 
@@ -148,7 +149,8 @@ def drift_text(d: dict[str, Any], limit_pct: float, currency: str) -> str | None
                      f"{d['sup_kwh']:g} kWh ({d['kwh_pct']:+g}%). Check the grid sensor in Settings (and its 'invert' option): "
                      "every saving is worked out from it.")
     if d.get("cost_pct") is not None and abs(d["cost_pct"]) > limit_pct:
-        parts.append(f"At the prices in Settings that import cost {currency}{d['own_cost']:.2f}, the supplier's figure is "
-                     f"{currency}{d['sup_cost']:.2f} ({d['cost_pct']:+g}%). Check the prices, cheap hours and standing charge "
+        from .monthly import money          # (a week of prices below zero: -£0.40, never £-0.40)
+        parts.append(f"At the prices in Settings that import cost {money(d['own_cost'], currency)}, the supplier's figure is "
+                     f"{money(d['sup_cost'], currency)} ({d['cost_pct']:+g}%). Check the prices, cheap hours and standing charge "
                      "in Settings against your bill.")
     return " ".join(parts) or None

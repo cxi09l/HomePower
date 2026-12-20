@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from datetime import datetime
 
-from .core.meter import MeterReader
+from .core.meter import _ENERGY_KWH, MeterReader, unit_key
 from .core.meters import MeterReading, all_sockets
 from .core.models import backup_port_w
 from .core.sockets import NOISE_W, STALE_S, SocketLog, branches, port_estimates, socket_watts
@@ -107,7 +107,7 @@ class CoordSocketsMixin:
                 raw = self._socket_reader.read(f"sock:{sid}", st.state, st.attributes.get("unit_of_measurement"), now_m)
                 seen = getattr(st, "last_reported", None) or st.last_updated
                 age = max(0.0, (now_u - seen).total_seconds())
-                counter = str(st.attributes.get("unit_of_measurement") or "").strip().lower() in ("wh", "kwh", "mwh")
+                counter = unit_key(st.attributes.get("unit_of_measurement")) in _ENERGY_KWH
                 # a counter only ever goes up, so what is worked out from it is never the wrong way round: Reverse is for power
                 w, err = socket_watts(raw, bool(s.get("invert")) and not counter)
                 if raw is None and err is None:

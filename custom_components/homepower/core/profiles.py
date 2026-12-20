@@ -12,7 +12,7 @@ protocols (register map / API) that the devices speak.
   zendure, sessy, indevolt, homewizard_battery
                   batteries over their own local HTTP APIs
   hoymiles        Hoymiles micro-storage over the S-Miles MQTT service, through Home Assistant's MQTT
-  tesla_powerwall, anker_solix_cloud, goodwe_entities, zendure_ha
+  tesla_powerwall, anker_solix_cloud, goodwe_entities, zendure_ha, ecoflow_cloud_entities
                   batteries through another Home Assistant integration's entities, each with a strategy of its own
   entities        Advanced: any other battery, via Home Assistant entities you choose
 
@@ -234,6 +234,26 @@ DRIVERS: dict[str, dict[str, Any]] = {
         "setup_help": ("Set up the community Anker Solix integration (thomluther/ha-anker-solix) first, then pick its usage mode "
                        "and output preset entities here. Its readings come through Anker's cloud, about once a minute."),
     },
+    "ecoflow_cloud_entities": {
+        "modes": [A], "power_control": False, "form": "entities", "strategy": "ecoflow_cloud", "connection": [],
+        "entities": [
+            # the whole unit's level ("Battery Level", a Smart Home Panel's "Combined Battery Level"), never one pack's: not the main
+            # pack alone, an extra battery ("Slave 1 Battery Level", given its own sensors in EcoFlow-Cloud 1.9) or a precise copy
+            _f("soc", "Battery level (%)", ["sensor"], True,
+               r"^(?!.*(main|slave.?\d*|extra).?battery.?level)(?!.*battery.?level.?.?.?(soc|precise)\b).*battery.?level"),
+            _f("power", "Battery power (W, + charging; optional)", ["sensor"], False, r"battery.?power"),
+            _f("storage_out", "Storage output power (W, + discharging; optional)", ["sensor"], False, r"storage.?output"),
+            _f("total_in", "Total in power (optional)", ["sensor"], False, r"total.?in.?power"),
+            _f("total_out", "Total out power (optional)", ["sensor"], False, r"total.?out.?power"),
+            _f("solar", "Solar power (optional)", ["sensor"], False, r"total.?solar|solar.?in.?power|solar.?\(?1\)?.?in.?power|solar.?high"),
+            _f("solar2", "Second solar input (optional)", ["sensor"], False,
+               r"solar.?low|solar.?\(?2\)?.?in.?power|solar.?input.?power.?.?.?mppt.?2"),
+        ],
+        "mode_map": [],
+        "setup_help": ("Set up the EcoFlow-Cloud integration (tolwi/hassio-ecoflow-cloud) first, then choose the device under "
+                       "Auto-fill. HomePower only reads it: nothing is sent to it, and it keeps running its own way. Give the "
+                       "battery power where it has one; otherwise HomePower works it out from the total in and out power."),
+    },
     "goodwe_entities": {
         "modes": ALL_MODES, "form": "entities", "strategy": "goodwe", "connection": [],
         "entities": [
@@ -335,6 +355,9 @@ _ANKER = ("Connects directly over Modbus TCP. Control uses the device's third-pa
 _EF = ("Uses EcoFlow's developer API. Auto = the battery's own settings, exactly as they were before HomePower changed them; Hold = backup reserve raised to the current charge level so the battery will "
        "not discharge (solar can still charge it); Charge = backup reserve raised to the target so it charges from the grid at its own "
        "rate (the power cannot be set, and it is not tested on hardware yet). Force discharge is not available.")
+_EFC = ("Reads it through the EcoFlow-Cloud integration's entities: its charge level, battery power and solar, for the house "
+        "figures, plans and reports. Monitor only: HomePower never sends it anything, so it keeps running on its own settings. "
+        "Not verified on hardware by HomePower yet.")
 
 
 def _p(pid: str, vendor: str, label: str, driver: str, notes: str = "", **extra: Any) -> dict[str, Any]:
@@ -417,6 +440,19 @@ PROFILES: list[dict[str, Any]] = [
     _p("solax_hybrid", "SolaX", "SolaX hybrid (X1 / X3 Hybrid G4, Gen5)", "solax",
        "Talks to the inverter over Modbus TCP and steers the battery with Remote Control mode in watts, which ends by itself 3 "
        "minutes after the last command. Not verified on hardware by HomePower yet: run Test control first."),
+    _p("ecoflow_cloud_delta_pro_3", "EcoFlow", "EcoFlow DELTA Pro 3 (through EcoFlow-Cloud, monitor only)", "ecoflow_cloud_entities",
+       _EFC + " Its battery power is worked out from its Total In and Total Out Power; give both solar inputs."),
+    _p("ecoflow_cloud_delta", "EcoFlow", "EcoFlow DELTA 2 / DELTA 3 (through EcoFlow-Cloud, monitor only)", "ecoflow_cloud_entities",
+       _EFC + " For the DELTA 2, 2 Max, DELTA 3, 3 Plus, 3 Classic, 3 1500, 3 1000 Air and 3 Max Plus. Its battery power is worked "
+       "out from its Total In and Total Out Power; on a DELTA 2 Max or DELTA 3 Plus give its second solar input too."),
+    _p("ecoflow_cloud_river", "EcoFlow", "EcoFlow RIVER 2 / RIVER 3 (through EcoFlow-Cloud, monitor only)", "ecoflow_cloud_entities",
+       _EFC + " Its battery power is worked out from its Total In and Total Out Power."),
+    _p("ecoflow_cloud_ocean_pro", "EcoFlow", "EcoFlow OCEAN Pro (through EcoFlow-Cloud, monitor only)", "ecoflow_cloud_entities",
+       _EFC + " Pick the OCEAN Pro inverter's Battery Power and Total Solar. Its Smart Panel's grid power is offered on the Meters tab."),
+    _p("ecoflow_cloud_smart_home_panel", "EcoFlow", "EcoFlow Smart Home Panel 2 / 3 batteries (through EcoFlow-Cloud, monitor only)",
+       "ecoflow_cloud_entities",
+       _EFC + " The panel's batteries as one: their combined level and, on a Smart Home Panel 3, its Storage Output Power. "
+       "The panel's grid power is offered on the Meters tab."),
     _p("goodwe", "GoodWe", "GoodWe ET / EH / BT / BH hybrid (through the GoodWe integration)", "goodwe_entities",
        "Drives Home Assistant's own GoodWe integration: eco charge and eco discharge with the power as a percentage of the "
        "inverter's, general mode on Auto. Not verified on hardware by HomePower yet: run Test control first."),

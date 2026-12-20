@@ -54,8 +54,10 @@ def preview_text(events: list[PlanEvent], now: datetime, until: datetime, *, soc
         parts.append(f"(and {len(own) - MAX_ITEMS} more on the Plan tab)")
     if not own:
         parts.append("Nothing planned for the batteries: they run on their own settings.")
-    if cost is not None and cost > 0:
+    if cost is not None and cost >= 0.005:
         parts.append(f"Planned grid charging: about {currency}{cost:.2f}.")
+    elif cost is not None and cost <= -0.005:      # prices below zero: the charging is paid for, said so (never "£-0.50")
+        parts.append(f"Planned grid charging: about {currency}{-cost:.2f} paid to you, the prices being below zero.")
     if solar_kwh is not None:
         parts.append(f"Solar forecast for tomorrow: about {solar_kwh:.1f} kWh.")
     return " ".join(parts)

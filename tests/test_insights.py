@@ -495,6 +495,9 @@ def test_plan_log_survives_a_save_and_ignores_damaged_days():
     log.add(t, "e", 100.0, 90.0)
     again = PlanLog({**log.dump(), "2026-03-02": {"e": {"ps": [1]}}})       # a damaged day alongside a good one
     assert "2026-03-02" not in again.days and again.days["2026-03-01"]["e"]["ps"][24] == 100.0
+    nan = {k: ["nan" if k == "as" else 0] * 48 for k in ("ps", "pn", "as", "an")}
+    worse = PlanLog({**log.dump(), "2026-03-01": {**log.dump()["2026-03-01"], "f": nan}})   # NaN/inf: dropped, never a failed view
+    assert "f" not in worse.days["2026-03-01"] and worse.view("e", t)["rows"]
 
 
 def test_plan_chart_rows_stay_evenly_spaced_when_the_clocks_change():

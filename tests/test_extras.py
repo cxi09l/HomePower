@@ -146,6 +146,8 @@ def test_divert_power_follows_the_spare_solar():
     assert divert_power(500, -900, 0, 3000, None) == 0
     assert divert_power(None, 300, 0, 3000, 1) == 300                    # its value unknown: from the bottom
     assert divert_power(1000, 30, 0, 3000, 100) is None                  # rounds to the same: nothing sent
+    assert divert_power(1000, 60, 0, 3000, 100) is None                  # rounded down: never more than is spare (no import)
+    assert divert_power(1000, -40, 0, 3000, 100) == 900                  # importing a little: down a step, not left importing
     assert divert_power(1000, 0.5, 0, 3000, None) is None
     assert divert_power(10, 5, 10, 10, 1) is None                        # no range
 

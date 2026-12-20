@@ -68,6 +68,7 @@ def test_errors_checks_and_tokens():
     assert octo.token({"data": {"obtainKrakenToken": {"token": "t"}}}) == "t"
     assert octo.jwt_expiry(jwt(1700000000)) == 1700000000.0
     assert octo.jwt_expiry("nodots") is None and octo.jwt_expiry("a.!!!.c") is None and octo.jwt_expiry(jwt("soon")) is None
+    assert octo.jwt_expiry(jwt(float("nan"))) is None and octo.jwt_expiry(jwt(float("inf"))) is None     # (refreshed in an hour instead)
     assert octo.valid_account("A-1234ABCD") and not octo.valid_account("a-1234abcd") and not octo.valid_account("A-12")
     assert octo.valid_key("sk_live_" + "x" * 24) and not octo.valid_key("sk_test_" + "x" * 24) and not octo.valid_key("")
     assert octo._num("1.5") == 1.5 and octo._num("x") is None and octo._num(float("inf")) is None and octo._num(None) is None

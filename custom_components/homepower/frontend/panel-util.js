@@ -37,6 +37,8 @@ const fmtW = (w) => (w == null ? "–" : Math.abs(w) >= 1000 ? `${(w / 1000).toF
 const fmtKwh = (wh) => `${(wh / 1000).toFixed(1)} kWh`;
 // Money, to the penny: a minus sign before the currency (−£0.25, not £-0.25), and never "-0.00" for a tiny loss.
 const fmtMoney = (cur, v) => { const r = Math.round((+v || 0) * 100) / 100; return `${r < 0 ? "−" : ""}${cur}${Math.abs(r).toFixed(2)}`; };
+// A price per kWh the same way, to `d` places: prices go below zero (Agile, export), −£0.050 rather than £-0.050.
+const fmtPrice = (cur, v, d = 3) => { const n = +v || 0, f = Math.abs(n).toFixed(d); return `${n < 0 && +f !== 0 ? "−" : ""}${cur}${f}`; };
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
 
 const CSS = `
@@ -295,4 +297,4 @@ const loc = () => LOC;
 // prefixed with ' so a spreadsheet shows it rather than runs it
 const csvCell = (c) => { let s = String(c ?? ""); if (/^[=+\-@\t\r]/.test(s) && !isFinite(Number(s))) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
 
-export { MODES, SERIES, DAYS, esc, csvCell, fixedIpHint, helpLink, fmtW, fmtKwh, fmtMoney, fmtDay, fmtDM, fmtDMT, fmtWeek, slug, CSS, INK, onFill, t as _t, en, setTexts, langFor, LANGS, setLocale, loc };
+export { MODES, SERIES, DAYS, esc, csvCell, fixedIpHint, helpLink, fmtW, fmtKwh, fmtMoney, fmtPrice, fmtDay, fmtDM, fmtDMT, fmtWeek, slug, CSS, INK, onFill, t as _t, en, setTexts, langFor, LANGS, setLocale, loc };

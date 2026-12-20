@@ -2,8 +2,17 @@
 from __future__ import annotations
 from typing import Any, cast
 
-_POWER = {"w": 1.0, "kw": 1000.0, "mw": 1e6}
-_ENERGY_KWH = {"wh": 0.001, "kwh": 1.0, "mwh": 1000.0}
+_POWER = {"w": 1.0, "kw": 1000.0, "mw": 1e6, "milliw": 0.001}
+_ENERGY_KWH = {"wh": 0.001, "kwh": 1.0, "mwh": 1000.0, "milliwh": 1e-6}
+
+
+def unit_key(unit: Any) -> str:
+    """A sensor's unit, lower case to look it up, except that milli (mW, mWh) is kept apart from mega (MW, MWh): Home
+    Assistant has both, and read alike a milliwatt plug would show gigawatts."""
+    u = str(unit or "").strip()
+    if u in ("mW", "mWh"):
+        return "milli" + u[1:].lower()
+    return u.lower()
 MAX_WINDOW_S = 900  # a counter that has not moved for this long means "no power", not "stale"
 DIP_S = 600         # a counter read lower than before and not moving: a reset once it has stayed there this long
 
@@ -25,7 +34,7 @@ class MeterReader:
         except (TypeError, ValueError):
             self._c.pop(key, None)
             return None
-        u = str(unit or "").strip().lower()
+        u = unit_key(unit)
         if u in _ENERGY_KWH:
             return self._counter(key, v * _ENERGY_KWH[u], now_s)
         self._c.pop(key, None)

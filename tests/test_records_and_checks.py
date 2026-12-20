@@ -39,8 +39,10 @@ def test_old_days_and_weeks_are_dropped_from_the_records():
 
 
 def test_grid_outages_keep_only_the_recent_ones_and_survive_a_bad_row():
-    events = GridEvents([{"did": "a", "start": "not a date"}, {"did": "a"}, "junk"])
-    assert events.outages_since("", NOON) == (0, 0.0)
+    events = GridEvents([{"did": "a", "start": "not a date"}, {"did": "a"}, "junk", {"did": "a", "start": "2026-11-01T00:00:00"},
+                         {"did": "a", "start": NOON.isoformat(), "end": "soon"}, {"did": 5, "start": NOON.isoformat()}])
+    assert events.events == [] and events.outages_since("", NOON) == (0, 0.0)      # (no zone: it failed comparing with now)
+    assert GridEvents({"did": "a"}).events == []
     events.observe("a", "A", None, NOON, 50)                           # cannot tell: nothing recorded
     for i in range(GridEvents.KEEP + 5):
         events.observe("b", "B", True, NOON + timedelta(minutes=2 * i), 50)

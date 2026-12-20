@@ -19,6 +19,7 @@ HomePower works out from it, and where it is used (sensors, panel, planning, con
 | [EcoFlow STREAM Max](ecoflow-stream-max.md) | EcoFlow | EcoFlow cloud (developer API) |
 | [EcoFlow STREAM AC 5000 / ES5000 (cloud)](ecoflow-stream-ac-5000-cloud.md) | EcoFlow | EcoFlow cloud (developer API) |
 | [EcoFlow STREAM 5000 / AC 5000 (local Modbus)](ecoflow-stream-5000-local.md) | EcoFlow | Local Modbus TCP |
+| [EcoFlow DELTA Pro 3 / DELTA 2 / DELTA 3 / RIVER / OCEAN Pro / Smart Home Panel](ecoflow-cloud.md) | EcoFlow | Another integration's entities (monitor only) |
 | [APsystems EZHI](apsystems-ezhi.md) | APsystems | Local HTTP API |
 | [Anker SOLIX Solarbank 2 / 3 (Anker Solix integration)](anker-solarbank-cloud.md) | Anker | Another integration's entities |
 | [HomeWizard Plug-In Battery](homewizard-plugin-battery.md) | HomeWizard | Local HTTPS API v2 |

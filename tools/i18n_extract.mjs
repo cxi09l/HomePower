@@ -42,7 +42,7 @@ const NOT_TEXT_PROPS = new Set(["k", "key", "type", "t", "dom", "act", "icon", "
 function looksLikeText(s) {
   if (!/[A-Za-z]{2,}/.test(s)) return false;
   const v = s.trim();
-  if (!v || /^(mdi:|#|\.(?!\.)|\/|https?:|data:|--|\[)/.test(v)) return false;   // ("...but never below": text, not a class)
+  if (!v || /^(mdi:|#|\.(?![.\s])|\/|https?:|data:|--|\[)/.test(v)) return false;   // ("...but never below": text, not a class)
   if (/^[a-z0-9_.\-:/]+$/.test(v)) return false;                                  // an id, key, path or class
   if (/^\((prefers|min|max|orientation|hover|pointer)-?[a-z-]*\s*:[^()]*\)$/.test(v)) return false;   // a CSS media query
   if (!/[A-Z]/.test(v) && !/\s/.test(v)) return false;                            // one lowercase word: a key or value
