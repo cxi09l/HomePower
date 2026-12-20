@@ -237,13 +237,17 @@ DRIVERS: dict[str, dict[str, Any]] = {
     "ecoflow_cloud_entities": {
         "modes": [A], "power_control": False, "form": "entities", "strategy": "ecoflow_cloud", "connection": [],
         "entities": [
-            _f("soc", "Battery level (%)", ["sensor"], True, r"main.?battery.?level|combined.?battery.?level|battery.?level"),
+            # the whole unit's level ("Battery Level", a Smart Home Panel's "Combined Battery Level"), never one pack's: not the main
+            # pack alone, an extra battery ("Slave 1 Battery Level", given its own sensors in EcoFlow-Cloud 1.9) or a precise copy
+            _f("soc", "Battery level (%)", ["sensor"], True,
+               r"^(?!.*(main|slave.?\d*|extra).?battery.?level)(?!.*battery.?level.?.?.?(soc|precise)\b).*battery.?level"),
             _f("power", "Battery power (W, + charging; optional)", ["sensor"], False, r"battery.?power"),
             _f("storage_out", "Storage output power (W, + discharging; optional)", ["sensor"], False, r"storage.?output"),
             _f("total_in", "Total in power (optional)", ["sensor"], False, r"total.?in.?power"),
             _f("total_out", "Total out power (optional)", ["sensor"], False, r"total.?out.?power"),
-            _f("solar", "Solar power (optional)", ["sensor"], False, r"total.?solar|solar.?in.?power|solar.?high"),
-            _f("solar2", "Second solar input (optional)", ["sensor"], False, r"solar.?low"),
+            _f("solar", "Solar power (optional)", ["sensor"], False, r"total.?solar|solar.?in.?power|solar.?\(?1\)?.?in.?power|solar.?high"),
+            _f("solar2", "Second solar input (optional)", ["sensor"], False,
+               r"solar.?low|solar.?\(?2\)?.?in.?power|solar.?input.?power.?.?.?mppt.?2"),
         ],
         "mode_map": [],
         "setup_help": ("Set up the EcoFlow-Cloud integration (tolwi/hassio-ecoflow-cloud) first, then choose the device under "
@@ -438,6 +442,9 @@ PROFILES: list[dict[str, Any]] = [
        "minutes after the last command. Not verified on hardware by HomePower yet: run Test control first."),
     _p("ecoflow_cloud_delta_pro_3", "EcoFlow", "EcoFlow DELTA Pro 3 (through EcoFlow-Cloud, monitor only)", "ecoflow_cloud_entities",
        _EFC + " Its battery power is worked out from its Total In and Total Out Power; give both solar inputs."),
+    _p("ecoflow_cloud_delta", "EcoFlow", "EcoFlow DELTA 2 / DELTA 3 (through EcoFlow-Cloud, monitor only)", "ecoflow_cloud_entities",
+       _EFC + " For the DELTA 2, 2 Max, DELTA 3, 3 Plus, 3 Classic, 3 1500, 3 1000 Air and 3 Max Plus. Its battery power is worked "
+       "out from its Total In and Total Out Power; on a DELTA 2 Max or DELTA 3 Plus give its second solar input too."),
     _p("ecoflow_cloud_river", "EcoFlow", "EcoFlow RIVER 2 / RIVER 3 (through EcoFlow-Cloud, monitor only)", "ecoflow_cloud_entities",
        _EFC + " Its battery power is worked out from its Total In and Total Out Power."),
     _p("ecoflow_cloud_ocean_pro", "EcoFlow", "EcoFlow OCEAN Pro (through EcoFlow-Cloud, monitor only)", "ecoflow_cloud_entities",

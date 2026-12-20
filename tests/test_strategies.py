@@ -112,7 +112,8 @@ def test_ecoflow_cloud_is_monitor_only_and_reads_each_kind_of_power():
 
 
 def test_ecoflow_cloud_needs_only_the_level():
-    for kind in ("ecoflow_cloud_delta_pro_3", "ecoflow_cloud_river", "ecoflow_cloud_ocean_pro", "ecoflow_cloud_smart_home_panel"):
+    for kind in ("ecoflow_cloud_delta_pro_3", "ecoflow_cloud_delta", "ecoflow_cloud_river", "ecoflow_cloud_ocean_pro",
+                 "ecoflow_cloud_smart_home_panel"):
         assert ecoflow_cloud(kind).extra["driver"] == "ecoflow_cloud_entities"
     with pytest.raises(ValidationError):
         device_from_dict({**BASE, "device_id": "e", "kind": "ecoflow_cloud_river", "entities": {"power": "sensor.p"}})
@@ -125,10 +126,24 @@ def test_ecoflow_cloud_auto_fill_finds_its_entities_by_name():
     from core.profiles import DRIVERS
 
     rx = {f["k"]: re.compile(f["rx"], re.I) for f in DRIVERS["ecoflow_cloud_entities"]["entities"]}
-    names = {"soc": ["Main Battery Level", "Combined Battery Level"], "power": ["Battery Power"],
-             "storage_out": ["Storage Output Power"], "total_in": ["Total In Power"], "total_out": ["Total Out Power"],
-             "solar": ["Total Solar", "Solar In Power", "Solar High Voltage Input Power"], "solar2": ["Solar Low Voltage Input Power"]}
+    names = {"soc": ["Battery Level", "Combined Battery Level", "sensor.river_3_plus_battery_level RIVER 3 Plus Battery Level"],
+             "power": ["Battery Power"], "storage_out": ["Storage Output Power"], "total_in": ["Total In Power"],
+             "total_out": ["Total Out Power"],
+             "solar": ["Total Solar", "Solar In Power", "Solar High Voltage Input Power", "Solar (1) In Power",
+                       "sensor.delta_2_max_solar_1_in_power DELTA 2 Max Solar (1) In Power"],
+             "solar2": ["Solar Low Voltage Input Power", "Solar (2) In Power", "Solar Input Power (MPPT 2)",
+                        "sensor.delta_3_plus_solar_input_power_mppt_2 DELTA 3 Plus Solar Input Power (MPPT 2)"]}
     for k, ns in names.items():
         for n in ns:
             assert rx[k].search(n), (k, n)
     assert not rx["total_in"].search("Total Out Power") and not rx["solar2"].search("Solar High Voltage Input Power")
+    # the whole unit's level only, never one pack's (EcoFlow-Cloud 1.9 gives a RIVER 3's extra battery its own sensors): picked
+    # first by the auto-fill, an extra battery's level would read as the unit's
+    for n in ("Main Battery Level", "Slave 1 Battery Level", "Slave Battery Level", "Battery level SOC", "Battery Level (Precise)",
+              "sensor.river_3_plus_slave_1_battery_level RIVER 3 Plus Slave 1 Battery Level",
+              "sensor.delta_pro_3_main_battery_level DELTA Pro 3 Main Battery Level",
+              "sensor.delta_2_max_battery_level_soc DELTA 2 Max Battery level SOC", "Max Charge Level"):
+        assert not rx["soc"].search(n), n
+    assert rx["soc"].search("sensor.x_battery_level Socket room Battery Level")      # "Soc..." in a name is not the SOC copy
+    for n in ("Solar (2) In Power", "Solar Input Power (MPPT 2)", "Solar In Current"):
+        assert not rx["solar"].search(n), n
