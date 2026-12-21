@@ -1009,3 +1009,21 @@ def test_day_plan_export_limit_takes_the_x1s_own_only_when_asked():
     assert c._plan_export_limit(actuals) == 3000.0
     c.settings.x1_export_limit_plan = False
     assert c._plan_export_limit(actuals) == 3000.0
+
+
+def test_glow_call_with_an_answer_not_shaped_as_documented_costs_only_that_call(monkeypatch):
+    core = sys.modules["homeassistant.core"]
+    if not hasattr(core, "callback"):                           # (the stub above: the Glow module only needs it to import)
+        monkeypatch.setattr(core, "callback", lambda f: f, raising=False)
+    from hp.ihd_glow import _Calls
+
+    async def bad():
+        return {}["missing"]
+
+    async def good():
+        return 5
+
+    calls = _Calls()
+    assert asyncio.run(calls(bad())) == (False, None)
+    assert calls.failed == 1 and calls.last_error.startswith("unexpected answer: KeyError")
+    assert asyncio.run(calls(good())) == (True, 5) and calls.made == 2
