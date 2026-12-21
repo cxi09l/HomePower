@@ -962,6 +962,30 @@ def test_a_meter_read_ending_in_a_cancellation_of_its_own_is_a_failed_reading():
     assert failures and failures[0][0] == "meter m1"
 
 
+def test_a_meter_read_stopped_because_the_update_itself_is_cancelled_still_stops():
+    c = bare()
+    failures = []
+    c._log_failure = lambda *a, **k: failures.append(a)
+    started = asyncio.Event()
+
+    class Slow:
+        async def read(self):
+            started.set()
+            await asyncio.sleep(3600)
+
+    c.meters = [({"meter_id": "m1", "name": "Meter", "kind": "shelly_em"}, Slow())]
+    c._meter_good, c.meter_readings = {}, {}
+
+    async def go():
+        task = asyncio.ensure_future(c._read_meters())
+        await started.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    asyncio.run(go())
+    assert failures == []                                       # not the meter's failure
+
+
 def test_day_plan_export_limit_takes_the_x1s_own_only_when_asked():
     # #687: an installer's export limit read from an X1 that measures the house; HomePower's own (#686) always counts
     caps = Capabilities(10000, 5000, 5000, 5, frozenset({Mode.AUTO, Mode.DISCHARGE}), True)

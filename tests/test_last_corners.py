@@ -92,3 +92,19 @@ def test_every_day_record_drops_a_day_that_is_no_date():
     plan = PlanLog({day: {"a": {k: z48 for k in ("ps", "pn", "as", "an")}, "b": {"ps": z48}, "c": {k: 5 for k in ("ps", "pn", "as", "an")},
                           "d": {k: ["x"] * 48 for k in ("ps", "pn", "as", "an")}}})
     assert list(plan.days[day]) == ["a"]
+
+
+def test_glow_call_with_an_answer_not_shaped_as_documented_costs_only_that_call():
+    import pytest
+    _Calls = pytest.importorskip("hp.ihd_glow", exc_type=ImportError)._Calls           # (needs Home Assistant: run in the coverage job)
+
+    async def bad():
+        return {}["missing"]
+
+    async def good():
+        return 5
+
+    calls = _Calls()
+    assert asyncio.run(calls(bad())) == (False, None)
+    assert calls.failed == 1 and calls.last_error.startswith("unexpected answer: KeyError")
+    assert asyncio.run(calls(good())) == (True, 5) and calls.made == 2
