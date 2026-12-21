@@ -11,6 +11,7 @@ from typing import Any
 
 import re
 
+from .meters import anker_product_code
 from .profiles import PROFILE_BY_ID
 
 # Batteries reached at an address on the local network: the address is what discovery can put right.
@@ -90,11 +91,20 @@ def known_hosts(devices: dict[str, dict[str, Any]]) -> set[str]:
             if _driver(d) in LOCAL_DRIVERS and (d.get("connection") or {}).get("host")}
 
 
-def anker_kinds(x1: bool) -> tuple[list[dict[str, Any]], str | None]:
-    """The Anker models to choose from for a found battery, and the one to start on: an X1 says it is one; the Solarbank
-    models cannot be told apart from what the scan reads, so the user picks."""
+# The product code in an Anker serial (core/meters.anker_product_code) -> HomePower's model (Anker's integration, product_info
+# of each model's file, v1.6.0)
+ANKER_PRODUCT_KINDS = {
+    **dict.fromkeys(("DMWH", "DMXU", "E25H"), "anker_solarbank_max_ac"), **dict.fromkeys(("DNMS", "DPP4", "DNN3"), "anker_xe_ac"),
+    **dict.fromkeys(("DMY6", "DN9U", "DPTK"), "anker_solarbank_max"), **dict.fromkeys(("DNMT", "DPP5", "DNN4", "DRE4", "E3DS"), "anker_xe"),
+    **dict.fromkeys(("DN7M", "DPM4"), "anker_e5000_pro"), **dict.fromkeys(("DLSF", "DKL5", "DM4F"), "anker_power_dock"),
+}
+
+
+def anker_kinds(x1: bool, serial: str | None = None) -> tuple[list[dict[str, Any]], str | None]:
+    """The Anker models to choose from for a found battery, and the one to start on: an X1 says it is one; a Solarbank by the
+    product code in its serial where Anker's integration lists it; otherwise the user picks."""
     kinds = [{"value": p["id"], "label": p["label"]} for p in PROFILE_BY_ID.values() if p["driver"] == "anker_modbus"]
-    return kinds, ("anker_x1" if x1 else None)
+    return kinds, ("anker_x1" if x1 else ANKER_PRODUCT_KINDS.get(anker_product_code(serial) or ""))
 
 
 ECOFLOW_LOCAL_KIND = "ecoflow_stream_5000_local"

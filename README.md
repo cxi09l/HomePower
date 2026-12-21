@@ -179,6 +179,7 @@ What people set HomePower up to do, and where each is described:
 | Battery | How HomePower connects | Modes |
 |---|---|---|
 | Anker SOLIX Solarbank Max AC / Max, XE AC / XE, Solarbank 4 E5000 Pro, X1 | Local **Modbus TCP** on your network (switch it on in the Anker app: device > Settings > Three-Party Control). HomePower scans your network and finds the battery. | Auto, Charge, Discharge, Hold |
+| Anker SOLIX Power Dock, with the Solarbanks paired with it (Solarbank E1600, 2 E1600 Pro / Plus / AC, 3 E2700 Pro, and a Solarbank 4 / Max / Max AC in its system) | Local **Modbus TCP** to the Dock (Anker app: the Dock's Home Setup page; needs Dock firmware 1.0.3.0+ and app 3.27.0+). The Dock is read and controlled as the whole system, one battery: add the Dock only, not its batteries as well. Not yet checked on real hardware. | Auto, Charge, Discharge, Hold |
 | EcoFlow STREAM AC / Pro / Ultra / Ultra X / Max | EcoFlow's own **developer API**: create an Access Key and Secret Key at developer.ecoflow.com; HomePower lists the batteries on your account. | Auto, Hold, Charge (on/off, own rate) |
 | EcoFlow STREAM AC 5000 (ES5000, serial ES21/ES22) | The same developer API (EcoFlow's "STREAM 5000 Series" settings) | Auto, Hold, Charge (experimental) |
 | EcoFlow STREAM 5000 / AC 5000 - **local Modbus** (firmware 1.1.7.28 or later) | The battery's own Modbus TCP "third-party control", no cloud | Auto, Hold, Charge and Discharge in watts (not yet verified on hardware) |

@@ -4,7 +4,7 @@ HomePower talks to the batteries directly; it does not use (or need) any other H
 integration. The open-source Anker and EcoFlow integrations were used only as a reference for the
 protocols (register map / API) that the devices speak.
 
-  anker_modbus    Anker SOLIX over local Modbus TCP (Solarbank Max/Max AC, XE/XE AC, E5000 Pro, X1)
+  anker_modbus    Anker SOLIX over local Modbus TCP (Solarbank Max/Max AC, XE/XE AC, E5000 Pro, Power Dock, X1)
   ecoflow_stream  EcoFlow STREAM family over EcoFlow's own developer API (Access Key + Secret Key)
   apsystems_ezhi  APsystems EZHI over its local HTTP API (Local Mode)
   alphaess, huawei, marstek, solis, sungrow, solax, foxess, victron, sunsynk, solaredge, sigenergy
@@ -370,6 +370,13 @@ PROFILES: list[dict[str, Any]] = [
     _p("anker_xe_ac", "Anker", "Anker SOLIX XE AC", "anker_modbus", _ANKER, watchdog=False),
     _p("anker_xe", "Anker", "Anker SOLIX XE", "anker_modbus", _ANKER, watchdog=False),
     _p("anker_e5000_pro", "Anker", "Anker SOLIX Solarbank 4 E5000 Pro", "anker_modbus", _ANKER, watchdog=False),
+    # the Dock answers as the whole system paired with it, at the Solarbank Max AC's registers (Anker's integration v1.6.0)
+    _p("anker_power_dock", "Anker", "Anker SOLIX Power Dock (and the Solarbanks paired with it)", "anker_modbus",
+       _ANKER + " The Power Dock reads and controls the whole system paired with it as one battery: the Solarbank E1600, "
+       "Solarbank 2 E1600 Pro / Plus / AC and Solarbank 3 E2700 Pro (which cannot be reached on their own), and a Solarbank 4, "
+       "Max or Max AC in its system. Add the Dock only, not those batteries as well, or they are counted twice. Needs the Dock's "
+       "firmware 1.0.3.0 or later and the Anker app 3.27.0 or later; switch on Modbus TCP on the Dock's Home Setup page in the app.",
+       watchdog=False),
     _p("anker_x1", "Anker", "Anker SOLIX X1", "anker_modbus",
        _ANKER + " X1 also gets a comms watchdog so it reverts to the app's mode if HomePower stops talking to it.",
        watchdog=True, house_meter=True),   # installed at the grid connection: its meter sees the whole house

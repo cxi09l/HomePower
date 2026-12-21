@@ -65,6 +65,11 @@ def test_anker_model_choice_and_names():
     kinds, start = anker_kinds(True)
     assert start == "anker_x1" and {k["value"] for k in kinds} >= {"anker_x1", "anker_e5000_pro"}
     assert anker_kinds(False)[1] is None           # the Solarbank models cannot be told apart from the scan: the user picks
+    # ...unless the product code in its serial says which (Anker's integration's product_info, v1.6.0)
+    assert anker_kinds(False, "AZVDLSF1234567890")[1] == "anker_power_dock"
+    assert anker_kinds(False, "azvdn7m1234567890")[1] == "anker_e5000_pro" and anker_kinds(False, "AZVE25H1234567890")[1] == "anker_solarbank_max_ac"
+    assert anker_kinds(False, "AZVZZZZ1234567890")[1] is None and anker_kinds(True, "AZVDLSF1234567890")[1] == "anker_x1"
+    assert "anker_power_dock" in {k["value"] for k in anker_kinds(False)[0]}
     assert discovered_name("ecoflow", "STREAM AC 5000", "ES21ABC123") == "STREAM AC 5000 C123"
     assert discovered_name("anker", None, None) == "Anker battery"
     assert norm_serial("  ") is None and norm_serial(" ab1 ") == "AB1"

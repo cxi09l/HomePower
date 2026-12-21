@@ -1,4 +1,4 @@
-"""Anker SOLIX over local Modbus TCP: Solarbank Max / Max AC, XE / XE AC, Solarbank 4 E5000 Pro, X1.
+"""Anker SOLIX over local Modbus TCP: Solarbank Max / Max AC, XE / XE AC, Solarbank 4 E5000 Pro, Power Dock, X1.
 
 X1: Anker's own "X1 Series Modbus Protocol" V1.0.0 (see core/anker_x1_map.py) is the reference. On the X1, 32-bit
 values come LOW word first and text registers hold their characters low byte first; both are handled below.
@@ -70,7 +70,7 @@ def x1_pack(n: int, r: list[int], ident: tuple[str | None, str | None, str | Non
                 power_w=float(-to_i32(r[4], r[5], order)),                   # the X1 counts + discharging; HomePower + charging
                 soc=float(r[6]) if r[6] <= 100 else None, soh=float(r[7]) if 0 < r[7] <= 100 else None,
                 temp_max_c=_deg(r[10]), temp_min_c=_deg(r[11]))
-TOTALS_MODELS = frozenset({"anker_solarbank_max_ac", "anker_solarbank_max", "anker_xe_ac", "anker_xe"})
+TOTALS_MODELS = frozenset({"anker_solarbank_max_ac", "anker_solarbank_max", "anker_xe_ac", "anker_xe", "anker_power_dock"})
 EPS_MODELS = frozenset({"anker_e5000_pro"})     # the off-grid (backup) port power (10233), as the Anker SOLIX Extras integration finds
 EXTRAS_BUDGET_S = 10.0     # extras are only started this long into a read: a slow X1 must not run the whole read past
                             # the coordinator's 20 s limit and lose the readings already in (#642)
