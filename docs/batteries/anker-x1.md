@@ -65,6 +65,7 @@ lower than the last is a misread until it has stayed lower for a while (`coord_m
 | Auto | Set point 0, the saved watchdog back (only if it is still HomePower's 600 s), the saved work mode back |
 | Keep-alive | Re-sends the set point (feeds the watchdog) |
 | House import / export limit (Settings, optional) | Mirrored into 10074–10079 (export/import mode and value; mode 2 = fixed watts, up to 30 kW). A limit HomePower did not write is only ever tightened; clearing HomePower's limit puts back exactly what was there before. |
+| Its own export limit, read (Settings > Paid export, optional) | 10074–10076 read every 5 minutes (mode 1 = percent of the rated power in 10124, mode 2 = watts). With *Plan paid export within the Anker X1's own export limit* on, the day plan keeps paid export within it. Read only, never written by this. |
 
 Settings sheet: work mode 10064 (Anker's list plus values seen on real units), export/import limit mode 10074/10077 and value
 10075/10078 (W in fixed mode, % in percentage mode), comms watchdog 10080 (30–3600 s).

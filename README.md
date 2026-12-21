@@ -573,6 +573,11 @@ energy back later**, and in the **best-paid half-hours** for what is stored:
   ahead, and up to 48 when tomorrow's prices are known (Agile publishes them at about 16:00), but never past the deadline of
   a goal that charges from the grid, and not past 24 hours while a charge schedule exists: those refill the batteries at
   their own time, so the plan must not value the energy against a cheaper price after them.
+  Each half-hour's export is kept within the house's **export limit** (Settings > Limits), so with a 3.6 kW limit the
+  energy is spread over more half-hours instead of being planned for ones it cannot all leave in. An Anker X1 also has
+  its own export limit, often set by the installer for the grid connection: tick **Plan paid export within the Anker
+  X1's own export limit** (optional, off by default) and HomePower reads it from the X1 every few minutes and plans
+  within it too (the lower of the two counts). The X1 holds its own limit whatever it is told to discharge.
 
 - The export price comes from an **export price sensor** (Octopus Agile Outgoing, Flux, Nord Pool...: price slots in its
   attributes, or a plain sensor whose state is the price now), or the fixed export price under Tariff.

@@ -82,6 +82,7 @@ class Actual:
     temp_c: float | None = None     # battery temperature: an X1's coldest pack (its inverter's own is not the battery's)
     alarms: tuple[str, ...] = ()              # active alarms the device reports, as plain text (X1)
     off_grid: bool | None = None    # the device reports the grid is lost (None = it cannot tell)
+    export_limit_w: float | None = None  # X1: its own export limit (10074-10076, an installer's grid-code limit) in watts; None = off or not read (#687)
     pv_strings: tuple[tuple[float, float], ...] = ()          # X1: (volts, amps) of each of PV1-PV8 (registers 10167-10182); () = not read yet
     pv_total_w: float | None = None  # X1: the inverter's own total PV power (register 10183)
     pack_v: tuple[Any, ...] = ()              # X1: raw voltage reading of each battery pack (for the health trend)

@@ -49,7 +49,9 @@ class PricesMixin:
         _exp_table: Any
         _glow: Any
         _log: Any
+        _measures_house: Any
         _notify: Any
+        _snap: Any
         adapters: list[DeviceAdapter]
         alerts: AlertTracker
         day_plan: Any
@@ -455,7 +457,21 @@ class PricesMixin:
                 export_w += c.max_discharge_w
         export_at = (lambda t: self._export_price_now(rates, t)) if s.engine.export_discharge else None
         return plan_day(now, imp, export_at, self.profile.expected_wh, budget, export_w, self._wear(rates),
-                        horizon_h=horizon, discharge_max_w=house_w or None, export_limit_w=s.engine.export_limit_w)
+                        horizon_h=horizon, discharge_max_w=house_w or None, export_limit_w=self._plan_export_limit(actuals))
+
+    def _x1_export_limit(self, actuals: dict[str, Any]) -> float | None:
+        """The tightest export limit an Anker X1 that measures the whole house reports in itself (an installer's grid-code
+        limit; None: none known). It limits the whole house's export, whatever HomePower tells the batteries (#687)."""
+        lims = [a.export_limit_w for d in self.adapters if d.config.extra.get("house_meter") and self._measures_house(d.config)
+                and (a := actuals.get(d.config.device_id)) is not None and a.online and a.export_limit_w]
+        return min(lims) if lims else None
+
+    def _plan_export_limit(self, actuals: dict[str, Any]) -> float | None:
+        """The export limit the day plan keeps paid export within: HomePower's own (Settings > Limits) and, with "plan within
+        the X1's own export limit" on, the X1's, whichever is lower (#686, #687)."""
+        s = self.settings
+        lims = [float(x) for x in (s.engine.export_limit_w, self._x1_export_limit(actuals) if s.x1_export_limit_plan else None) if x]
+        return min(lims) if lims else None
 
     def _plan_horizon(self, now: datetime) -> float:
         """How far the day plan may look (core/dayplan.plan_horizon_h): past 24 hours only up to the first time a goal refills
@@ -593,6 +609,7 @@ class PricesMixin:
                 "keep_pct": (None if not self.settings.engine.export_discharge else int(self.settings.export_keep_pct or 0)
                              if getattr(self, "day_plan", None) else self._export_keep_pct(rates, now)),
                 "planned": bool(getattr(self, "day_plan", None)),
+                "x1_limit_w": self._x1_export_limit({k: v.actual for k, v in self._snap.devices.items()}),
                 "export_now_w": self.day_plan.export_now_w if getattr(self, "day_plan", None) else None}
 
     def _cycling(self, did: str, rates: RateTable | None, now: datetime) -> dict[str, Any] | None:

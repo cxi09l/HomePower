@@ -960,3 +960,28 @@ def test_a_meter_read_ending_in_a_cancellation_of_its_own_is_a_failed_reading():
     c._meter_good, c.meter_readings = {}, {}
     asyncio.run(c._read_meters())
     assert failures and failures[0][0] == "meter m1"
+
+
+def test_day_plan_export_limit_takes_the_x1s_own_only_when_asked():
+    # #687: an installer's export limit read from an X1 that measures the house; HomePower's own (#686) always counts
+    caps = Capabilities(10000, 5000, 5000, 5, frozenset({Mode.AUTO, Mode.DISCHARGE}), True)
+
+    def x1(did, lim, online=True, **extra):
+        return DeviceConfig(did, did, "anker", caps, extra={"house_meter": True, **extra}), Actual(online=online, export_limit_w=lim)
+    c = bare()
+    devs = [x1("a", 3600.0), x1("b", 3000.0, online=False), x1("c", 2000.0, grid_meter="no"), x1("d", None)]
+    sb = DeviceConfig("s", "s", "anker", caps, extra={})                   # a Solarbank: no house meter
+    c.adapters = [FakeAdapter(cfg, a) for cfg, a in devs] + [FakeAdapter(sb, None)]
+    actuals = {cfg.device_id: a for cfg, a in devs} | {"s": Actual(online=True, export_limit_w=1000.0)}
+    assert c._x1_export_limit(actuals) == 3600.0                           # offline, not the house's, unknown: left out
+    assert c._x1_export_limit({}) is None
+    c.settings = types.SimpleNamespace(engine=types.SimpleNamespace(export_limit_w=None), x1_export_limit_plan=False)
+    assert c._plan_export_limit(actuals) is None                           # off by default
+    c.settings.x1_export_limit_plan = True
+    assert c._plan_export_limit(actuals) == 3600.0
+    c.settings.engine.export_limit_w = 5000
+    assert c._plan_export_limit(actuals) == 3600.0                         # the lower of the two
+    c.settings.engine.export_limit_w = 3000
+    assert c._plan_export_limit(actuals) == 3000.0
+    c.settings.x1_export_limit_plan = False
+    assert c._plan_export_limit(actuals) == 3000.0

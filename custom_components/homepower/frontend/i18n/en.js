@@ -2197,6 +2197,8 @@ export default {
  "settings.with_a_switch_used_to_count": "With a switch, used to count its energy. Until a cold night is recorded the reserve is this power for 6 hours.",
  "settings.work_out_the_night_cheap_period": "Work out the night/cheap period from the tariff's price history",
  "settings.writes_the_limit_into_the_x1": "Writes the limit into the X1 itself so it still holds if Home Assistant is down. A limit HomePower set itself follows your setting up and down; a limit set by anyone else, such as an installer's grid-code limit, is only ever tightened, never raised or switched off. When you clear the limit, turn this off, make the X1 monitor-only, delete it or remove HomePower, each limit gets back exactly what it had before HomePower first wrote it (the installer's value, or off). A restart leaves them in place. The registers (10074-10079) are the ones in Anker's own X1 Modbus protocol document; Diagnostics > Registers: save baseline / compare while changing the limit in the Anker app shows them on your unit.",
+ "settings.x1_export_limit_now": "Your X1 reports {p0} W.",
+ "settings.x1_export_limit_plan": "Plan paid export within the Anker X1's own export limit (an installer's grid-code limit, off by default)",
  "settings.year_report": "Insights: the year in review, and a message with last year's on 1 January",
  "settings.you_have": "You have {installed}. {p0}{p1}",
  "settings.you_have_looking_at_the_releases": "You have {installed}. Looking at the releases…",
