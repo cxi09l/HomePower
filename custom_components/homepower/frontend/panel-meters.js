@@ -173,7 +173,7 @@ export default (U) => {
         : `<div class="f"><label>${esc(f.label)}</label><input type="${f.type === "number" ? "number" : "text"}" id="mc-${f.k}" value="${esc(conn[f.k] ?? f.default ?? "")}">${f.k === "host" ? fixedIpHint() : ""}</div>`;
       box.innerHTML = `<div class="three">${k.connection.map(field).join("")}</div>
         ${this._meterChannels.map((c, i) => this._channelRow(i, c, esc(c.label), k.channels.every((x) => x.role === "solar") ? ["solar", "none"] : null)).join("")}
-        ${k.driver === "anker_meter" ? hint(_t("meters.ct1_is_normally_the_grid_connection")) : ""}`;
+        ${k.driver === "anker_meter" && k.channels.length > 1 ? hint(_t("meters.ct1_is_normally_the_grid_connection")) : ""}`;
       return;
     }
     if (k.driver === "x1_meter") {        // the X1's own meter: pick the X1; read through it, so no address

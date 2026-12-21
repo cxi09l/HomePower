@@ -30,8 +30,8 @@ async def read_serial(client: ModbusTcpClient, x1: bool) -> str | None:
 
 
 async def probe_meter(client: ModbusTcpClient) -> dict[str, Any] | None:
-    """Details if an Anker SOLIX Smart Meter Gen 2 answers (its model and type at 10620, its serial at 10702), else None."""
-    from ..core.meters import looks_like_anker_meter
+    """Details if an Anker SOLIX Smart Meter Gen 2 or P1 Meter answers (its model and type at 10620, its serial at 10702), else None."""
+    from ..core.meters import anker_meter_kind, looks_like_anker_meter
 
     try:
         head = await client.read_input(10620, 11)
@@ -41,7 +41,7 @@ async def probe_meter(client: ModbusTcpClient) -> dict[str, Any] | None:
     model = to_text(head[:10]) or None
     if not looks_like_anker_meter(model, serial, head[10]):
         return None
-    return {"host": client.host, "port": client.port, "meter": True, "kind": "anker_smart_meter_gen2", "model": model, "serial": serial}
+    return {"host": client.host, "port": client.port, "meter": True, "kind": anker_meter_kind(serial), "model": model, "serial": serial}
 
 
 async def probe_host(host: str, port: int = 502, unit: int = 1, timeout: float = 1.0) -> dict[str, Any] | None:

@@ -13,7 +13,7 @@ import math
 import time
 
 from .core.meter import _ENERGY_KWH, MeterReader, unit_key
-from .core.meters import (ANKER_METER_BLOCKS, KINDS, X1_METER_BLOCKS, MeterReading, combine, decode_anker_meter, decode_x1_meter,
+from .core.meters import (ANKER_METER_BLOCKS, KINDS, P1_INFO, X1_METER_BLOCKS, MeterReading, combine, decode_anker_meter, decode_x1_meter,
                           shelly_channels, word_order)
 from .drivers.modbus import ModbusError, ModbusTcpClient, describe_failure
 from .drivers.local_http import err_words
@@ -59,6 +59,9 @@ class AnkerMeterSource:
         self._wait, self._retry_at = 0.0, 0.0
         self.order = word_order(regs, default=self.order)
         raw, info = decode_anker_meter(regs, self.order)
+        if self.cfg.get("kind") == "anker_p1_meter":
+            raw = {"ct1": raw["ct1"]}
+            info = {k: v for k, v in info.items() if k in P1_INFO}
         info["age_s"] = 0.0
         return combine(self.cfg, raw, info)
 

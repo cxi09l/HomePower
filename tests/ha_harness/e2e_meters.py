@@ -446,6 +446,10 @@ async def main():
     mgr.meters["house"]["connection"].update(port=mport, serial="SOMEONE_ELSE")       # back where it was: the one found is another meter
     auto = (await must("homepower/meter/found", scan=True))["found"]
     assert [f["connection"]["port"] for f in auto if f["kind"] == "anker_smart_meter_gen2"] == [oport], auto
+    mgr.found_meters["10.77.0.9"] = {"host": "10.77.0.9", "port": 502, "meter": True, "kind": "anker_p1_meter", "model": None, "serial": None}
+    p1 = [f for f in (await must("homepower/meter/found"))["found"] if (f.get("connection") or {}).get("host") == "10.77.0.9"]
+    assert [(f["kind"], f["name"], [c["key"] for c in f["channels"]]) for f in p1] == [("anker_p1_meter", "Anker SOLIX P1 Meter", ["ct1"])], p1
+    mgr.found_meters.pop("10.77.0.9")
     other_srv.close()
 
     # the grid reading's age comes from its grid sensors only: an unused phase that has not changed for an hour does not

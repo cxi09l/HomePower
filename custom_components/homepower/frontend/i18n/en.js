@@ -1134,7 +1134,7 @@ export default {
  "meters.2_connect_and_what_each_part": "2 · Connect, and what each part measures",
  "meters.3_name": "3 · Name",
  "meters.a_circuit_shown_as_a_socket": "A circuit (shown as a socket)",
- "meters.a_meter_on_the_grid_connection": "A meter on the grid connection, or on solar from another inverter (not wired through a battery), lets HomePower see the whole house: an Anker SOLIX Smart Meter Gen 2, a Shelly (Pro 3EM, Pro EM, EM...) or any meter Home Assistant already reads. HomePower only reads a meter, it never controls it.<br><br>",
+ "meters.a_meter_on_the_grid_connection": "A meter on the grid connection, or on solar from another inverter (not wired through a battery), lets HomePower see the whole house: an Anker SOLIX Smart Meter Gen 2 or P1 Meter, a Shelly (Pro 3EM, Pro EM, EM...) or any meter Home Assistant already reads. HomePower only reads a meter, it never controls it.<br><br>",
  "meters.a_meter_or_inverter_with_that": "A meter or solar inverter with that name already exists.",
  "meters.a_meter_that_measures_the_house": "A meter that measures the house or circuits, not the grid connection: leave the grid sensor at None. Each circuit is shown on the Sockets tab and the Flow chart as a socket is.",
  "meters.a_meter_with_that_name_already": "A meter with that name already exists.",

@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, cast
 import logging
 
 from .core.found import known_hosts
-from .core.meters import meter_from_dict, solar_only
+from .core.meters import anker_meter_kind, meter_from_dict, solar_only
 from .core.serde import ValidationError
 
 if TYPE_CHECKING:
@@ -215,7 +215,7 @@ class MetersMixin:
         and one HomePower reads that has moved gets its new address."""
         if host in self.meter_hosts():
             return
-        found = {"host": host, "port": port, "meter": True, "kind": "anker_smart_meter_gen2", "model": model, "serial": serial,
+        found = {"host": host, "port": port, "meter": True, "kind": anker_meter_kind(serial), "model": model, "serial": serial,
                  "announced": True}
         for h in [h for h, f in self.found_meters.items() if serial and f.get("serial") == serial and h != host]:
             self.found_meters.pop(h)                       # the same meter, announced again from a new address
@@ -292,10 +292,11 @@ class MetersMixin:
             await self.discover_anker(skip=known_hosts(self.devices))
         found: list[dict[str, Any]] = []
         for f in self.found_meters.values():
-            found.append({"kind": "anker_smart_meter_gen2", "name": f.get("model") or KINDS["anker_smart_meter_gen2"]["label"],
+            kind = str(f.get("kind")) if f.get("kind") in KINDS else "anker_smart_meter_gen2"
+            found.append({"kind": kind, "name": f.get("model") or KINDS[kind]["label"],
                           "source": f"found on your network at {f['host']}",
                           "connection": {"host": f["host"], "port": int(f.get("port") or 502), **({"serial": f["serial"]} if f.get("serial") else {})},
-                          "channels": [{"key": c["key"], "label": c["label"], "role": c["role"]} for c in KINDS["anker_smart_meter_gen2"]["channels"]]})
+                          "channels": [{"key": c["key"], "label": c["label"], "role": c["role"]} for c in KINDS[kind]["channels"]]})
         for d in self.devices.values():           # each X1's own meter, read through the X1
             if d.get("kind") == "anker_x1":
                 found.append({"kind": "anker_x1_meter", "name": f"{d.get('name') or d['device_id']} meter", "source": f"wired to the X1 {d.get('name') or d['device_id']}",

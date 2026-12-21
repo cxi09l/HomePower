@@ -661,6 +661,7 @@ Meters HomePower can read:
 | Meter | How HomePower reads it | Before you add it |
 |---|---|---|
 | **Anker SOLIX Smart Meter Gen 2** | Directly, over Modbus TCP on your network | In the Anker app open the Smart Meter > Settings and switch on **Modbus TCP**. Note the meter's IP address (your router's device list shows it; give it a fixed address there if you can). |
+| **Anker SOLIX P1 Meter** | Directly, over Modbus TCP on your network | Needs the meter's firmware 3.0.0.2+ and the Anker app 3.27.0+. Switch on **Modbus TCP** in the app as for the Gen 2. It gives one figure, the grid connection's (from your smart meter's P1 port), plus its import / export kWh. Found by itself like the Gen 2. |
 | The meter wired to an **Anker SOLIX X1** | Through the X1 itself: the X1 keeps its own copy of the meter's readings, read over the Modbus connection HomePower already has to the X1 (no address, no second connection) | Add the X1 on the Inverters tab. Its meter is then listed under **Found**. |
 | **Shelly** energy meter (Pro 3EM, Pro EM, 3EM, EM...), for example the one an EcoFlow STREAM is paired with | Through Home Assistant's own Shelly integration | Add the Shelly in Settings > Devices & services (Home Assistant usually finds it by itself). |
 | A meter in **Anker's official integration**, or an **EcoFlow Smart Meter** in the EcoFlow-Cloud integration | Through that integration's sensors | Nothing: it is found by itself (below). |
@@ -755,10 +756,10 @@ The **Meters** tab lists meters HomePower does not read yet, each one click to a
 then save):
 
 - Shelly energy meters in Home Assistant's Shelly integration (plugs and relays that report power are left out);
-- meters in **Anker's official integration** (its CT1 / CT2 power sensors), and EcoFlow Smart Meters in the
+- meters in **Anker's official integration** (a Smart Meter Gen 2's CT1 / CT2 power sensors, a P1 Meter's one figure), and EcoFlow Smart Meters in the
   **EcoFlow-Cloud integration**. An Anker meter that Anker's integration reads is offered that way only, not also as found
   on the network, and neither is offered once HomePower reads that meter over Modbus;
-- **Anker Smart Meter Gen 2s on your network**, found by the same quiet scan that finds Anker batteries (after start-up and
+- **Anker Smart Meter Gen 2s and P1 Meters on your network**, found by the same quiet scan that finds Anker batteries (after start-up and
   twice a day, Settings > "Find batteries automatically"), or straight away with **Look for meters**. The scan never
   contacts a meter HomePower already reads, and a meter that has moved to another address (recognised by its serial) gets
   its new address.

@@ -525,3 +525,45 @@ def test_meter_label_does_not_say_meter_twice():
     assert meter_label("House") == "smart meter House"
     assert meter_label("Anker X1 meter") == "Anker X1 meter"           # not "smart meter Anker X1 meter"
     assert meter_label("Anker SOLIX Smart Meter Gen 2") == "Anker SOLIX Smart Meter Gen 2"
+
+
+def test_an_anker_p1_meter_is_told_by_its_serial_and_read_as_its_one_grid_figure():
+    # Anker's integration v1.6.0: the P1 Meter answers at the Gen 2's registers, with one figure (the grid's, 10644)
+    from core.meters import ANKER_METER_CODES, KINDS, anker_meter_kind, integration_meters, looks_like_anker_meter
+    from hp.drivers import discovery
+
+    assert anker_meter_kind("AZVE33N1234567890") == anker_meter_kind("azvdmgu1234567890") == "anker_p1_meter"
+    assert anker_meter_kind("AZVDNSL1234567890") == anker_meter_kind(None) == "anker_smart_meter_gen2"
+    assert {"E33N", "DMGU", "DNSL"} <= set(ANKER_METER_CODES) and looks_like_anker_meter(None, "AZVE33N1234567890", None)
+    assert [c["key"] for c in KINDS["anker_p1_meter"]["channels"]] == ["ct1"] and KINDS["anker_p1_meter"]["driver"] == "anker_meter"
+
+    def regs(ct1):
+        r = _meter_regs(ct1=ct1, ct2=-2300)
+        sn = b"AZVE33N1234567890".ljust(20, b"\x00")              # 17 characters: the product code is the 4th to 7th
+        for i in range(10):
+            r[10702 + i] = (sn[2 * i] << 8) | sn[2 * i + 1]
+        return r
+
+    async def go():
+        async with fake_anker() as dev:
+            for a in range(10000, 10260):
+                dev.inp[a] = 0
+            dev.inp.update(regs(640))
+            found = await discovery.probe_host("127.0.0.1", dev.port)
+            assert found and found["meter"] and found["kind"] == "anker_p1_meter", found
+            m = meter_from_dict({"meter_id": "p1", "name": "P1", "kind": "anker_p1_meter", "connection": {"host": "127.0.0.1", "port": dev.port},
+                                 "channels": [{"key": "ct1", "role": "grid"}]})
+            src = AnkerMeterSource(m)
+            r = await src.read()
+            assert (r.online, r.grid_w, r.solar_w) == (True, 640.0, None)
+            assert r.channels == {"ct1": 640.0}                                    # no second clamp set
+            assert set(r.info) == {"model", "serial", "firmware", "ct1_import_kwh", "ct1_export_kwh", "age_s"}, r.info
+            assert r.info["ct1_import_kwh"] == 12345.6 and r.info["ct1_export_kwh"] == 78.9
+            await src.close()
+    asyncio.run(go())
+    # read by Anker's own integration: its one figure, under the bare key, is the grid; a Gen 2's are still its CT1 / CT2
+    sensors = [{"entity_id": "sensor.p1_power", "unique_id": "01P_total_active_power", "platform": "anker_solix_official", "device_id": "p", "device_name": "P1"},
+               {"entity_id": "sensor.g2_ct1", "unique_id": "01G_primary_total_active_power", "platform": "anker_solix_official", "device_id": "g", "device_name": "Gen 2"},
+               {"entity_id": "sensor.g2_ct2", "unique_id": "01G_secondary_total_active_power", "platform": "anker_solix_official", "device_id": "g", "device_name": "Gen 2"}]
+    got = {f["name"]: [(c["entity"], c["role"]) for c in f["channels"]] for f in integration_meters(sensors)}
+    assert got == {"P1": [("sensor.p1_power", "grid")], "Gen 2": [("sensor.g2_ct1", "grid"), ("sensor.g2_ct2", "solar")]}, got

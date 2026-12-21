@@ -81,7 +81,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
         for mid, m in now.items():
             want = frozenset(c["role"] for c in m["channels"] if c["role"] not in ("none", "circuit"))
             if METER_KINDS[m["kind"]]["driver"] == "anker_meter":
-                want |= {"ct1", "ct2"}
+                want |= {c["key"] for c in METER_KINDS[m["kind"]]["channels"]}       # CT1 and CT2; a P1 Meter's one figure
             want |= {"grid_in", "grid_out"} if "grid" in want else set()        # its energy, for the Energy dashboard
             want |= {"solar_in"} if "solar" in want else set()
             want |= {"house_in"} if "house" in want else set()
