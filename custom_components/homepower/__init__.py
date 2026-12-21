@@ -214,6 +214,12 @@ async def _async_setup_ui_api(hass: HomeAssistant, domain_data: dict[str, Any]) 
         await hass.http.async_register_static_paths(
             [StaticPathConfig(STATIC_URL, str(Path(__file__).parent / "frontend"), cache_headers=True)]
         )
+        # The Lovelace cards and the Home Power dashboard's strategy, offered to every page Home Assistant serves from now on.
+        # Here, before the first battery read (which can take a while after a restart), not with the sidebar panel: a page
+        # loaded in between never got this file, and the Home Power dashboard failed to load (#691).
+        from homeassistant.components import frontend
+
+        frontend.add_extra_js_url(hass, f"{STATIC_URL}/homepower-card.js?v={ASSET_TAG}")
         domain_data["ui_api"] = True
     except Exception as err:  # noqa: BLE001 - UI is optional
         _LOGGER.warning("HomePower UI API unavailable; scheduling still works", exc_info=True)
@@ -240,7 +246,6 @@ async def _async_register_panel(hass: HomeAssistant) -> None:
             require_admin=True,
             config={},
         )
-        frontend.add_extra_js_url(hass, f"{STATIC_URL}/homepower-card.js?v={ASSET_TAG}")   # the optional Lovelace card
         _LOGGER.info("HomePower panel registered at /%s", PANEL_URL)
     except Exception as err:  # noqa: BLE001 - UI is optional
         _LOGGER.warning("HomePower sidebar panel could not be registered", exc_info=True)

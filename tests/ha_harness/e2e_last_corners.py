@@ -41,12 +41,14 @@ async def panel_ok():
     try:
         data = {}
         await hp._async_setup_ui_api(hass, data)
+        # the cards' file is offered with the static files, before the first battery read, not later with the panel (#691)
+        early = list(extra)
         await hp._async_register_panel(hass)
     finally:
         (hp._notify, W.async_register, hass.http, frontend.async_remove_panel,
          panel_custom.async_register_panel, frontend.add_extra_js_url) = real
     assert data == {"ui_api": True} and static and not notes, (data, static, notes)
-    assert extra and "homepower-card.js" in extra[0], extra
+    assert early == extra and len(extra) == 1 and "homepower-card.js" in extra[0], (early, extra)
     # set up again after a reload (the panel left in place): neither taken down nor registered again, so whoever has it open
     # stays in it rather than being sent to the default dashboard
     PANEL_URL = hp.PANEL_URL

@@ -34,6 +34,9 @@ button{font:inherit;padding:8px 16px;border-radius:8px;border:1px solid var(--di
 
 // The dashboard "Add as a dashboard" makes (Settings > System): Home Assistant can make that one its default, not this panel.
 const DASHBOARD_URL = "home-power";
+// Its configuration: one panel view of the page card. Not the dashboard strategy: Home Assistant gives up on a strategy whose
+// file has not loaded within a few seconds (after a restart, say), while a card whose file comes late is drawn when it comes.
+const DASHBOARD = { views: [{ type: "panel", path: "home-power", icon: "mdi:home-battery", cards: [{ type: "custom:homepower-page-card" }] }] };
 
 class HomePowerPanel extends HTMLElement {
   constructor() {
@@ -655,7 +658,7 @@ ${esc(where)}</pre></div>`;
         } else if (had.require_admin) {             // made admin-only by beta 438
           if (!await this._call({ type: "lovelace/dashboards/update", dashboard_id: had.id, require_admin: false }, say)) return;
         }
-        if (!await this._call({ type: "lovelace/config/save", url_path: DASHBOARD_URL, config: { strategy: { type: "custom:homepower" } } }, say)) return;
+        if (!await this._call({ type: "lovelace/config/save", url_path: DASHBOARD_URL, config: DASHBOARD }, say)) return;
         say(_t("panel.dashboard_added"), true);
         return;
       }

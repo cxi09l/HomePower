@@ -43,7 +43,9 @@ await click();
 const create = calls.find((c) => c.type === "lovelace/dashboards/create"), save = calls.find((c) => c.type === "lovelace/config/save");
 must("makes a dashboard that can be the default (not admin-only), not in the sidebar (the panel already is)", !!create && create.url_path === "home-power" &&
   create.mode === "storage" && create.require_admin === false && create.show_in_sidebar === false && create.title === "Home Power", JSON.stringify(create));
-must("whose configuration is the Home Power strategy", !!save && save.url_path === "home-power" && save.config.strategy.type === "custom:homepower", JSON.stringify(save));
+must("whose configuration is one panel view of the page card, not the strategy (which times out when its file loads late)", !!save && save.url_path === "home-power" &&
+  !save.config.strategy && save.config.views.length === 1 && save.config.views[0].type === "panel" &&
+  JSON.stringify(save.config.views[0].cards) === JSON.stringify([{ type: "custom:homepower-page-card" }]), JSON.stringify(save));
 must("and says how to make it the default", /Set as default/.test(msg()), msg());
 calls.length = 0;
 await click();
