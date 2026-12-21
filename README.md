@@ -1619,11 +1619,10 @@ could carry out (each one monitor-only, or unable to take that mode).
 tablet beside it): its charge, power, mode, whether it is monitor-only, and what it is doing and why.
 
 **Home Power as the default dashboard:** Home Assistant lets only a dashboard be the default, not an integration's
-sidebar page. So make a dashboard of the Home Power page: *Settings > Dashboards > Add dashboard > New dashboard from
-scratch*, open it, *Edit dashboard*, the three-dot menu, *Raw configuration editor*, and replace everything with
-`strategy: {type: custom:homepower}`. Save, then in *Settings > Dashboards* open its menu and choose *Set as default*.
-The same page is also a card, `type: custom:homepower-page-card`, best in a view of type *Panel*. Like the sidebar page
-it is for administrators.
+sidebar page. In HomePower, *Settings > System > Default dashboard > Add Home Power as a dashboard* adds a dashboard that
+shows the page; then in *Settings > Dashboards* open its menu and choose *Set as default*. (By hand: a new dashboard whose
+raw configuration is `strategy: {type: custom:homepower}`, or the card `type: custom:homepower-page-card` in a view of
+type *Panel*.) Like the sidebar page it is for administrators.
 
 **Diagnostics download** on the integration page, with keys, addresses and serial numbers removed.
 

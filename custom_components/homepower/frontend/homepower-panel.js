@@ -32,6 +32,9 @@ h1{font-size:20px;font-weight:500;margin:0;display:flex;align-items:center;gap:8
 @keyframes r{to{transform:rotate(360deg)}}
 button{font:inherit;padding:8px 16px;border-radius:8px;border:1px solid var(--divider-color);background:var(--card-background-color);color:var(--primary-text-color);cursor:pointer}`;
 
+// The dashboard "Add as a dashboard" makes (Settings > System): Home Assistant can make that one its default, not this panel.
+const DASHBOARD_URL = "home-power";
+
 class HomePowerPanel extends HTMLElement {
   constructor() {
     super();
@@ -638,6 +641,19 @@ ${esc(where)}</pre></div>`;
         if (!res) return;
         if (act === "pushover-test") { if (msg) msg.textContent = res.via === "api" ? _t("panel.sent_with_the_keys_above") : _t("panel.sent_through", { via: res.via }); return; }
         this._poSounds = res.sounds; this._keepForm = true; this._render(); this._keepForm = false; return;     // what is typed in Settings and not saved stays
+      }
+      case "add-dashboard": {         // a dashboard of this page, through Home Assistant's own dashboard calls (#691)
+        const msg = this.shadowRoot.getElementById("db-msg"), say = (m, ok) => { if (msg) { msg.textContent = m; msg.style.color = ok ? "var(--hp-ok)" : ""; } };
+        const list = await this._call({ type: "lovelace/dashboards/list" }, say, true);
+        if (!list) return;
+        if (!(Array.isArray(list) ? list : []).some((d) => d && d.url_path === DASHBOARD_URL)) {
+          const made = await this._call({ type: "lovelace/dashboards/create", url_path: DASHBOARD_URL, title: _t("panel.home_power"), icon: "mdi:home-battery",
+            mode: "storage", require_admin: true, show_in_sidebar: false }, say, true);
+          if (!made) return;
+        }
+        if (!await this._call({ type: "lovelace/config/save", url_path: DASHBOARD_URL, config: { strategy: { type: "custom:homepower" } } }, say)) return;
+        say(_t("panel.dashboard_added"), true);
+        return;
       }
       case "backup-now": {
         const msg = this.shadowRoot.getElementById("bk-msg");

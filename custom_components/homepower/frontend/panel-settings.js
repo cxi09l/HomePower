@@ -297,6 +297,7 @@ export default (U) => {
         { k: "pushover_priority", t: "select", label: _t("settings.priority"), options: [["-1", _t("settings.quiet_no_sound")], ["0", _t("settings.normal")], ["1", _t("settings.high_past_quiet_hours")]] },
         { k: "pushover_buttons", t: "pushover" }]],
       [_t("settings.backup_restore"), "mdi:backup-restore", "system", [{ k: "backup_restore", t: "backup", label: "" }]],
+      [_t("settings.default_dashboard"), "mdi:view-dashboard-outline", "system", [{ k: "dashboard_add", t: "dashboard", label: "" }]],
       [_t("settings.test_run"), "mdi:test-tube", "system", [{ k: "dry_run", t: "bool", label: _t("settings.test_run_dry_run_work_everything") },
         { k: "dry_run_note", t: "note", label: _t("settings.unlike_pause_the_plan_is_still") }]],
       [_t("settings.if_you_remove_homepower"), "mdi:delete-outline", "system", [{ k: "erase_on_remove", t: "bool", label: _t("settings.erase_everything_when_homepower_is_deleted") },
@@ -333,6 +334,9 @@ export default (U) => {
       if (f.t === "lines") return `<div class="presets"><button class="btn sm" data-act="tariff-lines"><ha-icon icon="mdi:playlist-plus"></ha-icon>${_t("settings.add_common_uk_tariffs")}</button></div><span class="hint">${_t("settings.adds_your_own_tariff_from_the")}</span>`;
       if (f.t === "presets") return `${this._guessLine()}<div class="presets">${[[_t("settings.octopus_go"), "00:30", "05:30", ""], [_t("settings.intelligent_octopus_go"), "23:30", "05:30", ""], [_t("settings.economy_7_check_your_bill"), "00:30", "07:30", ""], ["", "23:30", "07:30", ""], [_t("settings.cosy_octopus_3_periods"), "04:00", "07:00", "13:00-16:00, 22:00-00:00", "16:00-19:00"], [_t("settings.octopus_flux_peak_16_00_19"), "02:00", "05:00", "", "16:00-19:00"]]
         .map(([n, a, b, x, d]) => `<button class="btn sm" data-act="tariff-preset" data-a="${a}" data-b="${b}" data-x="${x}" data-d="${d || ""}">${[esc(n), x || d ? "" : `${a}-${b}`].filter(Boolean).join(" ")}</button>`).join("")}</div><span class="hint">${_t("settings.fills_the_two_time_boxes_below")}</span>`;
+      // Home Assistant offers only dashboards as the default, never this sidebar page: a dashboard of the page (#691)
+      if (f.t === "dashboard") return `<p class="hint" style="margin-top:0">${_t("settings.dashboard_hint")}</p>
+        <div class="presets"><button class="btn sm" data-act="add-dashboard"><ha-icon icon="mdi:view-dashboard-edit-outline"></ha-icon>${_t("settings.add_dashboard")}</button></div><div class="err" id="db-msg"></div>`;
       if (f.t === "backup") return `<p class="hint" style="margin-top:0">${_t("settings.save_everything_batteries_schedules_goals_scenes")}</p>
         <label style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="checkbox" id="bk-secrets">${_t("settings.include_ecoflow_access_keys_in_the")}</label>
         <div class="presets"><button class="btn sm" data-act="do-export"><ha-icon icon="mdi:download"></ha-icon>${_t("settings.download_backup")}</button><button class="btn sm" data-act="do-export-setup"><ha-icon icon="mdi:content-copy"></ha-icon>${_t("settings.download_setup_copy")}</button></div>
