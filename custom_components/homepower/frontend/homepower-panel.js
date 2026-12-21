@@ -646,10 +646,14 @@ ${esc(where)}</pre></div>`;
         const msg = this.shadowRoot.getElementById("db-msg"), say = (m, ok) => { if (msg) { msg.textContent = m; msg.style.color = ok ? "var(--hp-ok)" : ""; } };
         const list = await this._call({ type: "lovelace/dashboards/list" }, say, true);
         if (!list) return;
-        if (!(Array.isArray(list) ? list : []).some((d) => d && d.url_path === DASHBOARD_URL)) {
+        // not admin-only: Home Assistant refuses an admin-only dashboard as the default (the page card tells others it is for admins)
+        const had = (Array.isArray(list) ? list : []).find((d) => d && d.url_path === DASHBOARD_URL);
+        if (!had) {
           const made = await this._call({ type: "lovelace/dashboards/create", url_path: DASHBOARD_URL, title: _t("panel.home_power"), icon: "mdi:home-battery",
-            mode: "storage", require_admin: true, show_in_sidebar: false }, say, true);
+            mode: "storage", require_admin: false, show_in_sidebar: false }, say, true);
           if (!made) return;
+        } else if (had.require_admin) {             // made admin-only by beta 438
+          if (!await this._call({ type: "lovelace/dashboards/update", dashboard_id: had.id, require_admin: false }, say)) return;
         }
         if (!await this._call({ type: "lovelace/config/save", url_path: DASHBOARD_URL, config: { strategy: { type: "custom:homepower" } } }, say)) return;
         say(_t("panel.dashboard_added"), true);

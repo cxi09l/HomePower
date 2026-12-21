@@ -1622,7 +1622,8 @@ tablet beside it): its charge, power, mode, whether it is monitor-only, and what
 sidebar page. In HomePower, *Settings > System > Default dashboard > Add Home Power as a dashboard* adds a dashboard that
 shows the page; then in *Settings > Dashboards* open its menu and choose *Set as default*. (By hand: a new dashboard whose
 raw configuration is `strategy: {type: custom:homepower}`, or the card `type: custom:homepower-page-card` in a view of
-type *Panel*.) Like the sidebar page it is for administrators.
+type *Panel*.) The dashboard is not admin-only, as Home Assistant will not make an admin-only dashboard the default;
+the page in it still shows only to administrators, as the sidebar page does.
 
 **Diagnostics download** on the integration page, with keys, addresses and serial numbers removed.
 

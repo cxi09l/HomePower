@@ -26,7 +26,8 @@ el.hass = { states: {}, connection: { subscribeMessage: () => Promise.resolve(()
       calls.push(m);
       if (refuse === m.type) throw new Error("Unauthorized <x>");
       if (m.type === "lovelace/dashboards/list") return dashboards;
-      if (m.type === "lovelace/dashboards/create") { dashboards = [...dashboards, { url_path: m.url_path }]; return { id: m.url_path, ...m }; }
+      if (m.type === "lovelace/dashboards/create") { dashboards = [...dashboards, { id: "home_power", url_path: m.url_path, require_admin: m.require_admin }]; return { id: "home_power", ...m }; }
+      if (m.type === "lovelace/dashboards/update") { dashboards = dashboards.map((d) => (d.id === m.dashboard_id ? { ...d, require_admin: m.require_admin } : d)); return {}; }
     }
     return {};
   } };
@@ -40,16 +41,23 @@ const msg = () => el.shadowRoot.getElementById("db-msg").textContent;
 must("the button is in Settings > System", !!el.shadowRoot.querySelector('.setpane[data-sub="system"] [data-act="add-dashboard"]'));
 await click();
 const create = calls.find((c) => c.type === "lovelace/dashboards/create"), save = calls.find((c) => c.type === "lovelace/config/save");
-must("makes an admin-only dashboard, not in the sidebar (the panel already is)", !!create && create.url_path === "home-power" &&
-  create.mode === "storage" && create.require_admin === true && create.show_in_sidebar === false && create.title === "Home Power", JSON.stringify(create));
+must("makes a dashboard that can be the default (not admin-only), not in the sidebar (the panel already is)", !!create && create.url_path === "home-power" &&
+  create.mode === "storage" && create.require_admin === false && create.show_in_sidebar === false && create.title === "Home Power", JSON.stringify(create));
 must("whose configuration is the Home Power strategy", !!save && save.url_path === "home-power" && save.config.strategy.type === "custom:homepower", JSON.stringify(save));
 must("and says how to make it the default", /Set as default/.test(msg()), msg());
 calls.length = 0;
 await click();
 must("pressed again: not made twice, its configuration put back", !calls.some((c) => c.type === "lovelace/dashboards/create") &&
   calls.some((c) => c.type === "lovelace/config/save"), JSON.stringify(calls));
-for (const step of ["lovelace/dashboards/list", "lovelace/dashboards/create", "lovelace/config/save"]) {
-  dashboards = []; refuse = step; calls.length = 0;
+must("pressed again: nothing to update", !calls.some((c) => c.type === "lovelace/dashboards/update"), JSON.stringify(calls));
+// one made admin-only by beta 438: Home Assistant refuses that as the default, so it is opened up
+dashboards = [{ id: "home_power", url_path: "home-power", require_admin: true }]; calls.length = 0;
+await click();
+const upd = calls.find((c) => c.type === "lovelace/dashboards/update");
+must("an admin-only one from beta 438 is made not admin-only, not made again", !!upd && upd.dashboard_id === "home_power" && upd.require_admin === false &&
+  !calls.some((c) => c.type === "lovelace/dashboards/create") && /Set as default/.test(msg()), JSON.stringify(calls));
+for (const step of ["lovelace/dashboards/list", "lovelace/dashboards/create", "lovelace/dashboards/update", "lovelace/config/save"]) {
+  dashboards = step === "lovelace/dashboards/update" ? [{ id: "home_power", url_path: "home-power", require_admin: true }] : []; refuse = step; calls.length = 0;
   await click();
   must(`a refused ${step} is shown and stops there`, /Unauthorized <x>/.test(msg()) && !/Set as default/.test(msg()) &&
     calls[calls.length - 1].type === step, msg());

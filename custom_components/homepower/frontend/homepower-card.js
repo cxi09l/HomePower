@@ -165,6 +165,7 @@ class HomePowerPageCard extends HTMLElement {
     this.innerHTML = `<ha-card><div style="padding:16px;color:var(--secondary-text-color)">${esc(msg)}</div></ha-card>`;
   }
 }
+// (The dashboard itself is not admin-only: Home Assistant refuses an admin-only dashboard as the default.)
 // The panel's own file, with the same ?v= tag as the panel loads it, so the page is the one module the sidebar uses (tests replace it).
 HomePowerPageCard.load = () => import(`./homepower-panel.js${V}`);
 if (!customElements.get("homepower-page-card")) customElements.define("homepower-page-card", HomePowerPageCard);
