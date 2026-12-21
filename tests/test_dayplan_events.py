@@ -183,3 +183,19 @@ def test_paid_export_never_only_runs_the_house_where_buying_is_cheaper_than_refi
     # a trickle out at a low price does not: the two together are worth less than refilling
     p = plan_day(T0, prices, lambda t: 0.10, flat_use(1000.0), budget_wh=10000, export_max_w=1200, wear=0.05)
     assert (p.slots[0].house_wh, p.slots[0].export_wh) == (0, 0)
+
+
+def test_export_limit_caps_each_half_hour_and_spreads_the_energy_over_more_of_them():
+    # #686: a 3.6 kW export limit on a battery that discharges at 6 kW. Without the limit the plan gave the best half-hours
+    # 3 kWh of export each, more than could leave the house, and the rest stayed in the battery when refilling began.
+    exp = {T0 + timedelta(minutes=30 * i): v for i, v in enumerate([0.15, 0.15, 0.15, 0.15, 0.30, 0.30, 0.15, 0.15])}
+    at = lambda t: exp.get(t.replace(minute=(t.minute // 30) * 30, second=0, microsecond=0))   # noqa: E731
+    free = plan_day(T0, slots(PRICES), at, flat_use(), budget_wh=8000, export_max_w=6000)
+    capped = plan_day(T0, slots(PRICES), at, flat_use(), budget_wh=8000, export_max_w=6000, export_limit_w=3600)
+    assert max(s.export_wh for s in free.slots) > 1800
+    assert all(s.export_wh <= 1800 + 1e-6 for s in capped.slots)           # 3.6 kW for half an hour
+    assert sum(1 for s in capped.slots if s.export_wh > 0) > sum(1 for s in free.slots if s.export_wh > 0)
+    assert round(capped.used_wh) == round(free.used_wh) == 8000              # all of it still planned, just spread out
+    later = plan_day(T0 + timedelta(hours=2), slots(PRICES), at, flat_use(), budget_wh=8000, export_max_w=6000, export_limit_w=3600)
+    assert later.export_now_w == 3600 + 500                                  # the limit out plus the house's own load
+    assert plan_day(T0, slots(PRICES), at, flat_use(), budget_wh=8000, export_max_w=6000, export_limit_w=0).used_wh == free.used_wh

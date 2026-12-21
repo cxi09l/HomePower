@@ -455,7 +455,7 @@ class PricesMixin:
                 export_w += c.max_discharge_w
         export_at = (lambda t: self._export_price_now(rates, t)) if s.engine.export_discharge else None
         return plan_day(now, imp, export_at, self.profile.expected_wh, budget, export_w, self._wear(rates),
-                        horizon_h=horizon, discharge_max_w=house_w or None)
+                        horizon_h=horizon, discharge_max_w=house_w or None, export_limit_w=s.engine.export_limit_w)
 
     def _plan_horizon(self, now: datetime) -> float:
         """How far the day plan may look (core/dayplan.plan_horizon_h): past 24 hours only up to the first time a goal refills
