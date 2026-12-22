@@ -221,12 +221,14 @@ class AccountingMixin:
         totals = {did: lifetime(did, act) for did, act in actuals.items()}
         self.health.update(now.strftime("%G-W%V"), {did: v for did, v in totals.items() if v is not None})
         today, mono = now.strftime("%Y-%m-%d"), time.monotonic()
+        midnight = now.replace(hour=0, minute=0, second=0, microsecond=0, fold=0)
+        day_start_s = mono - (now.timestamp() - midnight.timestamp())
         log = getattr(self, "reading_log", None)
         if log is not None:
             log.add(now.isoformat(timespec="seconds"), wall, grid,
                     {did: (a.online, a.soc, a.power_w, a.pv_w, a.grid_w) for did, a in actuals.items()})
         for did, act in actuals.items():
-            self.availability.update(today, did, act.online, mono, *steps.get(did, (0.0, 0.0)))
+            self.availability.update(today, did, act.online, mono, *steps.get(did, (0.0, 0.0)), day_start_s=day_start_s)
             if act.online:
                 self.own_counters.update(today, did, act.own_kwh, (self.meter.get(f"bat:{did}_in"), self.meter.get(f"bat:{did}_out")))
         self._account_savings(now, actuals, grid, rates, steps, g_out)
