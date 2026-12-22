@@ -132,6 +132,22 @@ async def test_control():
     adapter.config.extra["control_enabled"] = False
     assert results(await coord.test_control("a"))["control allowed"] is False
     adapter.config.extra["control_enabled"] = True
+    # a hand-back the battery does not take is tried again by the loop, while paused too (#696)
+    await h.mgr.set_paused(True)
+    good = adapter.apply
+
+    async def deaf_to_auto(want):
+        if want.mode is not Mode.AUTO:
+            await good(want)
+    adapter.apply = deaf_to_auto
+    assert results(await coord.test_control("a"))["handed back"] is False
+    assert "a" in coord._retry_handback and battery["mode"] is not Mode.AUTO
+    adapter.apply = good
+    coord._snap.devices["a"].last_apply = None
+    await coord.async_refresh()
+    assert battery["mode"] is Mode.AUTO and not coord._snap.devices["a"].release_pending and "a" not in coord._retry_handback
+    await h.mgr.set_paused(False)
+    battery["power"] = 0.0
     battery["soc"] = 99.0                                             # full: tested by discharging
     assert any(n.startswith("sent discharge") for n in results(await coord.test_control("a")))
     battery["soc"] = 12.0

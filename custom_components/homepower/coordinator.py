@@ -166,6 +166,11 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
         self.pv_health = PvHealth(getattr(manager, "pv_health_data", None))   # X1: each solar string against the others
         from .core.tracking import Availability, OwnCounters
         self.own_counters = OwnCounters(getattr(manager, "own_check_data", None))       # its own kWh counters against HomePower's
+        # the counters as last kept (today or yesterday) stand until the battery reports them again: without them its cycles
+        # fell to HomePower's own count for a minute or two at every restart (#b5d28d2c-cb55-4175-b5d5-bb00247ec56f)
+        today = dt_util.now()
+        self._own_last = {did: (own, self._began) for did, own in self.own_counters.latest(
+            tuple(d.strftime("%Y-%m-%d") for d in (today - timedelta(days=1), today))).items()}
         self.availability = Availability(getattr(manager, "availability_data", None))   # how much of each day it could be read
         from .core.tracking import ReadingLog
         self.reading_log = ReadingLog()                             # the last day of readings, for the debug file (tools/replay.py)
@@ -1072,6 +1077,8 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
                 pass
         finally:
             self.testing.discard(device_id)
+            if (left := self._snap.devices.get(device_id)) is not None and left.release_pending:
+                self._retry_handback.add(device_id)     # not handed back: tried again by the loop, while paused too (#696)
         result = {"ok": all(s["ok"] for s in steps if not s.get("info")), "steps": steps}
         # shown in the setup check; the steps also go into the hardware report
         self.manager.tests[device_id] = {"ok": result["ok"], "at": dt_util.now().isoformat(),
