@@ -2488,10 +2488,13 @@ def test_x1_reads_its_own_export_limit_with_its_packs():
                 await d.read()                                     # the first read learns the word order
                 again()
                 assert (await d.read()).export_limit_w == 3600.0
-                for mode, v in ((0, 3600), (2, 0), (2, 40000), (1, 0), (1, 140)):   # off, or no sensible value: none
+                for mode, v in ((0, 3600), (2, 40000), (1, 0), (1, 140)):   # off, or no sensible value: none
                     lim(mode, v)
                     again()
                     assert (await d.read()).export_limit_w is None, (mode, v)
+                lim(2, 0)                                          # fixed at 0 W: no export at all (#693)
+                again()
+                assert (await d.read()).export_limit_w == 0.0
                 lim(1, 60)                                         # 60 % of its rated 6 kW
                 dev.put(10124, 6000)
                 again()
@@ -2500,7 +2503,13 @@ def test_x1_reads_its_own_export_limit_with_its_packs():
                 again()
                 assert (await d.read()).export_limit_w is None
                 dev.put(10124, 6000)
-                _failing_reads(d.client, {10124: ModbusError("illegal address", code=2)})
+                again()
+                assert (await d.read()).export_limit_w == 3600.0
+                fails = {10124: ModbusError("no answer")}
+                _failing_reads(d.client, fails)
+                again()
+                assert (await d.read()).export_limit_w == 3600.0   # a moment's timeout: the last one stands (#694)
+                fails[10124] = ModbusError("illegal address", code=2)
                 again()
                 assert (await d.read()).export_limit_w is None     # refused: no reading
                 d._order = None

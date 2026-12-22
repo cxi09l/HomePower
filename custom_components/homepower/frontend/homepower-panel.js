@@ -467,6 +467,16 @@ ${esc(where)}</pre></div>`;
     catch (e) { (errTarget || ((m) => this._err(m)))(e.message || String(e)); return false; }
   }
 
+  // What the dashboard at this address holds: "page" (the Home Power page card, whatever else was added), "none" (nothing saved, or
+  // the strategy beta 437 made), "other" (someone's own) or "error" (it could not be read; told)
+  async _dashboardHas(url, say) {
+    let c;
+    try { c = await this._hass.callWS({ type: "lovelace/config", url_path: url }); }
+    catch (e) { if (e && e.code === "config_not_found") return "none"; say((e && e.message) || String(e)); return "error"; }
+    if (c && c.strategy && c.strategy.type === "custom:homepower") return "none";
+    return JSON.stringify(c || {}).includes('"custom:homepower-page-card"') ? "page" : "other";
+  }
+
   // A figure that opens a popup (role="button" on a card, not a real button) opens with Enter or Space too; Escape closes the
   // history popup (only that one: the others may hold unsaved edits).
   _key(e) {
@@ -649,16 +659,24 @@ ${esc(where)}</pre></div>`;
         const msg = this.shadowRoot.getElementById("db-msg"), say = (m, ok) => { if (msg) { msg.textContent = m; msg.style.color = ok ? "var(--hp-ok)" : ""; } };
         const list = await this._call({ type: "lovelace/dashboards/list" }, say, true);
         if (!list) return;
+        // A dashboard already at that address may be the user's own (one they called "Home Power" gets it): never written over,
+        // the page then gets the next free address (#692)
+        let url = DASHBOARD_URL, had, has = "none";
+        for (let n = 2; (had = (Array.isArray(list) ? list : []).find((d) => d && d.url_path === url)); url = `${DASHBOARD_URL}-${n++}`) {
+          has = await this._dashboardHas(url, say);
+          if (has === "error") return;
+          if (has !== "other") break;
+        }
         // not admin-only: Home Assistant refuses an admin-only dashboard as the default (the page card tells others it is for admins)
-        const had = (Array.isArray(list) ? list : []).find((d) => d && d.url_path === DASHBOARD_URL);
         if (!had) {
-          const made = await this._call({ type: "lovelace/dashboards/create", url_path: DASHBOARD_URL, title: _t("panel.home_power"), icon: "mdi:home-battery",
+          has = "none";
+          const made = await this._call({ type: "lovelace/dashboards/create", url_path: url, title: _t("panel.home_power"), icon: "mdi:home-battery",
             mode: "storage", require_admin: false, show_in_sidebar: false }, say, true);
           if (!made) return;
         } else if (had.require_admin) {             // made admin-only by beta 438
           if (!await this._call({ type: "lovelace/dashboards/update", dashboard_id: had.id, require_admin: false }, say)) return;
         }
-        if (!await this._call({ type: "lovelace/config/save", url_path: DASHBOARD_URL, config: DASHBOARD }, say)) return;
+        if (has !== "page" && !await this._call({ type: "lovelace/config/save", url_path: url, config: DASHBOARD }, say)) return;
         say(_t("panel.dashboard_added"), true);
         return;
       }

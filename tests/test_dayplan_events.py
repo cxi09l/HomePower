@@ -198,4 +198,5 @@ def test_export_limit_caps_each_half_hour_and_spreads_the_energy_over_more_of_th
     assert round(capped.used_wh) == round(free.used_wh) == 8000              # all of it still planned, just spread out
     later = plan_day(T0 + timedelta(hours=2), slots(PRICES), at, flat_use(), budget_wh=8000, export_max_w=6000, export_limit_w=3600)
     assert later.export_now_w == 3600 + 500                                  # the limit out plus the house's own load
-    assert plan_day(T0, slots(PRICES), at, flat_use(), budget_wh=8000, export_max_w=6000, export_limit_w=0).used_wh == free.used_wh
+    none = plan_day(T0, slots(PRICES), at, flat_use(), budget_wh=8000, export_max_w=6000, export_limit_w=0)      # 0 W: no export (#693)
+    assert none.export_now_w == 0 and not any(s.export_wh for s in none.slots) and any(s.house_wh for s in none.slots)

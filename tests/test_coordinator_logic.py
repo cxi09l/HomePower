@@ -1009,6 +1009,9 @@ def test_day_plan_export_limit_takes_the_x1s_own_only_when_asked():
     assert c._plan_export_limit(actuals) == 3000.0
     c.settings.x1_export_limit_plan = False
     assert c._plan_export_limit(actuals) == 3000.0
+    c.settings.x1_export_limit_plan = True
+    actuals["a"] = Actual(online=True, export_limit_w=0.0)                 # fixed at 0 W: no export at all, not "no limit" (#693)
+    assert c._x1_export_limit(actuals) == 0.0 and c._plan_export_limit(actuals) == 0.0
 
 
 def test_glow_call_with_an_answer_not_shaped_as_documented_costs_only_that_call(monkeypatch):

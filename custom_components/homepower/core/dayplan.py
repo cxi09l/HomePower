@@ -79,11 +79,11 @@ def plan_day(now: datetime, import_slots: list[Slot], export_price_at: Callable[
              export_limit_w: float | None = None) -> DayPlan | None:
     """`import_slots`: price slots (main units) covering at least now..now+horizon. `export_max_w`: the discharge power of the
     batteries that can be told to export; `discharge_max_w`: of all the batteries (what can run the house; None = no limit).
-    `export_limit_w`: the house's export limit (None = none): what can go out to the grid in a half-hour beyond the house's
+    `export_limit_w`: the house's export limit (None = none, 0 = no export at all): what can go out to the grid in a half-hour beyond the house's
     load, whatever the batteries' power, so a limited half-hour is not given more energy than can leave (#686).
     Returns None without enough prices to plan."""
     house_cap_w = float("inf") if discharge_max_w is None else max(0.0, discharge_max_w)
-    out_cap_w = float("inf") if not export_limit_w or export_limit_w <= 0 else float(export_limit_w)
+    out_cap_w = float("inf") if export_limit_w is None else max(0.0, float(export_limit_w))
     now_u = now.astimezone(timezone.utc)
     ahead = sorted((s for s in import_slots if s.end > now_u and s.start < now_u + timedelta(hours=horizon_h)), key=lambda s: s.start)
     if len(ahead) < 2:

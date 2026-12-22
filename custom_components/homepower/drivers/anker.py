@@ -322,8 +322,9 @@ class AnkerModbusDriver:
 
     async def _read_export_limit(self) -> None:
         """X1: its own export limit (10074 mode: 0 off, 1 percent of its rated power 10124, 2 fixed watts; 10075-10076 the
-        value), as an installer set it for the grid code, for the day plan to plan paid export within it (#687). Not read,
-        off, or a percentage of an unknown rating: None."""
+        value), as an installer set it for the grid code, for the day plan to plan paid export within it (#687). Refused,
+        off, or a percentage of an unknown rating: None. Fixed at 0 W is a limit: no export at all, as set_grid_limits takes
+        it (#693). No answer (a moment's timeout): the last one stands, as the packs' do, or the plan would sell past it (#694)."""
         if self._order is None:
             return              # the 32-bit word order is not known yet: never read a number that could be misread
         try:
@@ -334,9 +335,10 @@ class AnkerModbusDriver:
                 rated = to_u32(r[0], r[1], self._order)
                 self._export_limit = v * rated / 100 if rated and 0 < v <= 100 else None
             else:
-                self._export_limit = float(v) if mode == 2 and 0 < v <= X1_LIMIT_MAX_W else None
-        except ModbusError:
-            self._export_limit = None
+                self._export_limit = float(v) if mode == 2 and 0 <= v <= X1_LIMIT_MAX_W else None
+        except ModbusError as err:
+            if err.code is not None:
+                self._export_limit = None
 
     async def _read_packs(self, now: float) -> None:
         """X1: how many packs (10249), the rated capacity (10250), and each pack's block (pack n at 10284 + 56 (n-1), Anker's X1

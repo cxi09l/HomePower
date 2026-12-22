@@ -17,7 +17,7 @@ await import(`${PANEL}?v=1`);
 let failures = 0;
 const must = (n, ok, x = "") => { console.log(ok ? "ok  " : "FAIL", n, ok ? "" : x); if (!ok) failures++; };
 const calls = [];
-let dashboards = [{ url_path: "lovelace-house" }], refuse = null;
+let dashboards = [{ url_path: "lovelace-house" }], refuse = null, configs = {};
 const el = document.createElement("homepower-panel"); document.body.appendChild(el);
 el.hass = { states: {}, connection: { subscribeMessage: () => Promise.resolve(() => {}) },
   callWS: async (m) => {
@@ -26,6 +26,8 @@ el.hass = { states: {}, connection: { subscribeMessage: () => Promise.resolve(()
       calls.push(m);
       if (refuse === m.type) throw new Error("Unauthorized <x>");
       if (m.type === "lovelace/dashboards/list") return dashboards;
+      if (m.type === "lovelace/config") { if (configs[m.url_path]) return configs[m.url_path]; throw Object.assign(new Error("No config found."), { code: "config_not_found" }); }
+      if (m.type === "lovelace/config/save") { configs[m.url_path] = m.config; return null; }
       if (m.type === "lovelace/dashboards/create") { dashboards = [...dashboards, { id: "home_power", url_path: m.url_path, require_admin: m.require_admin }]; return { id: "home_power", ...m }; }
       if (m.type === "lovelace/dashboards/update") { dashboards = dashboards.map((d) => (d.id === m.dashboard_id ? { ...d, require_admin: m.require_admin } : d)); return {}; }
     }
@@ -49,8 +51,7 @@ must("whose configuration is one panel view of the page card, not the strategy (
 must("and says how to make it the default", /Set as default/.test(msg()), msg());
 calls.length = 0;
 await click();
-must("pressed again: not made twice, its configuration put back", !calls.some((c) => c.type === "lovelace/dashboards/create") &&
-  calls.some((c) => c.type === "lovelace/config/save"), JSON.stringify(calls));
+must("pressed again: not made twice, nothing written over", !calls.some((c) => /create|save/.test(c.type)) && /Set as default/.test(msg()), JSON.stringify(calls));
 must("pressed again: nothing to update", !calls.some((c) => c.type === "lovelace/dashboards/update"), JSON.stringify(calls));
 // one made admin-only by beta 438: Home Assistant refuses that as the default, so it is opened up
 dashboards = [{ id: "home_power", url_path: "home-power", require_admin: true }]; calls.length = 0;
@@ -58,6 +59,24 @@ await click();
 const upd = calls.find((c) => c.type === "lovelace/dashboards/update");
 must("an admin-only one from beta 438 is made not admin-only, not made again", !!upd && upd.dashboard_id === "home_power" && upd.require_admin === false &&
   !calls.some((c) => c.type === "lovelace/dashboards/create") && /Set as default/.test(msg()), JSON.stringify(calls));
+must("one whose configuration was never saved gets it", (configs = {}, calls.length = 0, await click(), !!configs["home-power"]), JSON.stringify(calls));
+configs = { "home-power": { strategy: { type: "custom:homepower" } } };
+await click();
+must("the strategy beta 437 made is replaced by the page card", !configs["home-power"].strategy && /homepower-page-card/.test(JSON.stringify(configs)), JSON.stringify(configs));
+// the user's own dashboard, called Home Power too: Home Assistant gives it the same address. Never written over (#692)
+const own = { views: [{ title: "Mine", cards: [{ type: "entities" }] }] };
+dashboards = [{ id: "home_power", url_path: "home-power", require_admin: true }]; configs = { "home-power": own }; calls.length = 0;
+await click();
+must("a dashboard of the user's own at that address is left alone, and the page gets the next one", configs["home-power"] === own &&
+  !calls.some((c) => c.type === "lovelace/dashboards/update") && /homepower-page-card/.test(JSON.stringify(configs["home-power-2"])) &&
+  dashboards.some((d) => d.url_path === "home-power-2") && /Set as default/.test(msg()), JSON.stringify(calls));
+calls.length = 0;
+await click();
+must("pressed again: found there, not made a third time", !calls.some((c) => /create|save/.test(c.type)), JSON.stringify(calls));
+dashboards = [{ id: "home_power", url_path: "home-power" }]; refuse = "lovelace/config"; calls.length = 0;
+await click();
+must("one that cannot be read is not written over", /Unauthorized <x>/.test(msg()) && !calls.some((c) => /create|save/.test(c.type)), JSON.stringify(calls));
+configs = {};
 for (const step of ["lovelace/dashboards/list", "lovelace/dashboards/create", "lovelace/dashboards/update", "lovelace/config/save"]) {
   dashboards = step === "lovelace/dashboards/update" ? [{ id: "home_power", url_path: "home-power", require_admin: true }] : []; refuse = step; calls.length = 0;
   await click();

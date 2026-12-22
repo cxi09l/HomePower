@@ -463,14 +463,14 @@ class PricesMixin:
         """The tightest export limit an Anker X1 that measures the whole house reports in itself (an installer's grid-code
         limit; None: none known). It limits the whole house's export, whatever HomePower tells the batteries (#687)."""
         lims = [a.export_limit_w for d in self.adapters if d.config.extra.get("house_meter") and self._measures_house(d.config)
-                and (a := actuals.get(d.config.device_id)) is not None and a.online and a.export_limit_w]
+                and (a := actuals.get(d.config.device_id)) is not None and a.online and a.export_limit_w is not None]
         return min(lims) if lims else None
 
     def _plan_export_limit(self, actuals: dict[str, Any]) -> float | None:
         """The export limit the day plan keeps paid export within: HomePower's own (Settings > Limits) and, with "plan within
-        the X1's own export limit" on, the X1's, whichever is lower (#686, #687)."""
+        the X1's own export limit" on, the X1's, whichever is lower (#686, #687); 0 = nothing may go out (the X1's, #693)."""
         s = self.settings
-        lims = [float(x) for x in (s.engine.export_limit_w, self._x1_export_limit(actuals) if s.x1_export_limit_plan else None) if x]
+        lims = [float(x) for x in (s.engine.export_limit_w, self._x1_export_limit(actuals) if s.x1_export_limit_plan else None) if x is not None]
         return min(lims) if lims else None
 
     def _plan_horizon(self, now: datetime) -> float:
