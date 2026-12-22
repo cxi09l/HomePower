@@ -142,3 +142,47 @@ def test_the_reading_log_keeps_one_row_per_step_for_a_day():
     assert len(log.rows) == ReadingLog.KEEP and log.rows[-1]["t"] == f"t{ReadingLog.KEEP + 9}"
     d = log.dump()
     assert d["step_s"] == ReadingLog.STEP_S and d["columns"][0] == "online" and d["rows"] == log.rows and d["rows"] is not log.rows
+
+
+def test_midnight_dropout_appears_in_both_days_and_does_not_grow_after_recovery():
+    av = Availability()
+    first, second = "2026-11-30", "2026-12-01"
+    start = 60_000.0
+    av.update(first, "x1", True, start - 60)
+    for minute in range(601):
+        day = first if minute < 240 else second
+        now = start + minute * 60
+        av.update(day, "x1", minute >= 600, now)
+        if minute == 300:
+            rows = av.view("x1", now)
+            assert [(row["dropouts"], row["longest_min"]) for row in rows] == [(1, 240), (1, 60)]
+    assert [(row["dropouts"], row["longest_min"]) for row in av.view("x1", now + 60)] == [(1, 240), (1, 360)]
+    assert Availability(av.dump()).view("x1", 0) == av.view("x1", now)
+
+
+def test_recovery_at_midnight_does_not_create_a_second_dropout():
+    av = Availability()
+    av.update("2026-11-30", "x1", True, 1_000)
+    av.update("2026-11-30", "x1", False, 1_060)
+    av.update("2026-11-30", "x1", False, 1_120)
+    av.update("2026-12-01", "x1", True, 1_180)
+    assert [(row["dropouts"], row["longest_min"]) for row in av.view("x1", 1_180)] == [(1, 2), (0, 0)]
+
+
+def test_midnight_between_samples_splits_the_dropout_at_the_boundary():
+    av = Availability()
+    av.update("2026-11-30", "x1", False, 1_000)
+    av.update("2026-11-30", "x1", False, 1_060)
+    av.update("2026-12-01", "x1", True, 1_120, day_start_s=1_090)
+    assert [(row["dropouts"], row["longest_min"]) for row in av.view("x1", 1_120)] == [(1, 1.5), (1, 0.5)]
+    assert av.days["x1"]["2026-11-30"]["off_s"] == 90
+    assert av.days["x1"]["2026-12-01"]["off_s"] == 30
+    assert av.days["x1"]["2026-12-01"]["ok_s"] == 0
+
+
+def test_a_pause_over_midnight_does_not_invent_dropout_time():
+    av = Availability()
+    av.update("2026-11-30", "x1", False, 1_000)
+    av.update("2026-11-30", "x1", False, 1_060)
+    av.update("2026-12-01", "x1", False, 30_000, day_start_s=20_000)
+    assert [(row["dropouts"], row["longest_min"]) for row in av.view("x1", 30_060)] == [(1, 1), (1, 1)]
