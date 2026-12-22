@@ -126,6 +126,8 @@ export default (U) => {
           <span class="hint">${_t("batteries.only_a_battery_that_measures_the")}</span></div>
         <label style="display:flex;gap:6px;align-items:center;margin:4px 0 10px"><input type="checkbox" id="b-backuphouse" ${d.backup_powers_house ? "checked" : ""}>${_t("batteries.its_backup_eps_sockets_power_the")}</label>
         <span class="hint" style="display:block;margin:-6px 0 10px">${_t("batteries.tick_this_if_the_house_is")}</span>
+        <div id="b-heatbox" hidden><label style="display:flex;gap:6px;align-items:center;margin:4px 0 10px"><input type="checkbox" id="b-selfheats" ${d.self_heats ? "checked" : ""}>${_t("batteries.self_heats")}</label>
+        <span class="hint" style="display:block;margin:-6px 0 10px">${_t("batteries.self_heats_hint")}</span></div>
         <div class="f"><label>${_t("batteries.solar_panels_attached_to_this_battery")}</label><select id="b-solar">${[["auto", _t("batteries.detect_automatically")], ["yes", _t("batteries.yes")], ["no", _t("batteries.no")]].map(([v, l]) => `<option value="${v}" ${(d.solar || "auto") === v ? "selected" : ""}>${l}</option>`).join("")}</select><span class="hint">${_t("batteries.solar_no_x1_hint")}</span></div>
         <div class="f"><label>${_t("batteries.role")}</label><select id="b-role"><option value="normal" ${d.role !== "reserve" ? "selected" : ""}>${_t("batteries.everyday_used_whenever_the_house_needs")}</option><option value="reserve" ${d.role === "reserve" ? "selected" : ""}>${_t("batteries.reserve_held_back_until_the_other")}</option></select>
           <span class="hint">${_t("batteries.a_reserve_battery_needs_control_allowed")}</span></div></details>
@@ -150,6 +152,7 @@ export default (U) => {
       <div class="chips"><span class="chip">${_t("batteries.modes", { p0: (spec.modes || []).map((m) => (MODES[m] || {}).label).join(", ") })}</span></div>
       ${vend ? `<details><summary>${_t("batteries.regions_setup_notes")}</summary><p>${esc(vend)}</p></details>` : ""}</div>`;
     r.getElementById("b-test").innerHTML = "";
+    r.getElementById("b-heatbox").hidden = prof.driver !== "anker_modbus";      // (only an Anker heats itself when asked, #689)
     const box = r.getElementById("b-conn");
     const help = spec.setup_help ? `<p class="hint" style="font-size:13px;color:var(--secondary-text-color);margin:0 0 6px">${esc(spec.setup_help)}</p>` : "";
     if (prof.driver === "anker_modbus") {
@@ -244,7 +247,7 @@ export default (U) => {
     const out = {
       device_id: origId || slug(name) || "battery_" + Date.now().toString(36),
       name, kind: pid,
-      capacity_wh: v("b-cap"), max_charge_w: v("b-mc"), max_discharge_w: v("b-md"), min_soc: v("b-min"), priority: v("b-prio"), role: (r.getElementById("b-role") || {}).value || "normal", solar: (r.getElementById("b-solar") || {}).value || "auto", grid_meter: (r.getElementById("b-gridmeter") || {}).value || "auto", backup_powers_house: !!(r.getElementById("b-backuphouse") || {}).checked,
+      capacity_wh: v("b-cap"), max_charge_w: v("b-mc"), max_discharge_w: v("b-md"), min_soc: v("b-min"), priority: v("b-prio"), role: (r.getElementById("b-role") || {}).value || "normal", solar: (r.getElementById("b-solar") || {}).value || "auto", grid_meter: (r.getElementById("b-gridmeter") || {}).value || "auto", backup_powers_house: !!(r.getElementById("b-backuphouse") || {}).checked, self_heats: prof.driver === "anker_modbus" && !!(r.getElementById("b-selfheats") || {}).checked,
       control_enabled: !!(r.getElementById("b-control") || {}).checked,
     };
     if (prof.driver === "entities" || spec.form === "entities") {

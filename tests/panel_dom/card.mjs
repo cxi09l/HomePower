@@ -61,4 +61,34 @@ el.hass = { states: { "sensor.homepower_home_battery": { ...sensor, last_updated
 must("no battery reading: the flow is a dash, not Idle 0 W", /<b>–<\/b><span>now \(no battery reading\)<\/span>/.test(el.shadowRoot.innerHTML) && !/Idle/.test(el.shadowRoot.innerHTML), el.shadowRoot.innerHTML.slice(0, 1500));
 const entry = (w.customCards || []).find((c) => c.type === "homepower-card");
 must("listed in the card picker, with a preview", !!entry && entry.preview === true && !!entry.name, JSON.stringify(entry));
+// The whole page as a card (#691): Home Assistant offers only dashboards as the default, so a dashboard of this card can be one.
+const PageCard = customElements.get("homepower-page-card");
+const made = [];
+class FakePanel extends w.HTMLElement { set hass(h) { made.push([this, h, this.isConnected, this.narrow]); } }
+customElements.define("homepower-panel", FakePanel);
+let loads = 0, failNext = true;
+PageCard.load = async () => { loads++; if (failNext) { failNext = false; throw new Error("<offline>"); } };
+const page = document.createElement("homepower-page-card"); document.body.appendChild(page);
+page.setConfig({});
+must("the page card is a big card", page.getCardSize() >= 10);
+const admin = { user: { is_admin: true }, states: {} };
+page.hass = admin;
+await new Promise((r) => setTimeout(r, 0));
+must("a page that could not load says why, escaped", /could not load: &lt;offline&gt;/.test(page.innerHTML) && made.length === 0, page.innerHTML);
+page.hass = admin;
+await new Promise((r) => setTimeout(r, 0));
+must("tried again on the next update; the page is attached, then given hass, with narrow off",
+  loads === 2 && made.length === 1 && made[0][1] === admin && made[0][2] === true && made[0][3] === false && page.querySelector("homepower-panel") === made[0][0], JSON.stringify(made.map((m) => m.slice(2))));
+const admin2 = { ...admin };
+page.hass = admin2;
+must("later updates go straight to the page", loads === 2 && made.length === 2 && made[1][1] === admin2 && made[1][0] === made[0][0]);
+const guest = document.createElement("homepower-page-card"); document.body.appendChild(guest);
+guest.hass = { user: { is_admin: false }, states: {} };
+await new Promise((r) => setTimeout(r, 0));
+must("not an administrator: told so, the page is not loaded", /for Home Assistant administrators/.test(guest.innerHTML) && loads === 2, guest.innerHTML);
+const strat = await customElements.get("ll-strategy-dashboard-homepower").generate({}, admin);
+must("the dashboard strategy: one panel view holding the page card", strat.views.length === 1 && strat.views[0].type === "panel" &&
+  strat.views[0].cards.length === 1 && strat.views[0].cards[0].type === "custom:homepower-page-card", JSON.stringify(strat));
+const pageEntry = (w.customCards || []).find((c) => c.type === "homepower-page-card");
+must("the page card is in the card picker", !!pageEntry && !!pageEntry.name && !!pageEntry.description, JSON.stringify(pageEntry));
 process.exit(failures ? 1 : 0);

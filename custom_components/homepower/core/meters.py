@@ -7,6 +7,8 @@ reads such meters as devices of their own, next to the batteries:
   anker_smart_meter_gen2  Anker SOLIX Smart Meter Gen 2, read directly over Modbus TCP. Two clamp sets: CT1 (usually the grid
                           connection) and CT2 (usually the other solar inverter). Register map from Anker's own integration
                           (ha-anker-solix-official, config/42bcf12f...yaml); the same block as the X1's external meter.
+  anker_p1_meter          Anker SOLIX P1 Meter (reads a Dutch / Belgian smart meter's P1 port), over Modbus TCP: the Gen 2's
+                          registers with one figure, the grid connection's (Anker's integration v1.6.0, config/1a190d08...yaml).
   anker_x1_meter          The meter wired to an Anker SOLIX X1 at the grid connection, read through the X1 itself (the X1
                           keeps its own copy of the meter's registers, the same block as the Gen 2's CT1): over the X1's own
                           Modbus connection, which HomePower already has, so there is no address to give and no second client.
@@ -35,6 +37,7 @@ A battery's own "3rd party PV power" (Anker Solarbank, register 10004: the solar
 meter here measures solar, so the same solar is never counted twice.
 """
 from __future__ import annotations
+from collections.abc import Iterable
 from typing import Any
 
 import re
@@ -111,6 +114,19 @@ KINDS: dict[str, dict[str, Any]] = {
             "In the Anker app open the Smart Meter > Settings and switch on Modbus TCP, then give the meter's IP address here. "
             "CT1 is normally on the grid connection and CT2 on the other solar inverter: change them below if yours are wired "
             "differently. The meter may accept one Modbus client at a time, so switch off any other integration that reads it."),
+    },
+    "anker_p1_meter": {
+        "vendor": "Anker", "label": "Anker SOLIX P1 Meter", "driver": "anker_meter",
+        "connection": [
+            {"k": "host", "label": "IP address of the meter", "type": "text", "req": True},
+            {"k": "port", "label": "Modbus TCP port", "type": "number", "req": False, "default": 502},
+            {"k": "unit_id", "label": "Modbus unit ID", "type": "number", "req": False, "default": 1},
+        ],
+        "channels": [{"key": "ct1", "label": "The grid connection (P1 port)", "role": "grid"}],
+        "setup_help": (
+            "Needs the meter's firmware 3.0.0.2 or later and the Anker app 3.27.0 or later. In the Anker app open the P1 Meter > "
+            "Settings and switch on Modbus TCP, then give the meter's IP address here. The meter may accept one Modbus client at "
+            "a time, so switch off any other integration that reads it."),
     },
     "anker_x1_meter": {
         "vendor": "Anker", "label": "Anker SOLIX X1's own meter (read through the X1)", "driver": "x1_meter",
@@ -441,6 +457,14 @@ def decode_anker_meter(regs: dict[int, int], order: str | None = None) -> tuple[
     return {"ct1": i32(10644), "ct2": i32(10675)}, info
 
 
+def x1_whole_amps(volts: Iterable[int | None], amps: Iterable[int | None]) -> bool:
+    """Whether the X1 gives its meter's current in whole amps, not 0.01 A: firmware 1.0.20.5, which gives the voltage in whole
+    volts too, does, rounded down (checked against a Gen 2 meter on the same supply: 5 for 5.6 A, 3 for 3.9 A; #719). A figure
+    over 100 is hundredths whatever the volts say: no house's phase carries that many amps."""
+    return (any(v is not None and 80 <= v <= 500 for v in volts)
+            and all(a is None or abs(a - 0x10000 if a & 0x8000 else a) <= 100 for a in amps))
+
+
 def _x1_volts(v: int | None) -> float | None:
     """The X1's meter voltage: whole volts on some firmware (1.0.19.16), tenths of a volt on older (anker-x1-ha issue #7). Mains
     is 100-500 V, so a figure in that range is whole volts and a figure ten times it is tenths."""
@@ -456,7 +480,12 @@ def decode_x1_meter(regs: dict[int, int], order: str | None = None) -> tuple[dic
     for k in ("ct1_import_kwh", "ct1_export_kwh"):
         if isinstance(info.get(k), (int, float)):
             info[k] = round(info[k] / 10, 2)
+    model = [regs.get(10620 + i) for i in range(10)]          # each word's two letters the other way round from the Gen 2's (#720)
+    if all(w is not None for w in model):
+        info["model"] = _text([(w & 0xFF) << 8 | w >> 8 for w in model if w is not None]) or None
     info["voltage"] = [_x1_volts(regs.get(a)) for a in (10632, 10633, 10634)]
+    if x1_whole_amps([regs.get(a) for a in (10632, 10633, 10634)], [regs.get(a) for a in (10635, 10636, 10637)]):
+        info["ct1_current"] = [None if v is None else float(round(v * 100)) for v in info["ct1_current"]]
     for k in ("ct2_phase_w", "ct2_current", "ct2_pf", "ct2_import_kwh", "ct2_export_kwh", "serial", "firmware"):
         info.pop(k, None)                                  # not in the X1's copy
     return {"ct1": raw["ct1"]}, info
@@ -505,7 +534,17 @@ def ext_solar(meters: list[tuple[dict[str, Any], MeterReading | None]], battery_
 
 
 # ---- finding meters by themselves
-ANKER_METER_CODES = ("DNSL", "DNSM")       # product codes of the Smart Meter Gen 2 in its serial (Anker's integration, product_info)
+ANKER_GEN2_CODES = ("DNSL", "DNSM")        # product codes of the Smart Meter Gen 2 in its serial (Anker's integration, product_info)
+ANKER_P1_CODES = ("E33N", "DMGU")          # ... and of the P1 Meter (Anker's integration v1.6.0)
+ANKER_METER_CODES = ANKER_GEN2_CODES + ANKER_P1_CODES
+# What a P1 Meter answers for (Anker's register map for it): the rest of the Gen 2's block is not its, and is not shown
+P1_INFO = ("model", "serial", "firmware", "ct1_import_kwh", "ct1_export_kwh")
+
+
+def anker_meter_kind(serial: Any) -> str:
+    """Which Anker smart meter a serial is: the P1 Meter's product codes, else the Smart Meter Gen 2 (the one found before
+    the P1 Meter, and the one a serial that says neither has always been taken for)."""
+    return "anker_p1_meter" if anker_product_code(serial) in ANKER_P1_CODES else "anker_smart_meter_gen2"
 
 
 def anker_product_code(sn: Any) -> str | None:
@@ -531,6 +570,9 @@ _HEX_SERIAL = r"^[0-9a-f]{8,16}"
 _OTHER_INTEGRATIONS: tuple[dict[str, Any], ...] = (
     {"platform": "anker_solix_official", "source": "Anker SOLIX integration", "channels": (
         (re.compile(r"_primary_total_active_power$"), "CT1", "grid"), (re.compile(r"_secondary_total_active_power$"), "CT2", "solar"))},
+    # its P1 Meter (v1.6.0): one figure, the grid's, under the bare key (the Gen 2's carry primary_ / secondary_)
+    {"platform": "anker_solix_official", "source": "Anker SOLIX integration", "channels": (
+        (re.compile(r"(?<!primary)(?<!secondary)_total_active_power$"), "Grid", "grid"),)},
     # EcoFlow-Cloud's unique ids are "ecoflow-[api-]<serial>-<key>" with the key's ".", "_", "[" and "]" made "-" (#658):
     # its developer-API devices (api-) and its app-login ones name the same figure differently
     {"platform": "ecoflow_cloud", "source": "EcoFlow-Cloud integration", "model": re.compile(r"smart.?meter", re.I), "channels": (

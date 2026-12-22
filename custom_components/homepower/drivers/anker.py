@@ -1,4 +1,4 @@
-"""Anker SOLIX over local Modbus TCP: Solarbank Max / Max AC, XE / XE AC, Solarbank 4 E5000 Pro, X1.
+"""Anker SOLIX over local Modbus TCP: Solarbank Max / Max AC, XE / XE AC, Solarbank 4 E5000 Pro, Power Dock, X1.
 
 X1: Anker's own "X1 Series Modbus Protocol" V1.0.0 (see core/anker_x1_map.py) is the reference. On the X1, 32-bit
 values come LOW word first and text registers hold their characters low byte first; both are handled below.
@@ -70,7 +70,7 @@ def x1_pack(n: int, r: list[int], ident: tuple[str | None, str | None, str | Non
                 power_w=float(-to_i32(r[4], r[5], order)),                   # the X1 counts + discharging; HomePower + charging
                 soc=float(r[6]) if r[6] <= 100 else None, soh=float(r[7]) if 0 < r[7] <= 100 else None,
                 temp_max_c=_deg(r[10]), temp_min_c=_deg(r[11]))
-TOTALS_MODELS = frozenset({"anker_solarbank_max_ac", "anker_solarbank_max", "anker_xe_ac", "anker_xe"})
+TOTALS_MODELS = frozenset({"anker_solarbank_max_ac", "anker_solarbank_max", "anker_xe_ac", "anker_xe", "anker_power_dock"})
 EPS_MODELS = frozenset({"anker_e5000_pro"})     # the off-grid (backup) port power (10233), as the Anker SOLIX Extras integration finds
 EXTRAS_BUDGET_S = 10.0     # extras are only started this long into a read: a slow X1 must not run the whole read past
                             # the coordinator's 20 s limit and lose the readings already in (#642)
@@ -114,6 +114,7 @@ class AnkerModbusDriver:
         self._ident_at = 0.0                   # when the packs' model / serial / software are next read (they rarely change)
         self._inner_temp: float | None = None  # X1: its inverter's internal temperature (10156): the battery's only without packs
         self._rated: float | None = None       # rated capacity (10250, kWh), expansion batteries included
+        self._export_limit: float | None = None  # X1: its own export limit in watts (10074-10076); None = off or not read
         self._pv: tuple[Any, ...] = ()                   # X1: ((V, A) x 8) from 10167-10182
         self._pv_total: float | None = None    # X1: total PV power, 10183
         self._pv_at = 0.0
@@ -245,7 +246,7 @@ class AnkerModbusDriver:
         no_pv = x1 and self.config.extra.get("solar") == "no"
         return Actual(
             online=True, off_grid=off_grid, protected=bool(off_grid), alarms=alarms, firmware=self._firmware, temp_c=self._temp, limits=self._limits, pack_v=self._pack_v, own_kwh=self._own_kwh, soh=soh,
-            packs=self._packs if x1 else (), rated_kwh=self._rated,
+            packs=self._packs if x1 else (), rated_kwh=self._rated, export_limit_w=self._export_limit if x1 else None,
             inner_temp_c=self._inner_temp if x1 else None,
             status=status, avail_charge_w=None if echo else self._avail(inp, 10036), avail_discharge_w=None if echo else self._avail(inp, 10038),
             eps_w=self._eps, totals=None if x1 else self._totals(inp),
@@ -308,6 +309,7 @@ class AnkerModbusDriver:
                 self._soh = float(h) if 0 < h <= 100 else None
             except ModbusError:
                 self._soh = None
+            await self._read_export_limit()
         packs_t = [p.temp_min_c for p in self._packs if p.temp_min_c is not None]
         # the battery's temperature is its coldest pack's (what charging must allow for); the inverter's only without pack readings
         self._temp = min(packs_t) if packs_t else self._inner_temp
@@ -317,6 +319,26 @@ class AnkerModbusDriver:
                 self._fw_at = now
             except ModbusError:
                 pass
+
+    async def _read_export_limit(self) -> None:
+        """X1: its own export limit (10074 mode: 0 off, 1 percent of its rated power 10124, 2 fixed watts; 10075-10076 the
+        value), as an installer set it for the grid code, for the day plan to plan paid export within it (#687). Refused,
+        off, or a percentage of an unknown rating: None. Fixed at 0 W is a limit: no export at all, as set_grid_limits takes
+        it (#693). No answer (a moment's timeout): the last one stands, as the packs' do, or the plan would sell past it (#694)."""
+        if self._order is None:
+            return              # the 32-bit word order is not known yet: never read a number that could be misread
+        try:
+            mode, hi, lo = await self.client.read_holding(10074, 3)
+            v = to_u32(hi, lo, self._order)
+            if mode == 1:
+                r = await self.client.read_input(10124, 2)
+                rated = to_u32(r[0], r[1], self._order)
+                self._export_limit = v * rated / 100 if rated and 0 < v <= 100 else None
+            else:
+                self._export_limit = float(v) if mode == 2 and 0 <= v <= X1_LIMIT_MAX_W else None
+        except ModbusError as err:
+            if err.code is not None:
+                self._export_limit = None
 
     async def _read_packs(self, now: float) -> None:
         """X1: how many packs (10249), the rated capacity (10250), and each pack's block (pack n at 10284 + 56 (n-1), Anker's X1
@@ -619,6 +641,9 @@ class AnkerModbusDriver:
                                   # percent one whose watts cannot be known: leave it alone
             if not ours and label not in orig:
                 orig[label] = [int(mode), int(cur)]              # what the slot had before HomePower's first write
+            if not ours and mode == 2:
+                mine[label] = int(want)     # before the write: it may take effect with its answer lost (if it did not, the slot
+                                            # does not read this value next time, and is not ours) (#698)
             await self.client.write_multiple(10074 + base + 1, from_i32(int(want), order))
             # HomePower's from here: a slot already in fixed watts has its new value in force even if the mode write fails,
             # and it must still be put back when HomePower's limit is cleared (a slot that was off is not ours next time)

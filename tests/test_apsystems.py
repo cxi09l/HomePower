@@ -166,3 +166,11 @@ def test_its_settings_are_checked():
     for bad in ({}, {"host": ""}, {"host": "192.168.1.70/x"}, {"host": "a@b"}, {"host": "x", "port": 0}):
         with pytest.raises(ValidationError):
             device_from_dict({**base, "connection": bad})
+
+
+def test_an_ipv6_address_is_written_in_brackets():
+    # without them the port could not be told from the address, and no request ever got there (#716)
+    for host, base in (("fe80::12", "http://[fe80::12]:80"), ("[fe80::12]", "http://[fe80::12]:80"), ("ezhi.lan", "http://ezhi.lan:80")):
+        cfg = DeviceConfig("ez", "EZHI", "apsystems_ezhi", Capabilities(2680, 800, 1000, 10),
+                           extra={"driver": "apsystems_ezhi", "connection": {"host": host}})
+        assert EzhiDriver(cfg, FakeEzhi())._base == base

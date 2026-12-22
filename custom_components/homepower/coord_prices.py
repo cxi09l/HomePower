@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 
 from homeassistant.util import dt as dt_util
 
+from .core.clock import later
 from .core.rates import SLOT, RateTable, Slot, infer_offpeak, parse_rates, per_kwh_scale, scaled, to_main_units, unit_kind
 from .core.report import window_drift
 from .core.insights import RECENT_WEEKS
@@ -33,6 +34,12 @@ if TYPE_CHECKING:
     from .core.settings import AppSettings
 
 
+def own_kind(coord: Any, ent: str) -> str | None:
+    """The unit a price sensor itself says its figures are in ("pence" / "main"), None when it does not."""
+    st = coord.hass.states.get(ent) if ent else None
+    return unit_kind(st.attributes.get("unit_of_measurement")) if st is not None else None
+
+
 class PricesMixin:
     if TYPE_CHECKING:    # used here but defined on the class this is mixed into: declared for the type checker only
         _tariff_checked: Any
@@ -49,7 +56,9 @@ class PricesMixin:
         _exp_table: Any
         _glow: Any
         _log: Any
+        _measures_house: Any
         _notify: Any
+        _snap: Any
         adapters: list[DeviceAdapter]
         alerts: AlertTracker
         day_plan: Any
@@ -378,6 +387,8 @@ class PricesMixin:
                 p = cheap
             else:
                 p = s.export_price
+        elif self.settings.rates_unit == "auto" and (kind := own_kind(self, self.settings.export_rates_entity)):
+            return to_main_units(p, kind)             # the export sensor says its own unit, which may not be the import one's (#709)
         return None if p is None else to_main_units(p, self._unit(rates))
 
     def _wear(self, rates: RateTable | None) -> float:
@@ -431,9 +442,10 @@ class PricesMixin:
 
         return charge_goal(next_event_start(self._event_windows(), now), pct, now)
 
-    def _day_plan(self, rates: RateTable | None, now: datetime, actuals: dict[str, Any]) -> DayPlan | None:
+    def _day_plan(self, rates: RateTable | None, now: datetime, actuals: dict[str, Any], floor_pct: int = 0) -> DayPlan | None:
         """Where the stored energy is worth most until refilling is cheapest (core/dayplan.py). Only when paid export or 'keep
-        stored energy for dearer hours' is on, and prices are known."""
+        stored energy for dearer hours' is on, and prices are known. `floor_pct`: the reserve no battery is discharged below
+        now (a dull day, frost, backup mode): not energy to plan with (#710)."""
         from .core.dayplan import plan_day
         from .core.models import Mode
 
@@ -449,13 +461,27 @@ class PricesMixin:
             act, c = actuals.get(a.config.device_id), a.config.caps
             if not (act and act.online and act.soc is not None and a.config.extra.get("control_enabled", True)):
                 continue
-            budget += max(0.0, act.soc - max(c.min_soc, keep)) / 100 * c.capacity_wh
+            budget += max(0.0, act.soc - max(c.min_soc, keep, floor_pct)) / 100 * c.capacity_wh
             house_w += c.max_discharge_w or 0
             if c.power_control and Mode.DISCHARGE in c.supported_modes and a.config.device_id != s.engine.zero_import_device:
                 export_w += c.max_discharge_w
         export_at = (lambda t: self._export_price_now(rates, t)) if s.engine.export_discharge else None
         return plan_day(now, imp, export_at, self.profile.expected_wh, budget, export_w, self._wear(rates),
-                        horizon_h=horizon, discharge_max_w=house_w or None)
+                        horizon_h=horizon, discharge_max_w=house_w or None, export_limit_w=self._plan_export_limit(actuals))
+
+    def _x1_export_limit(self, actuals: dict[str, Any]) -> float | None:
+        """The tightest export limit an Anker X1 that measures the whole house reports in itself (an installer's grid-code
+        limit; None: none known). It limits the whole house's export, whatever HomePower tells the batteries (#687)."""
+        lims = [a.export_limit_w for d in self.adapters if d.config.extra.get("house_meter") and self._measures_house(d.config)
+                and (a := actuals.get(d.config.device_id)) is not None and a.online and a.export_limit_w is not None]
+        return min(lims) if lims else None
+
+    def _plan_export_limit(self, actuals: dict[str, Any]) -> float | None:
+        """The export limit the day plan keeps paid export within: HomePower's own (Settings > Limits) and, with "plan within
+        the X1's own export limit" on, the X1's, whichever is lower (#686, #687); 0 = nothing may go out (the X1's, #693)."""
+        s = self.settings
+        lims = [float(x) for x in (s.engine.export_limit_w, self._x1_export_limit(actuals) if s.x1_export_limit_plan else None) if x is not None]
+        return min(lims) if lims else None
 
     def _plan_horizon(self, now: datetime) -> float:
         """How far the day plan may look (core/dayplan.plan_horizon_h): past 24 hours only up to the first time a goal refills
@@ -487,11 +513,13 @@ class PricesMixin:
         u = self.settings.rates_unit
         if u != "auto":
             return u
-        for ent in (self._rates_entity(), self.settings.export_rates_entity):    # the sensor's own unit, where it says
-            st = self.hass.states.get(ent) if ent else None
-            if st is not None and (kind := unit_kind(st.attributes.get("unit_of_measurement"))):
-                return kind
+        if kind := own_kind(self, self._rates_entity()):          # the sensor's own unit, where it says
+            return kind
         vals = [x.price for x in rates.slots] if rates is not None else []
+        if kind := own_kind(self, self.settings.export_rates_entity):
+            # the import sensor says none: the export sensor's, unless a whole table of import prices is under 1, which no
+            # tariff is in pence (#709)
+            return "main" if len(vals) >= 12 and max(abs(v) for v in vals) < 1 else kind
         if rates is not None:
             vals += [v for v in (rates.peak, rates.offpeak, rates.dear) if v is not None]
         vals += [v for v in (self.settings.export_price, getattr(self.settings, "export_price_dear", None),
@@ -552,13 +580,10 @@ class PricesMixin:
         rates = self._rates()
         if rates is None or not rates.windows:
             return []
-        t = now.replace(minute=(now.minute // 30) * 30, second=0, microsecond=0).astimezone(dt_util.UTC)
-        hi, out = t + timedelta(hours=hours), []
-        while t < hi:
-            if rates.in_cheap_window(t.astimezone(now.tzinfo).time()):
-                out.append({"start": t.isoformat(), "end": (t + SLOT).isoformat()})
-            t += SLOT
-        return out
+        lo = now.replace(minute=(now.minute // 30) * 30, second=0, microsecond=0)
+        only = RateTable([], 1.0, 0.0, extra_windows=rates.windows, dear=None if rates.dear is None else 2.0, dear_windows=rates.dear_windows)
+        return [{"start": x.start.isoformat(), "end": x.end.isoformat()}         # (cut where a window begins off the half-hour: #721)
+                for x in only.slots_between(lo, later(lo, timedelta(hours=hours))) if x.price == 0.0]
 
     def _price_slots(self, now: datetime, hours: int) -> list[dict[str, Any]]:
         rates = self._rates()
@@ -593,6 +618,7 @@ class PricesMixin:
                 "keep_pct": (None if not self.settings.engine.export_discharge else int(self.settings.export_keep_pct or 0)
                              if getattr(self, "day_plan", None) else self._export_keep_pct(rates, now)),
                 "planned": bool(getattr(self, "day_plan", None)),
+                "x1_limit_w": self._x1_export_limit({k: v.actual for k, v in self._snap.devices.items()}),
                 "export_now_w": self.day_plan.export_now_w if getattr(self, "day_plan", None) else None}
 
     def _cycling(self, did: str, rates: RateTable | None, now: datetime) -> dict[str, Any] | None:

@@ -73,18 +73,24 @@ def _windows(text: str) -> list[tuple[time, time]]:
     return parse_windows(text, same_ok=True)
 
 
-def _in_window(slot: int, windows: list[tuple[time, time]]) -> bool:
-    t = time(slot // 2, 30 * (slot % 2))
+def _inside(minute: int, windows: list[tuple[time, time]]) -> bool:
+    t = time(minute // 60, minute % 60)
     return any((a <= t < b) if a < b else (t >= a or t < b) for a, b in windows)
 
 
-def _rate(t: dict[str, Any], slot: int) -> float:
-    """The tariff's import price in this half-hour of the day: the peak rate in its hours, the cheap one in its, else the standard."""
-    if t.get("dear") is not None and _in_window(slot, t.get("dear_windows") or []):
-        return float(t["dear"])
-    if t["cheap"] is not None and _in_window(slot, t["windows"]):
-        return float(t["cheap"])
-    return float(t["peak"])
+def day_rates(t: dict[str, Any]) -> list[tuple[float, bool]]:
+    """The tariff's import price in each half-hour of the day, and whether that is (mostly) the cheap rate: the peak rate in its
+    hours, the cheap one in its, else the standard. The use is recorded by the half-hour, so one the price changes in
+    (Economy 7 at 00:45-07:45) costs each rate for its part of it (#721)."""
+    out = []
+    for slot in range(48):
+        minutes = range(slot * 30, slot * 30 + 30)
+        dear = sum(_inside(m, t.get("dear_windows") or []) for m in minutes) if t.get("dear") is not None else 0
+        cheap = 0 if t["cheap"] is None else sum(_inside(m, t["windows"]) and not (dear and _inside(m, t["dear_windows"])) for m in minutes)
+        rest = 30 - dear - cheap
+        parts = [(n, float(t[k])) for n, k in ((dear, "dear"), (cheap, "cheap"), (rest, "peak")) if n]
+        out.append((parts[0][1] if len(parts) == 1 else sum(n * p for n, p in parts) / 30, cheap >= 15))
+    return out
 
 
 def compare(usage: dict[str, dict[str, list[float]]], tariffs: list[dict[str, Any]], days: int = 30) -> dict[str, Any]:
@@ -93,9 +99,10 @@ def compare(usage: dict[str, dict[str, list[float]]], tariffs: list[dict[str, An
     res = []
     for t in tariffs:
         buy = earn = 0.0
+        rates = [p for p, _cheap in day_rates(t)]
         for k in keys:
             for i in range(48):
-                buy += usage[k]["imp"][i] * _rate(t, i)
+                buy += usage[k]["imp"][i] * rates[i]
                 earn += usage[k]["exp"][i] * t["export"]
         standing = t["standing"] * len(keys)
         res.append({"name": t["name"], "import_cost": round(buy, 2), "export_earned": round(earn, 2),
@@ -119,11 +126,12 @@ def monthly(usage: dict[str, dict[str, list[float]]], tariffs: list[dict[str, An
     totals: dict[str, list[float]] = {}
     for t in tariffs:
         row = []
+        rates = [p for p, _cheap in day_rates(t)]
         for m in names:
             buy = earn = 0.0
             for k in months[m]:
                 for i in range(48):
-                    buy += usage[k]["imp"][i] * _rate(t, i)
+                    buy += usage[k]["imp"][i] * rates[i]
                     earn += usage[k]["exp"][i] * t["export"]
             row.append(round(buy - earn + t["standing"] * len(months[m]), 2))
         totals[t["name"]] = row

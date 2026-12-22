@@ -124,7 +124,7 @@ class HomePowerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     def _kind_field(self) -> dict[Any, Any]:
         if self._found["vendor"] != "anker":
             return {}
-        kinds, start = anker_kinds(bool(self._found.get("x1")))
+        kinds, start = anker_kinds(bool(self._found.get("x1")), self._found.get("serial"))
         key = vol.Required("kind", default=start) if start else vol.Required("kind")
         return {key: _dropdown(kinds)}
 

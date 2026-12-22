@@ -296,6 +296,15 @@ async def messages(h):
     keys = {k.split("_")[0] for k, _, _ in sent}
     assert {"tariff", "event"} <= keys and "tariff_m200001" not in coord._event_state, (keys, sent)
     assert any("Cheap rate starts" in m for _, m, _ in sent), sent
+    # a cheap start just after midnight is said once, not again as the day changes (#711)
+    coord.apply_settings({"notify_cheap_soon": True, "cheap_soon_below_pct": 90, "price_peak": 0.3, "price_offpeak": 0.1,
+                          "offpeak_start": "00:20", "offpeak_end": "05:00"})
+    sent.clear()
+    for when in (monday.replace(hour=23, minute=55), monday.replace(hour=23, minute=56), (monday + timedelta(days=1)).replace(hour=0, minute=1)):
+        await coord._check_events(when, 0.0, {}, coord._rates())
+    assert sum("Cheap rate starts at 00:20" in m for _, m, _ in sent) == 1, sent
+    coord.apply_settings({"weekly_digest": True, "daily_summary_time": "09:00", "notify_cheap_soon": True, "cheap_soon_below_pct": 90,
+                          "price_peak": 0.3, "price_offpeak": 0.1, "offpeak_start": "09:20", "offpeak_end": "10:00"})
     # one battery not reading: said with the level (#552)
     real_comb = coord._combined
     coord._combined = lambda acts: {"soc": 40.0, "stored_kwh": 2.0, "online": 1, "total": 3}

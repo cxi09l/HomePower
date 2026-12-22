@@ -27,6 +27,8 @@ if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
     from homeassistant.core import HomeAssistant
 
+    from .coordinator import HomePowerCoordinator
+
 _LOGGER = logging.getLogger(__name__.rsplit(".", 1)[0] + ".manager")   # the manager's own logger
 
 
@@ -47,6 +49,8 @@ class BackupMixin:
         _apply: Any
         _check_new_device: Any
         _hand_back: Any
+        _meter_with_saved_secret: Any
+        coordinator: HomePowerCoordinator | None
         _with_saved_secret: Any
         hass: HomeAssistant
 
@@ -184,12 +188,14 @@ class BackupMixin:
                 skipped.append(f"battery {name}: {self._why(err)} (re-add it, keys are not in the file)" if "required" in str(err) else f"battery {name}: {self._why(err)}")
         for raw in data.get("meters") or []:
             try:
-                m = meter_from_dict(raw)
+                m = meter_from_dict(self._meter_with_saved_secret(raw))      # (its password is not in the file: the stored one, #714)
                 if check := getattr(self, "_check_x1_meter", None):
                     check(m)                               # an X1's meter: only an X1 that is here, one meter per X1
                 had = {c.get("entity") for c in (self.meters.get(m["meter_id"]) or {}).get("channels", [])}
                 self.check_not_a_socket([c.get("entity") for c in m.get("channels", []) if c.get("entity") not in had],
                                         "a solar inverter's reading" if solar_only(m) else "a smart meter's reading")
+                if self.coordinator is not None and self.meters.get(m["meter_id"], m) != m:
+                    await self.coordinator.release_curtail(m["meter_id"])     # a limit HomePower lowered goes back first (never raises)
                 self.meters[m["meter_id"]] = m
                 added["meters"] += 1
             except (ValidationError, KeyError, TypeError, ValueError, AttributeError, OverflowError) as err:

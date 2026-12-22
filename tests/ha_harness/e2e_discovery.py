@@ -204,6 +204,9 @@ async def main():
     await flow_for(hass, "zeroconf").async_step_zeroconf(anker_info("10.9.0.6", "AZVDNSM0000000001", "A17X8"))
     assert "10.9.0.6" in mgr.found_meters and "10.9.0.5" not in mgr.found_meters, mgr.found_meters
     mgr._scan_anker = real_scan
+    # an Anker P1 Meter (its product code in its serial): offered as a P1 Meter
+    r = await flow_for(hass, "zeroconf").async_step_zeroconf(anker_info("192.168.7.50", "AZVE33N1234567890", "A17X9"))
+    assert r["reason"] == "meter_found" and mgr.found_meters["192.168.7.50"]["kind"] == "anker_p1_meter", mgr.found_meters
     mgr.found_meters.clear()
     f = flow_for(hass, "zeroconf")
     f._home = lambda: SimpleNamespace(options={"auto_discover": False})

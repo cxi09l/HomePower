@@ -153,6 +153,7 @@ export default (U) => {
         { k: "export_rates_entity", t: "entity", dom: ["sensor", "event"], label: _t("settings.export_price_sensor_agile_outgoing_flux"), hint: _t("settings.price_slots_in_its_attributes_or") + (this.live.export && this.live.export.price_now != null ? ` ${_t("settings.now_exporting_pays_buying_back_costs", { p0: this.live.export.price_now.toFixed(3), p1: this.live.export.buyback != null ? this.live.export.buyback.toFixed(3) : "?" })}` : "") },
         { k: "export_discharge", t: "bool", label: _t("settings.discharge_to_the_grid_while_exporting") },
         num("export_keep_pct", _t("settings.but_never_below"), _t("settings.paid_export_also_keeps_enough_for") + (this.live.export && this.live.export.keep_pct != null ? ` ${_t("settings.right_now_it_would_stop_at", { keep_pct: this.live.export.keep_pct })}` : "")),
+        { k: "x1_export_limit_plan", t: "bool", label: _t("settings.x1_export_limit_plan") + (this.live.export && this.live.export.x1_limit_w != null ? ` ${_t("settings.x1_export_limit_now", { p0: Math.round(this.live.export.x1_limit_w) })}` : "") },
         { k: "export_note", t: "note", label: _t("settings.only_batteries_that_can_be_told") },
         { k: "solar_curtail", t: "bool", label: _t("settings.limit_plug_in_solar_output_a") }]],
       [_t("settings.grid_events"), "mdi:calendar-alert", "prices", [
@@ -296,6 +297,7 @@ export default (U) => {
         { k: "pushover_priority", t: "select", label: _t("settings.priority"), options: [["-1", _t("settings.quiet_no_sound")], ["0", _t("settings.normal")], ["1", _t("settings.high_past_quiet_hours")]] },
         { k: "pushover_buttons", t: "pushover" }]],
       [_t("settings.backup_restore"), "mdi:backup-restore", "system", [{ k: "backup_restore", t: "backup", label: "" }]],
+      [_t("settings.default_dashboard"), "mdi:view-dashboard-outline", "system", [{ k: "dashboard_add", t: "dashboard", label: "" }]],
       [_t("settings.test_run"), "mdi:test-tube", "system", [{ k: "dry_run", t: "bool", label: _t("settings.test_run_dry_run_work_everything") },
         { k: "dry_run_note", t: "note", label: _t("settings.unlike_pause_the_plan_is_still") }]],
       [_t("settings.if_you_remove_homepower"), "mdi:delete-outline", "system", [{ k: "erase_on_remove", t: "bool", label: _t("settings.erase_everything_when_homepower_is_deleted") },
@@ -332,6 +334,9 @@ export default (U) => {
       if (f.t === "lines") return `<div class="presets"><button class="btn sm" data-act="tariff-lines"><ha-icon icon="mdi:playlist-plus"></ha-icon>${_t("settings.add_common_uk_tariffs")}</button></div><span class="hint">${_t("settings.adds_your_own_tariff_from_the")}</span>`;
       if (f.t === "presets") return `${this._guessLine()}<div class="presets">${[[_t("settings.octopus_go"), "00:30", "05:30", ""], [_t("settings.intelligent_octopus_go"), "23:30", "05:30", ""], [_t("settings.economy_7_check_your_bill"), "00:30", "07:30", ""], ["", "23:30", "07:30", ""], [_t("settings.cosy_octopus_3_periods"), "04:00", "07:00", "13:00-16:00, 22:00-00:00", "16:00-19:00"], [_t("settings.octopus_flux_peak_16_00_19"), "02:00", "05:00", "", "16:00-19:00"]]
         .map(([n, a, b, x, d]) => `<button class="btn sm" data-act="tariff-preset" data-a="${a}" data-b="${b}" data-x="${x}" data-d="${d || ""}">${[esc(n), x || d ? "" : `${a}-${b}`].filter(Boolean).join(" ")}</button>`).join("")}</div><span class="hint">${_t("settings.fills_the_two_time_boxes_below")}</span>`;
+      // Home Assistant offers only dashboards as the default, never this sidebar page: a dashboard of the page (#691)
+      if (f.t === "dashboard") return `<p class="hint" style="margin-top:0">${_t("settings.dashboard_hint")}</p>
+        <div class="presets"><button class="btn sm" data-act="add-dashboard"><ha-icon icon="mdi:view-dashboard-edit-outline"></ha-icon>${_t("settings.add_dashboard")}</button></div><div class="err" id="db-msg"></div>`;
       if (f.t === "backup") return `<p class="hint" style="margin-top:0">${_t("settings.save_everything_batteries_schedules_goals_scenes")}</p>
         <label style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="checkbox" id="bk-secrets">${_t("settings.include_ecoflow_access_keys_in_the")}</label>
         <div class="presets"><button class="btn sm" data-act="do-export"><ha-icon icon="mdi:download"></ha-icon>${_t("settings.download_backup")}</button><button class="btn sm" data-act="do-export-setup"><ha-icon icon="mdi:content-copy"></ha-icon>${_t("settings.download_setup_copy")}</button></div>
@@ -355,9 +360,20 @@ export default (U) => {
     const cur = SUBTABS.some(([g]) => g === this._setSub) ? this._setSub : SUBTABS[0][0];
     const name = { grid: _t("settings.group_grid"), prices: _t("settings.group_prices"), solar: _t("settings.group_solar"), backup: _t("settings.group_backup"),
       alerts: _t("settings.group_alerts"), extras: _t("settings.group_extras"), system: _t("settings.group_system") };
+    // What the search looks through (#718): every setting, with the sub-tab and section it is in. Those that are not one plain field
+    // (notes, buttons, lists) are searched by all they say, and stand for their section.
+    const plain = (html) => html.replace(/<[^>]*>/g, " ").replace(/&(gt|lt|amp|quot|apos|nbsp|#39);/g, (_, k) => ({ gt: ">", lt: "<", amp: "&", quot: '"', apos: "'", nbsp: " ", "#39": "'" })[k]).replace(/\s+/g, " ").trim();
+    const FIELDS = ["num", "text", "time", "bool", "select", "secret", "device", "entity", "area", "order", "rules"];
+    this._settingIndex = SEC.flatMap(([h, , g, fs], sec) => fs.map((f) => {
+      const own = FIELDS.includes(f.t), section = plain(h), hint = own ? f.hint || "" : f.t === "note" ? f.label : plain(field(f));
+      const picks = f.t === "select" ? f.options.map(([, l]) => plain(l)) : f.t === "order" ? f.items.map(([, l]) => l) : [];
+      return { k: own ? f.k : "", sec, g, tab: name[g], section, title: own ? f.label : section, hint, more: [...picks, f.k.replace(/_/g, " ")].join(" ") };
+    }));
     return `<div class="bar-actions"><h2>${_t("settings.settings")}</h2></div>
+      <div class="set-find" role="search"><input type="search" id="set-q" value="${esc(this._setQ || "")}" placeholder="${_t("settings.search_settings")}" aria-label="${_t("settings.search_settings")}" aria-controls="set-found" autocomplete="off">
+        <div id="set-found" aria-live="polite">${this._settingResults()}</div></div>
       <div class="subtabs" role="tablist">${SUBTABS.map(([g, icon]) => `<button class="${g === cur ? "on" : ""}" role="tab" aria-selected="${g === cur}" data-act="settings-sub" data-id="${g}"><ha-icon icon="${icon}"></ha-icon>${esc(name[g])}</button>`).join("")}</div>
-      ${SUBTABS.map(([g]) => `<div class="setpane" data-sub="${g}" role="tabpanel" ${g === cur ? "" : "hidden"}><div class="setcols">${SEC.filter((x) => x[2] === g).map(([h, icon, , fs]) => `<div class="card" style="margin-bottom:16px"><h2><ha-icon icon="${icon}"></ha-icon>${h}</h2>${fs.map(field).join("")}</div>`).join("")}</div>
+      ${SUBTABS.map(([g]) => `<div class="setpane" data-sub="${g}" role="tabpanel" ${g === cur ? "" : "hidden"}><div class="setcols">${SEC.map((x, i) => [...x, i]).filter((x) => x[2] === g).map(([h, icon, , fs, i]) => `<div class="card" data-sec="${i}" style="margin-bottom:16px"><h2><ha-icon icon="${icon}"></ha-icon>${h}</h2>${fs.map(field).join("")}</div>`).join("")}</div>
       <div style="max-width:720px"><div class="err" id="g-msg-${g}" ${this._savedNote === g ? 'style="color:var(--hp-ok)"' : ""}>${this._savedNote === g ? _t("settings.saved") : ""}</div><div class="foot"><span></span><div class="r"><button class="btn pri" data-act="save-settings" data-id="${g}">${_t("settings.save_group", { group: esc(name[g]) })}</button></div></div></div></div>`).join("")}`;
   },
 
@@ -369,13 +385,53 @@ export default (U) => {
     await this._tabLoad();                            // (its backups list: drawn again, so the mark goes on after)
     const g = k && Object.keys(this._settingGroups || {}).find((x) => this._settingGroups[x].some((f) => f.k === k));
     if (g) this._settingsSub(g);
-    const box = k && this.shadowRoot.getElementById(`st-${k}`);
-    const card = box && (box.closest(".card") || box);
-    if (card) {
-      if (card.scrollIntoView) card.scrollIntoView({ block: "center" });
-      card.classList.add("flash"); setTimeout(() => card.classList.remove("flash"), 2500);
-      if (box.focus) box.focus({ preventScroll: true });
-    }
+    if (k) this._settingMark(this.shadowRoot.getElementById(`st-${k}`));
+  },
+
+  // One setting (or a section) brought into view and marked for a moment, its card outlined
+  _settingMark(box) {
+    if (!box) return;
+    const card = box.closest(".card") || box, row = box === card ? card : box.closest(".f,label") || box;
+    if (row.scrollIntoView) row.scrollIntoView({ block: row === card ? "start" : "center" });
+    card.classList.add("flash"); setTimeout(() => card.classList.remove("flash"), 2500);
+    if (box !== card && box.focus) box.focus({ preventScroll: true });
+  },
+
+  // The settings that match what was typed (#718): every word, in any order, in the setting's name, section, sub-tab, hint or
+  // choices. Those whose own name matches come first, then those of a section that does; a section stands once.
+  _settingSearch(typed) {
+    const fold = (v) => String(v || "").toLowerCase();
+    const words = fold(typed).split(/\s+/).filter(Boolean);
+    if (!words.length) return [];
+    const has = (v) => { const t = fold(v); return words.every((w) => t.includes(w)); };
+    const seen = new Set();
+    return (this._settingIndex || []).map((x) => ({ ...x, rank: has(x.title) ? 0 : has(`${x.title} ${x.section} ${x.tab}`) ? 1 : has(`${x.title} ${x.section} ${x.tab} ${x.hint} ${x.more}`) ? 2 : 3 }))
+      .filter((x) => x.rank < 3).sort((a, b) => a.rank - b.rank)
+      .filter((x) => { const id = x.k || `#${x.sec}`; if (seen.has(id)) return false; seen.add(id); return true; });
+  },
+
+  // The matches under the search box: each a button with its name, where it is, and its hint when that is what matched
+  _settingResults() {
+    if (!String(this._setQ || "").trim()) return "";
+    const found = this._settingSearch(this._setQ);
+    if (!found.length) return `<p class="hint" style="margin:8px 0 0">${_t("settings.search_none")}</p>`;
+    const cut = (v) => v.length > 160 ? `${v.slice(0, 157).trimEnd()}...` : v;
+    return `<p class="hint" style="margin:8px 0 4px">${_t("settings.search_found", { n: found.length })}</p><div class="set-res">${found.map((x) => `<button data-act="settings-found" data-k="${esc(x.k)}" data-i="${x.sec}">
+      <b>${esc(x.title)}</b><span class="where">${esc(x.k ? `${x.tab} › ${x.section}` : x.tab)}</span>${x.rank === 2 && x.hint ? `<span class="why">${esc(cut(x.hint))}</span>` : ""}</button>`).join("")}</div>`;
+  },
+
+  _settingFilter(typed) {
+    this._setQ = typed;
+    const box = this.shadowRoot.getElementById("set-found");
+    if (box) box.innerHTML = this._settingResults();
+  },
+
+  // A match chosen: its sub-tab, the setting in view. Nothing is redrawn, so what was typed and not saved yet stays.
+  _settingFound(k, sec) {
+    const card = this.shadowRoot.querySelector(`.setpane .card[data-sec="${sec}"]`);
+    if (!card) return;
+    this._settingsSub(card.closest(".setpane").dataset.sub);
+    this._settingMark((k && this.shadowRoot.getElementById(`st-${k}`)) || card);
   },
 
   // Settings' sub-tabs: shown without redrawing the page, so what was typed in the others stays

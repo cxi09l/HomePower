@@ -17,7 +17,7 @@ from .coordinator import HomePowerCoordinator
 from .core.models import Actual, Mode, heating_w
 from .drivers.anker import EPS_MODELS, TOTALS_MODELS
 from .core.meters import KINDS as METER_KINDS, meter_energy_keys, meter_house_key, solar_only
-from .entity import METER_SENSOR_SUFFIXES, HomePowerEntity, battery_device_name, battery_identifier, find_device, meter_device, meter_identifier, meter_unique_id
+from .entity import METER_SENSOR_SUFFIXES, HomePowerEntity, battery_device_name, battery_identifier, battery_unique_id, find_device, meter_device, meter_identifier, meter_unique_id
 
 PARALLEL_UPDATES = 0    # read-only: the coordinator does the fetching
 _LOGGER = logging.getLogger(__name__)
@@ -81,7 +81,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
         for mid, m in now.items():
             want = frozenset(c["role"] for c in m["channels"] if c["role"] not in ("none", "circuit"))
             if METER_KINDS[m["kind"]]["driver"] == "anker_meter":
-                want |= {"ct1", "ct2"}
+                want |= {c["key"] for c in METER_KINDS[m["kind"]]["channels"]}       # CT1 and CT2; a P1 Meter's one figure
             want |= {"grid_in", "grid_out"} if "grid" in want else set()        # its energy, for the Energy dashboard
             want |= {"solar_in"} if "solar" in want else set()
             want |= {"house_in"} if "house" in want else set()
@@ -375,7 +375,7 @@ class _BatteryBase(_Base):
         self._did = device_id
         self._on_battery(device_id)
         self._attr_translation_key = translation_key      # the name is in strings.json (entity.sensor.<key>.name)
-        self._attr_unique_id = f"{entry.entry_id}_{device_id}_{suffix}"
+        self._attr_unique_id = battery_unique_id(entry.entry_id, device_id, suffix)
 
     def _actual(self) -> Actual | None:
         return self.coordinator.shown_actual(self._did)     # the last reading while the readings are only stale

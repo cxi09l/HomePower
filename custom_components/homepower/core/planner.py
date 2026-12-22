@@ -12,6 +12,7 @@ from .rates import Slot
 
 MIN_POWER_W = 50
 MIN_REMAINING_WH = 25     # a need smaller than this is met: it is not worth a command, and in a short clipped slot it would become a huge power
+CHEAPER = 0.01            # another way of sharing the house limit is taken only when it costs at least this share less
 SPREAD_MARGIN = 1.1       # spread charging (#286) plans for this much more than is needed, so it ends a little before its half-hours do
 
 
@@ -70,11 +71,21 @@ def plan_charge(now: datetime, deadline: datetime, needs: list[Need], slots: lis
             return flat
         return even
     plan = _plan(now, deadline, needs, slots, ceiling_w, efficiency, share=False, key=key)
-    if plan[1] and ceiling_w is not None and len(needs) > 1:
-        fair = _plan(now, deadline, needs, slots, ceiling_w, efficiency, share=True, key=key)
-        if sum(fair[1].values()) < sum(plan[1].values()) - 1:
-            return fair
+    if ceiling_w is not None and len(needs) > 1:
+        # a shared house limit: also shared by need, and with the battery that has the least time to spare first. One that gets
+        # further is better; else one that costs clearly less (a slow battery pushed out of the cheap hours pays the dear rate, #724)
+        for other in (_plan(now, deadline, needs, slots, ceiling_w, efficiency, share=True, key=key),
+                      _plan(now, deadline, needs, slots, ceiling_w, efficiency, share=False, key=key, tight=True)):
+            gain = sum(plan[1].values()) - sum(other[1].values())
+            if gain > MIN_REMAINING_WH or (gain >= -MIN_REMAINING_WH and (now_costs := _cost(plan[0], key)) - _cost(other[0], key) > CHEAPER * abs(now_costs)):
+                plan = other
     return plan
+
+
+def _cost(allocs: list[Alloc], key: Callable[[Slot], tuple[Any, ...]] | None) -> float:
+    """What a plan costs, in price x kWh; with another order asked for (carbon), by that order's own figure."""
+    return sum(a.power_w * (a.end - a.start).total_seconds() / 3.6e6 * (a.price if key is None else float(key(Slot(a.start, a.end, a.price))[0]))
+               for a in allocs)
 
 
 def _unit_price(allocs: list[Alloc]) -> float:
@@ -85,7 +96,7 @@ def _unit_price(allocs: list[Alloc]) -> float:
 
 def _plan(now: datetime, deadline: datetime, needs: list[Need], slots: list[Slot], ceiling_w: int | None,
           efficiency: float, share: bool, key: Callable[[Slot], tuple[Any, ...]] | None = None,
-          spread: bool = False) -> tuple[list[Alloc], dict[str, float]]:
+          spread: bool = False, tight: bool = False) -> tuple[list[Alloc], dict[str, float]]:
     eff = {n.device_id: n.efficiency or efficiency for n in needs}
     remaining = {n.device_id: max(0.0, (n.target_soc - n.soc) / 100 * n.capacity_wh) / eff[n.device_id] for n in needs}
     maxw = {n.device_id: n.max_charge_w for n in needs}
@@ -115,8 +126,9 @@ def _plan(now: datetime, deadline: datetime, needs: list[Need], slots: list[Slot
                         allocs.append(Alloc(did, slot.start, slot.end, int(grant[did]), slot.price))
                         remaining[did] -= grant[did] * hours
             continue
-        # when the house limit cannot feed everyone at once, the most efficient battery gets the cheapest slots
-        for did in sorted(remaining, key=lambda k: (-eff[k], -remaining[k])):
+        # when the house limit cannot feed everyone at once, the most efficient battery gets the cheapest slots (tight: the one
+        # that needs the longest at its own power)
+        for did in sorted(remaining, key=lambda k: (-remaining[k] / max(maxw[k], 1) if tight else 0.0, -eff[k], -remaining[k])):
             if remaining[did] < MIN_REMAINING_WH or budget <= 0:
                 continue
             if did in fixed:

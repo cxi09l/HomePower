@@ -200,6 +200,8 @@ class AccountingMixin:
             if act.online and act.own_kwh is not None:
                 own[did] = (act.own_kwh, mono_now)
                 waiting.pop(did, None)
+            elif did in own and not act.online:
+                own[did] = (own[did][0], mono_now)      # not read: that says nothing of its counters, the last ones stand (#695)
             elif did in own and mono_now - own[did][1] > OWN_COUNTERS_WAIT_S:
                 own.pop(did)         # it has stopped reporting them (a firmware update): back to HomePower's counting
 
@@ -264,7 +266,8 @@ class AccountingMixin:
         for did, act in actuals.items():
             d_in, d_out = steps.get(did, (0.0, 0.0))
             stored = act.soc / 100 * caps.get(did, 0) / 1000 if act.online and act.soc is not None and did in caps else None
-            saved += self.ledger.add(day, did, d_in, 1.0 if did in forced else shares.get(did, 0.0), d_out, exp_share, price, exp_price, stored, first) or 0.0
+            saved += self.ledger.add(day, did, d_in, 1.0 if did in forced else shares.get(did, 0.0), d_out, exp_share, price, exp_price, stored, first,
+                                     caps.get(did, 0) / 1000) or 0.0
         self.ledger.forget(set(caps))
         # lifetime money counters (kept with the energy counters) for the 'total' sensors that Home Assistant keeps statistics of
         totals = self.meter.totals
@@ -277,6 +280,7 @@ class AccountingMixin:
         """Remember what each battery was told to do, and what it did, for the plan-versus-actual chart."""
         # batteries Held by raising their backup reserve (no power setting: EcoFlow over the cloud) still charge from their panels
         reserve_held = {a.config.device_id for a in self.adapters if not a.config.caps.power_control}
+        caps = {a.config.device_id: a.config.caps for a in self.adapters}
         for did, act in actuals.items():
             st = self._snap.devices.get(did)
             want = st.desired if st else None
@@ -284,7 +288,11 @@ class AccountingMixin:
             # only what it was actually told: monitor-only, paused or under test it is sent nothing (decision None), so it is
             # not scored against a plan it never got
             if st is not None and want is not None and want.mode is not Mode.AUTO and st.decision is not None:
-                planned = {Mode.CHARGE: 1, Mode.DISCHARGE: -1}.get(want.mode, 0) * float(want.power_w or 0)
+                pw = want.power_w
+                if pw is None and did in caps and want.mode is not Mode.HOLD:      # no power named: as fast as the battery can (#712)
+                    pw = (caps[did].max_discharge_w if want.mode is Mode.DISCHARGE
+                          else self.rate_learner.rates.get(did) or caps[did].max_charge_w)
+                planned = {Mode.CHARGE: 1, Mode.DISCHARGE: -1}.get(want.mode, 0) * float(pw or 0)
                 if want.mode is Mode.HOLD and act.online and (act.power_w or 0) > 0 and did in reserve_held:
                     planned = act.power_w        # Held through its reserve, its own panels still charge it: that is what Hold means
             self.plan_log.add(now, did, planned, act.power_w if act.online else None)

@@ -6,7 +6,7 @@ import logging
 
 from ..core.modbus_map import has_control, parse_map
 from ..core.models import Actual, Desired, DeviceConfig, Mode
-from .modbus import ModbusError, ModbusTcpClient, from_i32, known_down, to_i32, to_u32
+from .modbus import ModbusError, ModbusTcpClient, describe_failure, from_i32, known_down, to_i32, to_u32
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -31,6 +31,7 @@ class GenericModbusDriver:
         c = config.extra["connection"]
         self.map = parse_map(c["map"])
         self.client = client or ModbusTcpClient(c["host"], int(c.get("port", 502)), int(c.get("unit_id", 1)))
+        self.last_error: str | None = None        # why the last read failed (shown with the battery, #715)
 
     async def close(self) -> None:
         await self.client.close()
@@ -73,8 +74,10 @@ class GenericModbusDriver:
         try:
             s = await self._snapshot()
             mode, set_w = (await self._control_state()) if has_control(self.map) else (Mode.AUTO, None)
+            self.last_error = None
             return Actual(online=True, mode=mode, set_power_w=set_w, **s)
         except (ModbusError, IndexError) as err:
+            self.last_error = "its answer was shorter than asked for" if isinstance(err, IndexError) else describe_failure(err)
             _LOGGER.debug("%s read failed: %s", self.config.device_id, err)
             return Actual(online=False, gone=known_down(err))
 

@@ -820,7 +820,7 @@ class HomePowerManager(MetersMixin, SocketsMixin, AnkerMixin, EcoFlowAppMixin, I
         from homeassistant.helpers import device_registry as dr
         from homeassistant.helpers import entity_registry as er
 
-        from .entity import battery_identifier, find_device
+        from .entity import battery_identifier, battery_unique_id, find_device
 
         c = self.coordinator
         if c is None:
@@ -828,7 +828,7 @@ class HomePowerManager(MetersMixin, SocketsMixin, AnkerMixin, EcoFlowAppMixin, I
         try:  # cosmetic clean-up: it must never stop a battery being deleted
             reg, eid = er.async_get(self.hass), cast("ConfigEntry[Any]", c.config_entry).entry_id
             # its own sensors exactly (see sensor.py): a prefix would also catch another battery's ("garage" and "garage_2")
-            mine = {f"{eid}_{device_id}_{s}" for s in BATTERY_SENSOR_SUFFIXES} | {f"{eid}_energy_bat_{device_id}_{d}" for d in ("in", "out")}
+            mine = {battery_unique_id(eid, device_id, s) for s in BATTERY_SENSOR_SUFFIXES} | {f"{eid}_energy_bat_{device_id}_{d}" for d in ("in", "out")}
             for ent in list(er.async_entries_for_config_entry(reg, eid)):
                 if ent.unique_id in mine:
                     reg.async_remove(ent.entity_id)
@@ -904,18 +904,20 @@ class HomePowerManager(MetersMixin, SocketsMixin, AnkerMixin, EcoFlowAppMixin, I
 
     def public_devices(self) -> list[dict[str, Any]]:
         """Devices for the UI: secrets are never sent to the browser."""
-        out = []
-        for saved in self.devices.values():
-            d = dict(saved)
-            conn = dict(d.get("connection", {}))
-            for secret in ("secret_key", "password"):
-                if secret in conn:
-                    conn[secret] = ""
-                    conn["secret_saved"] = True
-            d["connection"] = conn
-            d.update(current_abilities(saved))
-            out.append(d)
-        return out
+        return [self.public_device(saved) for saved in self.devices.values()]
+
+    @staticmethod
+    def public_device(saved: dict[str, Any]) -> dict[str, Any]:
+        """One battery for the UI, without its secret key or password."""
+        d = dict(saved)
+        conn = dict(d.get("connection", {}))
+        for secret in ("secret_key", "password"):
+            if secret in conn:
+                conn[secret] = ""
+                conn["secret_saved"] = True
+        d["connection"] = conn
+        d.update(current_abilities(saved))
+        return d
 
     def entity_ids(self) -> dict[str, Any]:
         """HA entity ids of HomePower's own sensors (the panel uses them for long-term history)."""

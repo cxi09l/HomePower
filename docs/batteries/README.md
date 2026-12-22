@@ -11,6 +11,7 @@ HomePower works out from it, and where it is used (sensors, panel, planning, con
 | [Anker SOLIX XE AC](anker-xe-ac.md) | Anker | Local Modbus TCP |
 | [Anker SOLIX XE](anker-xe.md) | Anker | Local Modbus TCP |
 | [Anker SOLIX Solarbank 4 E5000 Pro](anker-e5000-pro.md) | Anker | Local Modbus TCP |
+| [Anker SOLIX Power Dock (and the Solarbanks paired with it)](anker-power-dock.md) | Anker | Local Modbus TCP |
 | [Anker SOLIX X1](anker-x1.md) | Anker | Local Modbus TCP |
 | [EcoFlow STREAM AC](ecoflow-stream-ac.md) | EcoFlow | EcoFlow cloud (developer API) |
 | [EcoFlow STREAM Pro](ecoflow-stream-pro.md) | EcoFlow | EcoFlow cloud (developer API) |

@@ -72,7 +72,8 @@ def test_charging_while_paid_to_take_the_energy_counts_as_savings():
     lg = Ledger()
     lg.add("2026-11-10", "a", 10.0, 1.0, 0.0, 0.0, -0.05, 0.0, 10.0, -0.05)       # 10 kWh in at -5p: the battery is paid 50p
     lg.add("2026-11-10", "a", 0.0, 0.0, 9.0, 0.0, 0.25, 0.0, 1.0, -0.05)          # 9 kWh used when the import would cost 25p
-    assert lg.saved("2026-11-10") >= 2.85, lg.saved("2026-11-10")            # the 9 kWh value plus the money earned storing it
+    # the 9 kWh's value plus nine tenths of the 50p earned storing 10 (the last kWh, and its 5p, is still in the battery)
+    assert abs(lg.saved("2026-11-10") - (9 * 0.25 + 0.45)) < 1e-6, lg.saved("2026-11-10")
 
 
 def test_an_idle_battery_just_under_a_goal_target_is_not_topped_up_again_and_again():

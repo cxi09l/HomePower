@@ -53,3 +53,41 @@ def test_cold_does_not_break_the_export_limit():
     w = World(now=T, devices=[dev(temp=2, soc=50.0)], settings=Settings(import_limit_w=None, export_limit_w=100), grid_w=-2100.0)
     res = compute(w)
     assert res.reasons["a"] == "export limit" and res.wants["a"].mode is Mode.CHARGE and res.wants["a"].power_w >= 1900, (res.wants, res.reasons)
+
+
+def cheap_night(soc, at, *, price=(0.07, 0.29), **kw):
+    """The zero-import battery in the cheap hours with the house drawing 800 W, and a goal of 95% by 05:30."""
+    slots = [Slot(T + i * H, T + (i + 1) * H, price[0] if 3 <= i < 15 else price[1]) for i in range(30)]
+    st = {k: kw.pop(k) for k in ("save_for_peak", "peak_shaving", "import_limit_w") if k in kw}
+    d = dev(soc=soc, power=kw.pop("power", 0.0))
+    d.controllable = kw.pop("controllable", True)
+    w = World(now=at, devices=[d], grid_w=kw.pop("grid_w", 800.0), rates=RateTable(slots, 0.29, 0.07, None, None),
+              settings=Settings(**{"import_limit_w": None, "zero_import_device": "a", **st}), **kw)
+    return compute(w)
+
+
+GOAL = [Goal(id="g", device_ids=frozenset(), target_soc=95, by=time(5, 30))]
+
+
+def test_the_zero_import_battery_keeps_its_charge_for_the_peak_hours_too():
+    """'Save the battery for peak hours' is for every battery (#725)."""
+    at = T + 6 * H
+    assert cheap_night(80, at, cheap_now=True).wants["a"].mode is Mode.DISCHARGE                      # the option off: as ever
+    r = cheap_night(80, at, cheap_now=True, save_for_peak=True)
+    assert r.wants["a"].mode is Mode.HOLD and r.reasons["a"] == "saving charge for peak-rate hours"
+    r = cheap_night(80, at, cheap_now=True, save_for_peak=True, controllable=False)                  # control off: what it would do
+    assert r.wants["a"].mode is Mode.HOLD and "saving charge" in r.reasons["a"]
+    assert cheap_night(80, at, cheap_now=False, save_for_peak=True).wants["a"].mode is Mode.DISCHARGE
+    r = cheap_night(80, at, cheap_now=True, save_for_peak=True, peak_shaving=True, import_limit_w=5000, grid_w=6000.0)
+    assert r.wants["a"].mode is Mode.DISCHARGE and r.reasons["a"] == "peak shaving"                   # still there to keep under the limit
+    r = compute(World(now=at, devices=[dev(soc=50, power=0.0)], grid_w=-900.0, cheap_now=True,
+                      settings=Settings(import_limit_w=None, zero_import_device="a", save_for_peak=True)))
+    assert r.wants["a"].mode is Mode.CHARGE                                                           # and it still takes up spare solar
+
+
+def test_the_zero_import_battery_does_not_swing_between_its_goal_and_the_house():
+    """At its goal, with nothing cheaper before the deadline, it holds: what it gave away would be bought straight back (#725)."""
+    r = cheap_night(94.6, T + 6 * H, goals=GOAL, cheap_now=True)
+    assert r.wants["a"].mode is Mode.HOLD and r.reasons["a"].startswith("zero-import, held: its goal")
+    assert cheap_night(98, T + 6 * H, goals=GOAL, cheap_now=True).wants["a"].mode is Mode.DISCHARGE   # above its goal: that part is spare
+    assert cheap_night(94.6, T, goals=GOAL, cheap_now=False).wants["a"].mode is Mode.DISCHARGE        # dear now, cheap hours to come

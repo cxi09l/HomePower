@@ -29,7 +29,7 @@ from .rates import RateTable
 from .reconcile import clamp
 from .schedule import ScheduleEntry, resolve_entry
 from .zero_import import desired_for, setpoint
-from .cold import cold_limit
+from .cold import cold_limit, heat_note
 from .wear import rest_target
 
 SOC_MARGIN = 2  # batteries this close to their floor are not asked to discharge more
@@ -43,6 +43,7 @@ class DevIn:
     guard_held: bool = False
     controllable: bool = True   # False = monitor-only: shown, never used to satisfy a guard
     has_solar: bool | None = None   # panels attached to this battery? None = not known
+    heats: bool = False         # heats itself when asked for full power in the cold (its option, and not found otherwise: #689)
     commanded: Mode | None = None   # what HomePower last told it to do (None = nothing): not every battery reports its mode
 
 
@@ -114,6 +115,7 @@ class Result:
     guard_held: dict[str, bool] = field(default_factory=dict)
     allocs: list[Alloc] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    heating: set[str] = field(default_factory=set)      # cold batteries asked for full power so that they heat themselves (#689)
 
 
 GOAL_TOLERANCE_PTS = 1.5   # an idle battery this close to a goal's target is left alone (see the goal planning below)
@@ -168,6 +170,7 @@ def _zero_import(w: World, dev: DevIn) -> Desired:
     sp = setpoint(
         w.grid_w, own_net_discharge_w=-(act.power_w or 0.0), other_charge_w=other_charge,
         max_discharge_w=caps.max_discharge_w, max_charge_w=caps.max_charge_w, current_set_w=signed_cur,
+        other_discharge_w=sum(max(0.0, -(o.actual.power_w or 0.0)) for o in w.devices if o is not dev and o.actual.online),
     )
     return desired_for(sp, caps, act.soc)
 
@@ -209,7 +212,7 @@ def _goal_solar_kwh(w: World, deadline: datetime) -> float | None:
     return w.forecast_by_day.get(day.isoformat())
 
 
-def _plan_goals(w: World, res: Result, show_watched: bool = False) -> dict[str, tuple[Desired, str, str]]:
+def _plan_goals(w: World, res: Result, show_watched: bool, settled: set[str]) -> dict[str, tuple[Desired, str, str]]:
     out: dict[str, tuple[Desired, str, str]] = {}      # device -> (instruction, reason, source: grid / solar / both)
     if not w.goals:
         return out
@@ -283,6 +286,10 @@ def _plan_goals(w: World, res: Result, show_watched: bool = False) -> dict[str, 
                 if weight > 0:
                     res.notes.append(f"goal '{g.id}': half-hours chosen by price and the grid's carbon ({round(100 * weight)}% carbon)")
                 res.allocs += allocs
+                if slots[0].start <= w.now and slots[0].price <= min(s.price for s in slots):
+                    # nothing cheaper comes before the deadline: what the zero-import battery gave the house now would be bought
+                    # back at this price or more, with a tenth lost, again and again (#725)
+                    settled |= {d.config.device_id for d in devs if _soc(d) < tgt(d) + 1}
                 names = {d.config.device_id: d.config.name for d in devs}
                 for did in unmet:                  # (by its name, as the other notes: not the id the user never sees)
                     res.notes.append(f"goal '{g.id}': cannot fully reach {target}% by {deadline:%H:%M} on {names.get(did, did)}")
@@ -327,7 +334,8 @@ def compute(w: World) -> Result:
 def _compute(w: World, show_watched: bool = False) -> Result:
     S, res = w.settings, Result()
     by_id = {d.config.device_id: d for d in w.devices}
-    goal_plan = _plan_goals(w, res, show_watched)
+    settled: set[str] = set()          # batteries whose goal could buy nothing cheaper than now before it is due
+    goal_plan = _plan_goals(w, res, show_watched, settled)
     entries: dict[str, ScheduleEntry] = {}
     goal_src: dict[str, str] = {}      # batteries whose instruction comes from a goal -> its charge source
     soak: set[str] = set()              # batteries soaking up solar while exporting would cost money (charged from surplus only)
@@ -361,6 +369,15 @@ def _compute(w: World, show_watched: bool = False) -> Result:
     # While importing pays, the batteries fill up and stay full: exporting from a full one would be charged straight back (a
     # flip between full-power export and charge every cycle, wearing the battery for nothing)
     export_ok = export_ok and not paid
+    # Battery power that passes the house meter. Charging from a battery's own panels never does: counting it would make the house
+    # look like it imports less than it does, and the import-limit headroom would let the others charge past the limit.
+    online_net = sum((pw - min(max(0.0, x.actual.pv_w or 0.0), pw)) if (pw := x.actual.power_w or 0.0) > 0 else pw
+                     for x in w.devices if x.actual.online)
+    # Never get in the way of solar charging: not this battery's own panels, nor surplus from anywhere else in the house. Surplus a
+    # battery is soaking up never shows at the meter, and a battery's discharge going out is not solar: so the batteries are taken out of
+    # the reading (else: hold, release, hold...).
+    solar_about = (any((o.actual.pv_w or 0) > 50 for o in w.devices if o.actual.online)
+                   or (w.grid_w is not None and w.grid_fresh and w.grid_w <= 100 and w.grid_w - online_net < -50))   # clearly importing: not surplus
     for d in w.devices:
         did, caps = d.config.device_id, d.config.caps
         want, reason = None, ""
@@ -396,6 +413,14 @@ def _compute(w: World, show_watched: bool = False) -> Result:
                 want, reason = Desired(Mode.HOLD), f"zero-import, held: {DISPATCH_REASON if w.dispatching else PAID_REASON}"
             else:
                 want, reason = _zero_import(w, d), "zero-import"
+                if (S.save_for_peak and w.cheap_now and not solar_about and want.mode is Mode.DISCHARGE
+                        and Mode.HOLD in caps.supported_modes):
+                    # its charge is kept for the dear hours, as every other battery's is (#725): left to peak shaving and the hold below
+                    if d.controllable:
+                        continue
+                    want, reason = Desired(Mode.HOLD), "zero-import, held: saving charge for peak-rate hours"      # (only shown: control is off)
+                elif (did in settled and not solar_about and want.mode is Mode.DISCHARGE and Mode.HOLD in caps.supported_modes):
+                    want, reason = Desired(Mode.HOLD), "zero-import, held: its goal would only buy the charge back at this price or more"
         elif costly_export and _can_charge(d) and caps.power_control:
             want, reason = Desired(Mode.CHARGE, caps.max_charge_w, target_soc=100), f"{SOAK_REASON}: soaking up spare solar"
             soak.add(did)
@@ -461,6 +486,8 @@ def _compute(w: World, show_watched: bool = False) -> Result:
         # reaches the meter, so its panels' power is taken off (otherwise it would look like surplus that is not there).
         fixed = sum(max(0.0, (o.actual.power_w or 0.0) - max(0.0, o.actual.pv_w or 0.0)) for o in w.devices
                     if o.actual.online and o.config.device_id not in trackers)
+        # nor is another battery's discharge going out: charging with it only moves energy between batteries, with the losses (#707)
+        given = sum(max(0.0, -(o.actual.power_w or 0.0)) for o in w.devices if o.actual.online and o.config.device_id not in trackers)
         for did in trackers:
             source, d, old = src[did], by_id[did], res.wants[did]
             caps = d.config.caps
@@ -485,7 +512,7 @@ def _compute(w: World, show_watched: bool = False) -> Result:
                     res.reasons[did] += label
                 continue
             own = max(0.0, d.actual.power_w or 0.0)
-            export = -(w.grid_w - fixed)                       # what the house is sending out, ignoring deliberate charging
+            export = -(w.grid_w - fixed) - given               # what the house is sending out of its solar, ignoring deliberate charging
             surplus = max(0.0, min(own + export / len(trackers), float(caps.max_charge_w)))
             cur = d.actual.set_power_w if d.actual.mode is Mode.CHARGE and d.actual.set_power_w else 0
             if surplus < 30:
@@ -566,15 +593,6 @@ def _compute(w: World, show_watched: bool = False) -> Result:
         return any(o.config.extra.get("role") != "reserve" and o.actual.online and o.actual.soc is not None
                    and o.actual.soc > _floor(o.config.caps, w) + SOC_MARGIN + margin for o in w.devices)
 
-    # Battery power that passes the house meter. Charging from a battery's own panels never does: counting it would make the house
-    # look like it imports less than it does, and the import-limit headroom would let the others charge past the limit.
-    online_net = sum((pw - min(max(0.0, x.actual.pv_w or 0.0), pw)) if (pw := x.actual.power_w or 0.0) > 0 else pw
-                     for x in w.devices if x.actual.online)
-    # Never get in the way of solar charging: not this battery's own panels, nor surplus from anywhere else in the house. Surplus a
-    # battery is soaking up never shows at the meter, and a battery's discharge going out is not solar: so the batteries are taken out of
-    # the reading (else: hold, release, hold...).
-    solar_about = (any((o.actual.pv_w or 0) > 50 for o in w.devices if o.actual.online)
-                   or (w.grid_w is not None and w.grid_fresh and w.grid_w <= 100 and w.grid_w - online_net < -50))   # clearly importing: not surplus
     for d in w.devices:
         did, caps = d.config.device_id, d.config.caps
         if (did in res.wants or not d.controllable or not d.actual.online or Mode.HOLD not in caps.supported_modes or solar_about
@@ -623,6 +641,9 @@ def _compute(w: World, show_watched: bool = False) -> Result:
         if res.reasons.get(did) == "export limit":
             continue
         want, note = cold_limit(res.wants[did], by_id[did].actual, by_id[did].config.caps)
+        if note and by_id[did].heats and (ask := heat_note(by_id[did].actual)):
+            want, note = res.wants[did], ask
+            res.heating.add(did)
         if note:
             res.wants[did] = want
             res.reasons[did] = f"{res.reasons.get(did, '')} ({note})".strip()

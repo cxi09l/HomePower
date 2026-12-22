@@ -2,7 +2,7 @@
 best-paid ones, between now and the cheapest coming import price (when refilling is cheap again).
 
 Every half-hour offers two uses for stored energy: covering the house's usual load there (worth that half-hour's import
-price) and, beyond the load, exporting at the battery's full power (worth the export price). The uses are taken best-paid
+price) and, beyond the load, exporting at the batteries' power up to the export limit (worth the export price). The uses are taken best-paid
 first while energy lasts, and only while a use is worth more than buying the energy back later (the cheapest coming price
 divided by the round trip, plus battery wear). Exporting in a half-hour also uses the battery for the house there first,
 because a battery always covers the house before anything reaches the grid.
@@ -75,11 +75,15 @@ class DayPlan:
 
 def plan_day(now: datetime, import_slots: list[Slot], export_price_at: Callable[[datetime], float | None] | None,
              usage_wh: Callable[[datetime, float], float | None] | None, budget_wh: float, export_max_w: float,
-             wear: float = 0.0, horizon_h: float = 24.0, discharge_max_w: float | None = None) -> DayPlan | None:
+             wear: float = 0.0, horizon_h: float = 24.0, discharge_max_w: float | None = None,
+             export_limit_w: float | None = None) -> DayPlan | None:
     """`import_slots`: price slots (main units) covering at least now..now+horizon. `export_max_w`: the discharge power of the
     batteries that can be told to export; `discharge_max_w`: of all the batteries (what can run the house; None = no limit).
+    `export_limit_w`: the house's export limit (None = none, 0 = no export at all): what can go out to the grid in a half-hour beyond the house's
+    load, whatever the batteries' power, so a limited half-hour is not given more energy than can leave (#686).
     Returns None without enough prices to plan."""
     house_cap_w = float("inf") if discharge_max_w is None else max(0.0, discharge_max_w)
+    out_cap_w = float("inf") if export_limit_w is None else max(0.0, float(export_limit_w))
     now_u = now.astimezone(timezone.utc)
     ahead = sorted((s for s in import_slots if s.end > now_u and s.start < now_u + timedelta(hours=horizon_h)), key=lambda s: s.start)
     if len(ahead) < 2:
@@ -121,7 +125,8 @@ def plan_day(now: datetime, import_slots: list[Slot], export_price_at: Callable[
             left -= take
         else:
             house = min(left, house_room)            # the house is covered first: exporting here means running it too
-            out = min(left - house, max(0.0, export_max_w * hours - p.house_wh - house - p.export_wh))
+            out = min(left - house, max(0.0, export_max_w * hours - p.house_wh - house - p.export_wh),
+                      max(0.0, out_cap_w * hours - p.export_wh))
             # only when something goes out, and the two together beat refilling: otherwise this would only run the house in a
             # half-hour where buying is cheaper than refilling (the batteries' power all taken by the house, or nothing left)
             if out <= 1e-6 or house * p.import_price + out * value <= plan.threshold * (house + out):

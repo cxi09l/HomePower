@@ -2,7 +2,7 @@
 import asyncio
 import sys
 import types
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Generic, TypeVar
 
 import pytest
@@ -74,6 +74,7 @@ def bare(manager=None):
     c._snap = coordinator.Snapshot()
     c._read_fails, c._start_slow = {}, set()
     c.last_grid = 120.0
+    c.last_result = types.SimpleNamespace(heating=set())
     c._log = lambda *a, **k: None
     c._set_release = lambda *a, **k: None
     c._rates = lambda: None
@@ -169,6 +170,14 @@ def test_plan_is_recorded_for_the_chart():
     c._record_plan(now.replace(hour=13, minute=30), {"e": Actual(online=True, power_w=300)})   # an Anker's Hold stops that: not following
     rows = {r[0][11:16]: r[1:] for r in c.plan_log.view("e", now.replace(hour=13, minute=40))["rows"]}
     assert rows["13:00"] == [300, 300] and rows["13:30"] == [0, 300]
+    # no power named (#712): as fast as it can, at the rate it was seen to charge at where that is known
+    c.adapters = [types.SimpleNamespace(config=types.SimpleNamespace(device_id="e", caps=Capabilities(5000, 2300, 2000)))]
+    for minute, mode, rates, want in ((0, Mode.CHARGE, {}, 2300), (30, Mode.DISCHARGE, {}, -2000), (60, Mode.CHARGE, {"e": 1800}, 1800)):
+        c.rate_learner = RateLearner(rates)
+        st.desired = Desired(mode)
+        t = now.replace(hour=14) + timedelta(minutes=minute)
+        c._record_plan(t, {"e": Actual(online=True, power_w=100)})
+        assert c.plan_log.view("e", t)["rows"][-1][1] == want, (mode, rates)
 
 
 def test_tariff_drift_alerts_only_when_the_history_disagrees_for_long_enough():
@@ -960,3 +969,152 @@ def test_a_meter_read_ending_in_a_cancellation_of_its_own_is_a_failed_reading():
     c._meter_good, c.meter_readings = {}, {}
     asyncio.run(c._read_meters())
     assert failures and failures[0][0] == "meter m1"
+
+
+def test_a_meter_read_stopped_because_the_update_itself_is_cancelled_still_stops():
+    c = bare()
+    failures = []
+    c._log_failure = lambda *a, **k: failures.append(a)
+    started = asyncio.Event()
+
+    class Slow:
+        async def read(self):
+            started.set()
+            await asyncio.sleep(3600)
+
+    c.meters = [({"meter_id": "m1", "name": "Meter", "kind": "shelly_em"}, Slow())]
+    c._meter_good, c.meter_readings = {}, {}
+
+    async def go():
+        task = asyncio.ensure_future(c._read_meters())
+        await started.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    asyncio.run(go())
+    assert failures == []                                       # not the meter's failure
+
+
+def test_day_plan_export_limit_takes_the_x1s_own_only_when_asked():
+    # #687: an installer's export limit read from an X1 that measures the house; HomePower's own (#686) always counts
+    caps = Capabilities(10000, 5000, 5000, 5, frozenset({Mode.AUTO, Mode.DISCHARGE}), True)
+
+    def x1(did, lim, online=True, **extra):
+        return DeviceConfig(did, did, "anker", caps, extra={"house_meter": True, **extra}), Actual(online=online, export_limit_w=lim)
+    c = bare()
+    devs = [x1("a", 3600.0), x1("b", 3000.0, online=False), x1("c", 2000.0, grid_meter="no"), x1("d", None)]
+    sb = DeviceConfig("s", "s", "anker", caps, extra={})                   # a Solarbank: no house meter
+    c.adapters = [FakeAdapter(cfg, a) for cfg, a in devs] + [FakeAdapter(sb, None)]
+    actuals = {cfg.device_id: a for cfg, a in devs} | {"s": Actual(online=True, export_limit_w=1000.0)}
+    assert c._x1_export_limit(actuals) == 3600.0                           # offline, not the house's, unknown: left out
+    assert c._x1_export_limit({}) is None
+    c.settings = types.SimpleNamespace(engine=types.SimpleNamespace(export_limit_w=None), x1_export_limit_plan=False)
+    assert c._plan_export_limit(actuals) is None                           # off by default
+    c.settings.x1_export_limit_plan = True
+    assert c._plan_export_limit(actuals) == 3600.0
+    c.settings.engine.export_limit_w = 5000
+    assert c._plan_export_limit(actuals) == 3600.0                         # the lower of the two
+    c.settings.engine.export_limit_w = 3000
+    assert c._plan_export_limit(actuals) == 3000.0
+    c.settings.x1_export_limit_plan = False
+    assert c._plan_export_limit(actuals) == 3000.0
+    c.settings.x1_export_limit_plan = True
+    actuals["a"] = Actual(online=True, export_limit_w=0.0)                 # fixed at 0 W: no export at all, not "no limit" (#693)
+    assert c._x1_export_limit(actuals) == 0.0 and c._plan_export_limit(actuals) == 0.0
+
+
+def test_glow_call_with_an_answer_not_shaped_as_documented_costs_only_that_call(monkeypatch):
+    core = sys.modules["homeassistant.core"]
+    if not hasattr(core, "callback"):                           # (the stub above: the Glow module only needs it to import)
+        monkeypatch.setattr(core, "callback", lambda f: f, raising=False)
+    from hp.ihd_glow import _Calls
+
+    async def bad():
+        return {}["missing"]
+
+    async def good():
+        return 5
+
+    calls = _Calls()
+    assert asyncio.run(calls(bad())) == (False, None)
+    assert calls.failed == 1 and calls.last_error.startswith("unexpected answer: KeyError")
+    assert asyncio.run(calls(good())) == (True, 5) and calls.made == 2
+
+
+def test_an_export_sensor_in_another_unit_than_the_import_one_is_read_in_its_own():
+    """#709: the unit was taken from the import sensor for both."""
+    from datetime import datetime, timedelta, timezone
+    from hp.core.rates import RateTable, Slot
+    t0 = datetime(2026, 11, 18, 16, 0, tzinfo=timezone.utc)
+
+    def price(imp_unit, imp, exp_unit, exp, rates_unit="auto"):
+        c = bare()
+        units = {"sensor.imp": imp_unit, "sensor.exp": exp_unit}
+        c.hass = types.SimpleNamespace(states=types.SimpleNamespace(
+            get=lambda e: types.SimpleNamespace(state="1", attributes={"unit_of_measurement": units[e]}) if e in units else None))
+        c.settings = types.SimpleNamespace(rates_unit=rates_unit, rates_entity="sensor.imp", export_rates_entity="sensor.exp", export_price=None)
+        c._rates_entity = lambda: "sensor.imp"
+        table = RateTable([Slot(t0 + timedelta(minutes=30 * i), t0 + timedelta(minutes=30 * (i + 1)), imp) for i in range(16)])
+        c._exp_table = RateTable([Slot(t0, t0 + timedelta(minutes=30), exp)])
+        return round(c._price_now(table, t0), 4), round(c._export_price_now(table, t0), 4)
+
+    assert price("GBP/kWh", 0.25, "p/kWh", 15.0) == (0.25, 0.15)
+    assert price("p/kWh", 25.0, "GBP/kWh", 0.15) == (0.25, 0.15)
+    assert price(None, 0.25, "p/kWh", 15.0) == (0.25, 0.15)             # the import sensor says nothing: plainly pounds
+    assert price(None, 3.5, "p/kWh", 4.0) == (0.035, 0.04)              # and here plainly pence
+    assert price("p/kWh", 25.0, None, 15.0) == (0.25, 0.15)             # the export sensor says nothing: as the import one
+    assert price("p/kWh", 25.0, "p/kWh", 15.0, "pence") == (0.25, 0.15)
+
+
+def test_the_day_plan_leaves_the_reserve_out_of_what_it_plans_with():
+    """#710: energy below a dull day's, frost or backup reserve is never discharged, so it is not there to plan with."""
+    from datetime import datetime, timedelta, timezone
+    from hp.core.rates import RateTable, Slot
+    t0 = datetime(2026, 11, 18, 16, 0, tzinfo=timezone.utc)
+    c = bare()
+    caps = Capabilities(10000, 3000, 3000, 10)
+    c.adapters = [types.SimpleNamespace(config=types.SimpleNamespace(device_id="a", caps=caps, extra={}))]
+    c.settings = types.SimpleNamespace(export_keep_pct=0, x1_export_limit_plan=False, rates_unit="main", wear_cost=None, engine=types.SimpleNamespace(
+        export_discharge=False, hold_for_dearer=True, zero_import_device=None, export_limit_w=None))
+    c._plan_horizon = lambda now: 24.0
+    c.profile = types.SimpleNamespace(expected_wh=lambda t, h: 400.0 * h)
+    table = RateTable([Slot(t0 + timedelta(hours=i), t0 + timedelta(hours=i + 1), 0.1 if i == 9 else 0.3) for i in range(12)])
+    act = {"a": Actual(online=True, soc=60.0)}
+    assert c._day_plan(table, t0, act).budget_wh == 5000
+    assert c._day_plan(table, t0, act, 40).budget_wh == 2000
+    assert c._day_plan(table, t0, act, 80).budget_wh == 0
+
+
+def test_the_plan_calendars_cheap_periods_begin_and_end_to_the_minute():
+    """Cheap hours of 00:45-07:45 (#721): not 01:00-08:00; a priced peak hour typed across them is not cheap."""
+    from datetime import datetime, time
+    from zoneinfo import ZoneInfo
+    from core.rates import RateTable
+    c, lon = bare(), ZoneInfo("Europe/London")
+    now = datetime(2026, 12, 1, 0, 10, tzinfo=lon)
+    assert c._cheap_spans(now, 24) == []
+    c._rates = lambda: RateTable([], None, None, time(0, 45), time(7, 45))
+    got = c._cheap_spans(now, 24)
+    assert got[0]["start"].startswith("2026-12-01T00:45") and got[-1]["end"].startswith("2026-12-01T07:45")
+    assert all(a["end"] == b["start"] for a, b in zip(got, got[1:]))
+    c._rates = lambda: RateTable([], 0.3, 0.1, time(0, 45), time(7, 45), dear=0.5, dear_windows=[(time(6, 10), time(9, 0))])
+    assert c._cheap_spans(now, 24)[-1]["end"].startswith("2026-12-01T06:10")
+
+
+def test_a_cold_battery_asked_to_heat_itself_is_watched():
+    """#689: it charges or heats, and is asked on; it refuses, and the careful limits are back."""
+    from core.cold import HeatWatch
+    c = bare()
+    c.heat_watch, said = HeatWatch(), []
+    c._log = lambda did, msg: said.append(msg)
+    st = coordinator.DeviceStatus()
+    st.actual = Actual(online=True, soc=40, power_w=0.0, ac_w=-300.0)             # 300 W in, none of it charging: heating
+    c._watch_heating("a", st, True, 0.0)
+    c._watch_heating("a", st, True, 5000.0)
+    assert c.heat_watch.allowed("a", 5000.0) and not said
+    st.last_error = "the battery refused it"
+    c._watch_heating("a", st, True, 5010.0)
+    assert not c.heat_watch.allowed("a", 5011.0) and "did not heat it" in said[0]
+    st.actual = None
+    c._watch_heating("a", st, True, 9000.0)                                      # no reading: nothing to judge
+    assert len(said) == 1

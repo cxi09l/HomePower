@@ -106,7 +106,13 @@ check(tot().join("|") === "05:00–06:00: 300 W of charging in all", "the app's 
 set({ ...read, batteries: { [d0.device_id]: { ...plan, week: [{ days: [0, 1, 2, 3, 4, 5, 6], slots: [{ start: "05:00", end: "06:00", mode: "charge", power_w: 0, soc: 90 }] }] } } });
 check(tot().join("|") === `05:00–06:00: ${d0.max_charge_w >= 1000 ? `${(d0.max_charge_w / 1000).toFixed(2)} kW` : `${d0.max_charge_w} W`} of charging in all` && d0.max_charge_w > 0, "an app charging slot with no limit: the battery's most (#626)");
 el.data.schedules = kept; set(read);
-el.data.schedules = [{ ...el.data.schedules[0], mode: "discharge" }]; el._render();
+const two = { device_ids: ["ctl"], start: "20:00", end: "21:00", mode: "charge", days: [0, 1, 2, 3, 4, 5, 6], enabled: true, priority: 0 }, ap0 = el.live.away;
+el.data.schedules = [{ ...two, id: "First", power_w: 500 }, { ...two, id: "Second", power_w: 900 }]; el._render();
+check(tot().at(-1) === "20:00–21:00: 500 W of charging in all" && [...$$(".tl .row")[1].querySelectorAll(".seg")].at(-1).title.startsWith("First"), "same priority: the first in the list wins, on top and in the total, as the engine picks it (#703)");
+el.data.schedules = [{ ...two, id: "Out", power_w: 500, presence: "away" }, { ...two, id: "In", power_w: 900, presence: "home" }]; el.live = { ...el.live, away: false }; el._render();
+const atHome = tot().at(-1); el.live = { ...el.live, away: true }; el._render();
+check(atHome === "20:00–21:00: 900 W of charging in all" && tot().at(-1) === "20:00–21:00: 500 W of charging in all" && own(1) === 1, "a schedule for home or away only: shown and counted only while that is so (#703)");
+el.live = { ...el.live, away: ap0 }; el.data.schedules = [{ ...kept[0], mode: "discharge" }]; el._render();
 check(tot().join("|") === "00:00–01:00: 4.98 kW of charging in all|01:00–05:00: 2.49 kW of charging in all|05:00–07:30: 4.98 kW of charging in all", "discharging adds nothing");
 el.data.devices = [el.data.devices[0]]; el._render();
 check(!$(".tl .row[data-total]"), "one battery: no total line");

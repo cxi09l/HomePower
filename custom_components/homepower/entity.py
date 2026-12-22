@@ -66,6 +66,16 @@ def battery_device(hass: HomeAssistant, entry_id: str, config: DeviceConfig) -> 
     )
 
 
+HOME_SENSOR_IDS = ("battery_power", "house_power", "grid_power", "external_solar_power")     # sensor.py's own, not a battery's
+
+
+def battery_unique_id(entry_id: str, device_id: str, suffix: str) -> str:
+    """A battery's sensor. The power of one named "Battery", "House" or "Grid" would be the home's own sensor of that id, so
+    it gets another (#717): the ":" keeps it apart from every other battery's."""
+    uid = f"{device_id}_{suffix}"
+    return f"{entry_id}_{'bat:' if uid in HOME_SENSOR_IDS else ''}{uid}"
+
+
 METER_SENSOR_SUFFIXES = ("grid", "solar", "house", "ct1", "ct2", "grid_in", "grid_out", "solar_in", "house_in")   # sensor.py's per-meter sensors
 
 

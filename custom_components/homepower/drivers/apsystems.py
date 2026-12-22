@@ -60,7 +60,9 @@ class EzhiDriver:
     def __init__(self, config: DeviceConfig, session: Any) -> None:
         self.config = config
         c = config.extra["connection"]
-        self._base = f"http://{c['host']}:{int(c.get('port') or 80)}"
+        host = str(c["host"])
+        host = f"[{host}]" if ":" in host and not host.startswith("[") else host          # (an IPv6 address, #716)
+        self._base = f"http://{host}:{int(c.get('port') or 80)}"
         self._session = session
         self.last_quota: dict[str, Any] = {}     # the last /getOutputData answer, for the battery's sheet
         self.last_error: str | None = None

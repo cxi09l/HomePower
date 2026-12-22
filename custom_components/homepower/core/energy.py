@@ -56,6 +56,9 @@ class EnergyMeter:
         return self.totals.get(key, 0.0)
 
 
+UNSEEN_KWH = 0.5     # a level this far (or 3 % of the battery) from what was counted is no rounding of a whole per cent, nor losses
+
+
 class Ledger:
     """Estimated money saved by the batteries, per day (prices in pounds/euros per kWh).
 
@@ -75,7 +78,7 @@ class Ledger:
 
     def add(self, day: str, device_id: str, charged_kwh: float, grid_share: float, discharged_kwh: float,
             export_share: float, price: float | None, export_price: float, stored_kwh: float | None,
-            first_cost: float | None = None) -> float:
+            first_cost: float | None = None, capacity_kwh: float = 0.0) -> float:
         """One step for one battery. `grid_share` = fraction of the charging that came from the grid (the rest was solar);
         `export_share` = fraction of the discharge that went out to the grid rather than into the house; `stored_kwh` =
         energy in the battery now, from its charge level (None if unknown); `first_cost` = what to assume the energy
@@ -86,11 +89,17 @@ class Ledger:
                 st[0] = stored_kwh             # follow the level; the cost per kWh is unchanged
             return 0.0
         if st is None:
-            st = self.stores[device_id] = [stored_kwh or 0.0, price if first_cost is None else first_cost]
+            # (its level now already has this step's energy in it)
+            st = self.stores[device_id] = [max(0.0, (stored_kwh or 0.0) - charged_kwh + discharged_kwh), price if first_cost is None else first_cost]
         kwh, avg = st
         share, exp = max(0.0, min(1.0, grid_share)), max(0.0, min(1.0, export_share))
         pool = kwh * avg + charged_kwh * share * price - discharged_kwh * avg
         new_kwh = stored_kwh if stored_kwh is not None else max(0.0, kwh + charged_kwh - discharged_kwh)
+        unseen = new_kwh - (kwh + charged_kwh - discharged_kwh)
+        if abs(unseen) > max(UNSEEN_KWH, 0.03 * capacity_kwh) + 0.25 * (charged_kwh + discharged_kwh):
+            # charged or emptied while it was not being read (offline, Home Assistant stopped), or its level was misread: that
+            # part is taken to have cost what the rest did, neither nothing nor the rest's money on top (#726)
+            pool += unseen * avg
         if new_kwh > 0.05:
             # bounded: a blend of the old average and today's price, raised at most by charging/discharging losses
             ceiling = max(avg, price * share)

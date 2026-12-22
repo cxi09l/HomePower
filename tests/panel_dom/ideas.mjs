@@ -124,6 +124,8 @@ click($("[data-act=whatif-run]")); await tick();
 el._hass.callWS = realWS;
 check(card("What if").textContent.includes("+5 kWh"), "What-if: the result names the battery added");
 const wi = sent.find((m) => m.type === "homepower/whatif");
+$("#wi-ak").value = "9"; $("#wi-ak").dispatchEvent(new w.Event("input", { bubbles: true })); $("#wi-br").value = ""; $("#wi-br").dispatchEvent(new w.Event("input", { bubbles: true })); el._render();
+check(card("What if").textContent.includes("+5 kWh") && $("#wi-ak").value === "9" && $("#wi-br").value === "", "What-if: typing after a run does not relabel its result, and an emptied box stays empty (#706)");
 check(wi && wi.alt.add_kwh === 5 && wi.alt.solar_pct === 100 && wi.base.add_kwh === undefined, "What-if: battery added and an emptied solar box sent as no change");
 el.live = { ...el.live, monthly: [{ ...el.live.monthly[1], co2_kg: 14.2 }] }; el._render();
 check(card("Month by month").textContent.includes("14.2 kg CO2 avoided"), "Insights: CO2 avoided per month (#364)");
@@ -200,6 +202,13 @@ check((await blob.text()) === `"'=HYPERLINK(""x"")","-0.41","'@a","+1","Go","-2"
   await el._showRegisters(dev.device_id);
   URL.createObjectURL = realUrl; el._hass.callWS = ws;
   const line = (await regBlob.text()).split("\n")[1];
+  // the list's filter still works once the tab has been left and drawn again (#705)
+  el.tab = "diagnostics"; el._diag = { devices: { [dev.device_id]: { name: "A", driver: "anker_modbus" } } }; el._render(); el.tab = "help"; el._render(); el.tab = "diagnostics"; el._render();
+  const rowsNow = () => $(`#reg-t-${dev.device_id} tbody`).querySelectorAll("tr").length, had = rowsNow(), qb = $(`#reg-q-${dev.device_id}`), nb = $(`#reg-named-${dev.device_id}`);
+  qb.value = "nothing"; qb.dispatchEvent(new w.Event("input", { bubbles: true })); const none = rowsNow();
+  qb.value = "cmd"; qb.dispatchEvent(new w.Event("input", { bubbles: true })); const one = rowsNow();
+  nb.checked = true; nb.dispatchEvent(new w.Event("change", { bubbles: true }));
+  check(had === 1 && none === 0 && one === 1 && rowsNow() === 0, "Registers: the filter works after a look at another tab");
   check(line.endsWith(`"'=cmd|' /C calc'!A0"`) && line.startsWith(`"10001"`), "register CSV: a note like a formula is prefixed: " + line);
 }
 

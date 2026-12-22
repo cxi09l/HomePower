@@ -155,7 +155,7 @@ export default (U) => {
       `<span class="fp">–</span><div class="fsoc"><i style="background:${this._color(b.i)}"></i></div>`, this._histAttr("flow"), `;--bc:${this._color(b.i)}`,
       `<span class="fsock" hidden><ha-icon icon="mdi:power-socket-uk"></ha-icon></span>`)).join("");      // its own socket on (#312): set by _flowPatch
     return `<div class="card flowcard"><h2><ha-icon icon="mdi:home-lightning-bolt-outline"></ha-icon>${_t("flow.power_flow")} <span class="sub" id="fage" style="font-weight:400;font-size:13px">${_t("flow.live")}</span></h2>
-      <div class="flow" style="aspect-ratio:${W}/${H};max-width:max(min(100%, 600px), min(1400px, calc((100vh - 240px) * ${(W / H).toFixed(3)})))" role="img" aria-label="${_t("flow.live_power_flow_between_the_grid", { p0: L.solar ? _t("flow.solar_comma") : "", p1: L.sock.length ? _t("flow.and_out_to_the_sockets") : "" })}">
+      <div class="flow" style="aspect-ratio:${W}/${H};max-width:max(min(100%, 600px), min(1400px, calc((100vh - 240px) * ${(W / H).toFixed(3)})))" role="group" aria-label="${_t("flow.live_power_flow_between_the_grid", { p0: L.solar ? _t("flow.solar_comma") : "", p1: L.sock.length ? _t("flow.and_out_to_the_sockets") : "" })}">
         <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">${paths}</svg>
         ${node("grid", GRID[0], GRID[1], R, "mdi:transmission-tower", _t("flow.grid"), "", this._histAttr("grid"))}
         ${node("house", HOUSE[0], HOUSE[1], R + 8, "mdi:home", _t("flow.house"))}

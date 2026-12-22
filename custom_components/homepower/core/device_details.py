@@ -13,8 +13,9 @@ from typing import Any
 import re
 
 from .anker_x1_map import SOLARBANK_REGISTERS, X1_REGISTERS, alarm_texts
+from .meters import x1_whole_amps
 
-_TEXT = re.compile(r"model name|serial number|software version|hardware version|^model$", re.I)
+_TEXT = re.compile(r"model name|serial number|software version|hardware version|^(meter )?model$", re.I)
 _SIGNED = re.compile(r"power|control|setpoint|temperature", re.I)
 _WATTS = re.compile(r"^(pv power|3rd-party pv power|battery power|load power|grid power|rechargeable power|dischargeable power|"
                     r"rated power|maximum active power|total pv power|maximum charge power|maximum discharge power|ac grid-side output power|"
@@ -48,6 +49,9 @@ _ARRAYS = {
     10632: (3, 0.1, "V (phase A / B / C)"), 10635: (3, 0.01, "A (phase A / B / C)"),
 }
 _SCALED_1 = {10212: (0.001, "", 3), 10237: (0.001, "", 3), 10648: (0.001, "", 3), 10213: (0.01, "Hz", 2), 10238: (0.01, "Hz", 2), 10649: (0.01, "Hz", 2)}
+# One battery pack's own figures, by the end of its name: the scales its card already uses (drivers/anker.x1_pack; #720)
+_PACK = {"rated capacity": (0.1, "kWh", 1), "voltage": (0.1, "V", 1), "maximum temperature": (1, "°C", 0), "minimum temperature": (1, "°C", 0)}
+_PACK_NAME = re.compile(r"^Pack \d+ (.+)$")
 _SB_ENERGY = {10018, 10022, 10024, 10026, 10030, 10034, 10262, 10264}
 
 
@@ -119,6 +123,8 @@ def anker_rows(entries: Iterable[tuple[Any, ...]], values: dict[str, int], order
         if real and label == name:
             label = _ENUM_TAIL.sub("", name)
         unit, shown = "", None
+        pack = _PACK_NAME.match(name)
+        part = pack.group(1) if pack else ""
         if _TEXT.search(name):
             shown = _text(words, x1) or None
         elif kind == "alarm":
@@ -136,6 +142,8 @@ def anker_rows(entries: Iterable[tuple[Any, ...]], values: dict[str, int], order
             count, scale, unit = _ARRAYS[addr]
             if addr == 10632 and 0 < max(words) < 1000:       # firmware 1.0.19.16 reports the meter's voltage in whole volts
                 scale = 1
+            if addr == 10635 and x1_whole_amps([word(a) for a in (10632, 10633, 10634)], words):    # and its current in whole amps (#719)
+                scale = 1
             shown = " / ".join(f"{w * scale:.1f}" if scale >= 0.1 else f"{w * scale:.2f}" for w in words)
         elif n == 1:
             v = words[0]
@@ -147,8 +155,11 @@ def anker_rows(entries: Iterable[tuple[Any, ...]], values: dict[str, int], order
                 shown, unit = f"{v / 10:.1f}", "°C"
             elif addr == 10253:
                 shown, unit = f"{v / 10:.1f}", "V"
-            elif addr == 10649:
-                shown, unit = f"{v / 100:.2f}", "Hz"
+            elif addr == 10649:       # whole hertz on firmware 1.0.20.5, as its volts and amps are whole (#720)
+                shown, unit = f"{v if 40 <= v <= 70 else v / 100:.2f}", "Hz"
+            elif part in _PACK:
+                scale, unit, digits = _PACK[part]
+                shown = f"{v * scale:.{digits}f}"
             elif x1 and addr in _SCALED_1:
                 scale, unit, digits = _SCALED_1[addr]
                 shown = f"{v * scale:.{digits}f}"
@@ -164,9 +175,12 @@ def anker_rows(entries: Iterable[tuple[Any, ...]], values: dict[str, int], order
                 v -= 0x100000000
             if addr == 10250:
                 shown, unit = f"{v / 10:.1f}", "kWh"
+            elif part in _PACK:
+                scale, unit, digits = _PACK[part]
+                shown = f"{v * scale:.{digits}f}"
             elif x1 and addr in _X1_METER_ENERGY:
                 shown, unit = f"{v / 100:.2f}", "kWh"
-            elif addr in energy:
+            elif addr in energy or part == "total discharge energy":
                 if gain:
                     shown, unit = f"{v / gain:.2f}", "kWh"
                 else:
@@ -174,6 +188,8 @@ def anker_rows(entries: Iterable[tuple[Any, ...]], values: dict[str, int], order
             elif addr in (10075, 10078):     # export / import limit: watts in fixed mode, percent of rated power in percent mode
                 mode = word(addr - 1)
                 shown, unit = str(v), "W" if (mode == 2 or (not x1 and mode == 1)) else "%" if mode == 1 else ""      # a Solarbank's limit is on/off, always in watts
+            elif "reactive power" in name.lower():
+                shown, unit = str(v), "var"
             elif _WATTS.search(name):
                 shown, unit = str(v), "W"
             else:

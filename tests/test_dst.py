@@ -121,3 +121,54 @@ def test_fixed_tariff_in_a_zone_45_minutes_off_the_hour_never_overlaps_the_known
     assert all(a.end == b.start for a, b in zip(got, got[1:]))
     assert sum((s.end - s.start).total_seconds() for s in got) == 6 * 3600
     assert [s.price for s in got if s.start == t0 + timedelta(hours=2)] == [10.0]
+
+
+def test_cheap_and_peak_hours_off_the_half_hour_are_priced_to_the_minute():
+    """Economy 7 at 00:45-07:45 (#721): the price changes at 07:45, not at 08:00, on an ordinary day and over both clock changes."""
+    for day in ((2026, 12, 1), (2026, 10, 25), (2027, 3, 28)):
+        lo = datetime(*day, tzinfo=LON)
+        r = RateTable([], 0.3, 0.1, time(0, 45), time(7, 45), dear=0.5, dear_windows=[(time(16, 10), time(18, 50))])
+        slots = r.slots_between(lo, lo + timedelta(days=1))
+        assert all(a.end == b.start for a, b in zip(slots, slots[1:]))
+        for s in slots:
+            t = s.start
+            while t < s.end:
+                assert r.price_at(t.astimezone(LON)) == s.price, (day, s)
+                t += timedelta(minutes=1)
+        first = next(s for s in slots if s.price == 0.1)
+        assert first.start.astimezone(LON).time() == time(0, 45)
+
+
+def test_the_next_cheap_period_is_given_to_the_minute():
+    from core.goodtime import next_cheap
+    r = RateTable([], 0.3, 0.1, time(0, 45), time(7, 45))
+    at = lambda *t: datetime(2026, 12, 1, *t, tzinfo=LON)
+    cheap = lambda t: r.in_cheap_window(t.time())
+    assert next_cheap(at(0, 10), cheap) == at(0, 45) and next_cheap(at(0, 40), cheap) == at(0, 45)
+    assert next_cheap(at(0, 50), cheap) == datetime(2026, 12, 2, 0, 45, tzinfo=LON)      # running now: the one after it
+    on = RateTable([], 0.3, 0.1, time(0, 30), time(4, 30))
+    assert next_cheap(at(0, 0), lambda t: on.in_cheap_window(t.time())) == at(0, 30)
+
+
+def test_a_half_hour_the_price_changes_in_costs_each_rate_for_its_part():
+    """Compare tariffs and What if, with cheap hours of 00:45-07:45 (#721)."""
+    from core.tariffs import compare, day_rates, parse_tariffs
+    t = parse_tariffs("E7; peak=0.30; cheap=0.10; window=00:45-07:45")[0]
+    r = day_rates(t)
+    assert abs(r[1][0] - 0.20) < 1e-9 and abs(r[15][0] - 0.20) < 1e-9 and r[2] == (0.10, True) and r[16] == (0.30, False)
+    assert sum(c for _p, c in r) == 15                                # (a half-hour half cheap counts as cheap)
+    use = {"2026-12-01": {"imp": [1.0] * 48, "exp": [0.0] * 48}}
+    assert compare(use, [t])["tariffs"][0]["import_cost"] == round(7 * 2 * 0.10 + 17 * 2 * 0.30, 2)
+    d = parse_tariffs("Flux; peak=0.30; cheap=0.10; window=00:00-17:00; dear=0.50; dear_window=16:10-19:00")[0]
+    r = day_rates(d)
+    assert r[31] == (0.10, True) and abs(r[32][0] - (10 * 0.10 + 20 * 0.50) / 30) < 1e-9 and r[33] == (0.50, False) and r[38] == (0.30, False)
+
+
+def test_an_appliance_waits_for_cheap_hours_that_begin_off_the_half_hour():
+    from core.appliance import cheap_slots, cheapest_start
+    now = datetime(2026, 12, 1, 22, 10, tzinfo=LON)
+    slots = cheap_slots(now, now + timedelta(hours=10), lambda t: time(0, 45) <= t < time(7, 45))
+    assert all(a.end == b.start for a, b in zip(slots, slots[1:])) and slots[0].start == now and slots[-1].end == now + timedelta(hours=10)
+    assert sum((s.end - s.start for s in slots if s.price == 0), timedelta()) == timedelta(hours=7)
+    start, avg = cheapest_start(slots, now, now + timedelta(hours=10), 120)
+    assert start.strftime("%H:%M") == "00:45" and avg == 0

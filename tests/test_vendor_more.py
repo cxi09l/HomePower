@@ -69,7 +69,11 @@ def test_homewizard_battery_pairs_reads_and_steers():
     hw.pressed.add("10.0.0.3")
     a = run(d.read())
     assert kept == {"10.0.0.2": "TOKMETER", "10.0.0.3": "TOKBAT"}
-    assert a.online and a.soc == 73 and a.power_w == -300 and a.mode is Mode.AUTO and a.own_kwh == (50.5, 40.25)
+    assert a.online and a.soc == 73 and a.power_w == -300 and a.mode is Mode.AUTO
+    assert a.own_kwh is None                         # one battery's counters are not the group of two's (#700)
+    hw.fail["/api/batteries"] = Resp(200, {"mode": "zero", "power_w": -150, "battery_count": 1})
+    assert run(d.read()).own_kwh == (50.5, 40.25)
+    del hw.fail["/api/batteries"]
     run(d.apply(Desired(Mode.CHARGE)))
     assert hw.mode == "to_full" and run(d.read()).mode is Mode.CHARGE
     run(d.apply(Desired(Mode.HOLD)))

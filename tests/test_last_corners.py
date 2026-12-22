@@ -92,3 +92,4 @@ def test_every_day_record_drops_a_day_that_is_no_date():
     plan = PlanLog({day: {"a": {k: z48 for k in ("ps", "pn", "as", "an")}, "b": {"ps": z48}, "c": {k: 5 for k in ("ps", "pn", "as", "an")},
                           "d": {k: ["x"] * 48 for k in ("ps", "pn", "as", "an")}}})
     assert list(plan.days[day]) == ["a"]
+

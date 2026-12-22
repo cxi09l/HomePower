@@ -125,7 +125,64 @@ class HomePowerCard extends HTMLElement {
 
 HomePowerCard.ready = TEXTS;          // its texts have arrived (it draws itself then; tests wait for it)
 if (!customElements.get("homepower-card")) customElements.define("homepower-card", HomePowerCard);
+
+// The whole Home Power page as a card (#691). Home Assistant lets only a dashboard be the default one, never an integration's
+// sidebar panel: a dashboard holding just this card (in a panel view) can be. The dashboard strategy below makes one:
+//   strategy:
+//     type: custom:homepower
+class HomePowerPageCard extends HTMLElement {
+  setConfig(config) { this._config = config || {}; }
+
+  getCardSize() { return 12; }
+
+  set hass(hass) {
+    this._hass = hass;
+    if (this._page) { this._page.hass = hass; return; }
+    if (hass && hass.user && !hass.user.is_admin) { this._say("admin"); return; }      // the page is for administrators, as the panel is
+    if (!this._loading) this._load();
+  }
+
+  async _load() {
+    this._loading = true;
+    try {
+      await HomePowerPageCard.load();
+    } catch (e) {
+      this._loading = false;            // the next update tries again
+      this._say("failed", String((e && e.message) || e));
+      return;
+    }
+    const page = document.createElement("homepower-panel");
+    this.replaceChildren(page);         // attached first, then given hass: it starts once, in _init
+    page.narrow = false;                // the dashboard's own toolbar has the sidebar button
+    page.panel = { config: {} };
+    page.hass = this._hass;
+    this._page = page;
+  }
+
+  async _say(why, detail) {
+    await TEXTS;
+    const msg = why === "admin" ? _t("card.page_admin_only") : _t("card.page_could_not_load", { p0: detail });
+    this.innerHTML = `<ha-card><div style="padding:16px;color:var(--secondary-text-color)">${esc(msg)}</div></ha-card>`;
+  }
+}
+// (The dashboard itself is not admin-only: Home Assistant refuses an admin-only dashboard as the default.)
+// The panel's own file, with the same ?v= tag as the panel loads it, so the page is the one module the sidebar uses (tests replace it).
+HomePowerPageCard.load = () => import(`./homepower-panel.js${V}`);
+if (!customElements.get("homepower-page-card")) customElements.define("homepower-page-card", HomePowerPageCard);
+
+// A dashboard of the Home Power page alone: "strategy: {type: custom:homepower}" in a new dashboard's raw configuration.
+class HomePowerDashboardStrategy extends HTMLElement {
+  static async generate() {
+    return { views: [{ type: "panel", path: "home-power", icon: "mdi:home-battery", cards: [{ type: "custom:homepower-page-card" }] }] };
+  }
+}
+if (!customElements.get("ll-strategy-dashboard-homepower")) customElements.define("ll-strategy-dashboard-homepower", HomePowerDashboardStrategy);
+
 window.customCards = window.customCards || [];
+if (!window.customCards.some((c) => c.type === "homepower-page-card")) {
+  window.customCards.push({ type: "homepower-page-card", name: pre("Home Power page"),
+    description: pre("The whole Home Power page, for a dashboard of its own that can be the default dashboard. Best in a Panel view.") });
+}
 if (!window.customCards.some((c) => c.type === "homepower-card")) {
   // preview: the card picker draws it from the live sensor (a home with no HomePower sensor yet sees the card's own message)
   window.customCards.push({ type: "homepower-card", name: pre("HomePower battery"), preview: true, description: pre("All your batteries as one: charge, flow, and how long it will last.") });

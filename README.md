@@ -127,7 +127,8 @@ Savings, battery health and plan against actual.
 ### Settings
 
 The grid reading and where it comes from, limits, tariff and prices, solar, alerts, backups and the rest of HomePower's
-settings.
+settings. **Search the settings** at the top finds one by its name or by what it does: each match says which part of Settings it
+is in, and choosing it takes you there.
 
 ![The Settings tab: the grid reading and its sources, and the limits](https://raw.githubusercontent.com/raymondjstone/HomePower/develop/docs/images/settings.png)
 
@@ -179,6 +180,7 @@ What people set HomePower up to do, and where each is described:
 | Battery | How HomePower connects | Modes |
 |---|---|---|
 | Anker SOLIX Solarbank Max AC / Max, XE AC / XE, Solarbank 4 E5000 Pro, X1 | Local **Modbus TCP** on your network (switch it on in the Anker app: device > Settings > Three-Party Control). HomePower scans your network and finds the battery. | Auto, Charge, Discharge, Hold |
+| Anker SOLIX Power Dock, with the Solarbanks paired with it (Solarbank E1600, 2 E1600 Pro / Plus / AC, 3 E2700 Pro, and a Solarbank 4 / Max / Max AC in its system) | Local **Modbus TCP** to the Dock (Anker app: the Dock's Home Setup page; needs Dock firmware 1.0.3.0+ and app 3.27.0+). The Dock is read and controlled as the whole system, one battery: add the Dock only, not its batteries as well. Not yet checked on real hardware. | Auto, Charge, Discharge, Hold |
 | EcoFlow STREAM AC / Pro / Ultra / Ultra X / Max | EcoFlow's own **developer API**: create an Access Key and Secret Key at developer.ecoflow.com; HomePower lists the batteries on your account. | Auto, Hold, Charge (on/off, own rate) |
 | EcoFlow STREAM AC 5000 (ES5000, serial ES21/ES22) | The same developer API (EcoFlow's "STREAM 5000 Series" settings) | Auto, Hold, Charge (experimental) |
 | EcoFlow STREAM 5000 / AC 5000 - **local Modbus** (firmware 1.1.7.28 or later) | The battery's own Modbus TCP "third-party control", no cloud | Auto, Hold, Charge and Discharge in watts (not yet verified on hardware) |
@@ -527,7 +529,7 @@ Prices are needed for goals, savings and the cheap-rate features. Any of these w
 - **Your tariff, guessed from your import:** with batteries on a time-of-use tariff most of the grid import falls in the
   cheap hours. After a few days HomePower matches the half-hours it recorded against common UK tariffs (Octopus Go,
   Intelligent Octopus Go, Economy 7 at 00:30 or 23:30, Octopus Flux, Cosy Octopus) or, failing those, the window where the
-  import is most concentrated, and Settings > Tariff offers it with a *Use these hours* button (not when those are already
+  import is most concentrated, and Settings > Tariff & prices offers it with a *Use these hours* button (not when those are already
   the cheap-rate hours set). It is never applied by itself.
 - **Compare tariffs:** Settings > Compare tariffs has *Add common UK tariffs*, which fills in your own tariff (from the
   prices in use) and the common time-of-use ones at typical prices, keeping lines already there. Put in the prices each
@@ -540,10 +542,10 @@ Prices are needed for goals, savings and the cheap-rate features. Any of these w
 Rates in pence/cents or pounds/euros are detected automatically, or you can say which: from the price sensor's own unit where it gives one (p/kWh, c/kWh or ct/kWh are pence/cents; GBP/kWh, EUR/kWh or £/kWh are pounds/euros), else from the whole price table (if any price is 5 or more it is pence/cents, so a 3.5p slot or a 4.1p export rate is read correctly). A sensor giving prices per MWh (Nord Pool can) is read per kWh. A sensor listing the same half-hours twice (in `rates` and in `today`/`tomorrow`) has each priced once. Clock-change days (23 and 25 hours) are planned in real time, so a fixed cheap window keeps its true length.
 
 **Save the battery for peak hours** (optional) holds the batteries during cheap-rate periods so their charge is kept for
-the expensive hours. It never holds while solar is producing.
+the expensive hours, the zero-import battery's too. It never holds while solar is producing.
 
 **Intelligent Octopus extra cheap slots** (optional): pick the Octopus Energy integration's *intelligent dispatching* sensor
-(Settings > Tariff; HomePower names it there when it finds one). The extra cheap slots it lists outside your fixed cheap
+(Settings > Tariff & prices; HomePower names it there when it finds one). The extra cheap slots it lists outside your fixed cheap
 window are priced at the cheap rate, so goals and the day plan can use them and everything that asks "is it cheap now?"
 counts them. Only Octopus's own smart charging counts: a bump charge you ask for in the app is billed at the normal rate,
 so it is left out, as the Octopus Energy integration does. While a dispatch runs, the batteries are held (the zero-import battery too), so they are not emptied into the
@@ -573,6 +575,11 @@ energy back later**, and in the **best-paid half-hours** for what is stored:
   ahead, and up to 48 when tomorrow's prices are known (Agile publishes them at about 16:00), but never past the deadline of
   a goal that charges from the grid, and not past 24 hours while a charge schedule exists: those refill the batteries at
   their own time, so the plan must not value the energy against a cheaper price after them.
+  Each half-hour's export is kept within the house's **export limit** (Settings > Limits), so with a 3.6 kW limit the
+  energy is spread over more half-hours instead of being planned for ones it cannot all leave in. An Anker X1 also has
+  its own export limit, often set by the installer for the grid connection: tick **Plan paid export within the Anker
+  X1's own export limit** (optional, off by default) and HomePower reads it from the X1 every few minutes and plans
+  within it too (the lower of the two counts). The X1 holds its own limit whatever it is told to discharge.
 
 - The export price comes from an **export price sensor** (Octopus Agile Outgoing, Flux, Nord Pool...: price slots in its
   attributes, or a plain sensor whose state is the price now), or the fixed export price under Tariff.
@@ -656,6 +663,7 @@ Meters HomePower can read:
 | Meter | How HomePower reads it | Before you add it |
 |---|---|---|
 | **Anker SOLIX Smart Meter Gen 2** | Directly, over Modbus TCP on your network | In the Anker app open the Smart Meter > Settings and switch on **Modbus TCP**. Note the meter's IP address (your router's device list shows it; give it a fixed address there if you can). |
+| **Anker SOLIX P1 Meter** | Directly, over Modbus TCP on your network | Needs the meter's firmware 3.0.0.2+ and the Anker app 3.27.0+. Switch on **Modbus TCP** in the app as for the Gen 2. It gives one figure, the grid connection's (from your smart meter's P1 port), plus its import / export kWh. Found by itself like the Gen 2. |
 | The meter wired to an **Anker SOLIX X1** | Through the X1 itself: the X1 keeps its own copy of the meter's readings, read over the Modbus connection HomePower already has to the X1 (no address, no second connection) | Add the X1 on the Inverters tab. Its meter is then listed under **Found**. |
 | **Shelly** energy meter (Pro 3EM, Pro EM, 3EM, EM...), for example the one an EcoFlow STREAM is paired with | Through Home Assistant's own Shelly integration | Add the Shelly in Settings > Devices & services (Home Assistant usually finds it by itself). |
 | A meter in **Anker's official integration**, or an **EcoFlow Smart Meter** in the EcoFlow-Cloud integration | Through that integration's sensors | Nothing: it is found by itself (below). |
@@ -750,10 +758,10 @@ The **Meters** tab lists meters HomePower does not read yet, each one click to a
 then save):
 
 - Shelly energy meters in Home Assistant's Shelly integration (plugs and relays that report power are left out);
-- meters in **Anker's official integration** (its CT1 / CT2 power sensors), and EcoFlow Smart Meters in the
+- meters in **Anker's official integration** (a Smart Meter Gen 2's CT1 / CT2 power sensors, a P1 Meter's one figure), and EcoFlow Smart Meters in the
   **EcoFlow-Cloud integration**. An Anker meter that Anker's integration reads is offered that way only, not also as found
   on the network, and neither is offered once HomePower reads that meter over Modbus;
-- **Anker Smart Meter Gen 2s on your network**, found by the same quiet scan that finds Anker batteries (after start-up and
+- **Anker Smart Meter Gen 2s and P1 Meters on your network**, found by the same quiet scan that finds Anker batteries (after start-up and
   twice a day, Settings > "Find batteries automatically"), or straight away with **Look for meters**. The scan never
   contacts a meter HomePower already reads, and a meter that has moved to another address (recognised by its serial) gets
   its new address.
@@ -1051,6 +1059,11 @@ For the power second by second, a Glow display or Glow Stick paired with the met
   internal temperature is the inverter's, often 10 °C or more warmer in winter). A reading of exactly 0 °C is taken as not reported (a battery
   without the reading answers 0). Charging that keeps export under the export limit is left as it is (less of it would
   put export over the limit; the battery's own protection still limits a cold battery).
+- **An Anker that heats itself** (optional, off by default: Edit battery > *It heats itself when asked for full power in the
+  cold*, #689): Anker says some models switch their heating on only when asked for more power than they offer while cold.
+  With it ticked, a battery below 11 °C is asked for its full charging power instead of the careful limits above (below 0 °C
+  too), and its reason says so. If it refuses, or neither charges nor heats within 15 minutes, the careful limits apply again
+  for an hour. Not yet proven on every model: watch it on the first cold night, and leave it off for a battery without heating.
 - **Manufacturer protection:** if a battery reports its own protection is active, HomePower does not override it and
   raises an alert.
 - **Commands are verified** by reading back, and not re-sent more often than the re-apply cooldown.
@@ -1212,7 +1225,9 @@ battery was "left as it is". EcoFlow's app can take a few minutes to show the se
 - **Priority:** lower-priority-number batteries discharge first.
 - **Reserve battery:** give a battery the *Reserve* role and it is held back until the everyday batteries have run down.
   Needs control allowed and a battery that supports Hold; solar still charges it.
-- **Zero-import battery:** one battery can be chosen to keep grid import at 0 W whenever nothing else applies to it.
+- **Zero-import battery:** one battery can be chosen to keep grid import at 0 W whenever nothing else applies to it. Once it
+  has reached a goal and nothing cheaper is coming before the goal is due, it holds instead of discharging: the goal would
+  only buy the same energy back.
 - **Shared schedule power**, split by capacity and charge level.
 - **Wear-aware sharing:** when batteries share a discharge (peak shaving, paid export), the share each takes from its stored
   energy is nudged towards the one with fewer full cycles (from its own lifetime counter where it has one) and better
@@ -1610,6 +1625,13 @@ could carry out (each one monitor-only, or unable to take that mode).
 **Dashboard card (optional):** `type: custom:homepower-card` shows the home battery. It finds the sensor by itself;
 `entity:`, `title:` and `show_batteries:` are optional. `battery: <name or id>` shows one battery instead (for a wall
 tablet beside it): its charge, power, mode, whether it is monitor-only, and what it is doing and why.
+
+**Home Power as the default dashboard:** Home Assistant lets only a dashboard be the default, not an integration's
+sidebar page. In HomePower, *Settings > System > Default dashboard > Add Home Power as a dashboard* adds a dashboard that
+shows the page; then in *Settings > Dashboards* open its menu and choose *Set as default*. (By hand: a dashboard with one view of type *Panel* holding the card
+`type: custom:homepower-page-card`; the strategy `strategy: {type: custom:homepower}` works too, but can fail to load
+right after a restart.) The dashboard is not admin-only, as Home Assistant will not make an admin-only dashboard the default;
+the page in it still shows only to administrators, as the sidebar page does.
 
 **Diagnostics download** on the integration page, with keys, addresses and serial numbers removed.
 

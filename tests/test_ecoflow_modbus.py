@@ -295,3 +295,23 @@ def test_taking_over_from_another_point_stops_if_its_target_cannot_be_read_for_t
     with pytest.raises(ModbusError, match="unreachable"):
         run(d.apply(Desired(Mode.CHARGE, 1000)))
     assert f.regs[0x1610] == 2 and d._prev is None, "the other tool's point is left as it was"
+
+
+def test_a_point_remembered_from_an_earlier_takeover_is_never_put_back_later():
+    d, f = driver()
+    f.regs[0x1610], f.regs[0x1612] = 2, 50
+    run(d.apply(Desired(Mode.CHARGE, 1500)))
+    assert d._prev == (2, 50)
+    f.regs[0x1610] = 0                                      # the battery left HomePower's point by itself
+    run(d.apply(Desired(Mode.AUTO)))
+    assert d._prev is None and f.regs[0x1610] == 0
+    f.regs[0x1610] = 2
+    run(d.apply(Desired(Mode.CHARGE, 1500)))
+    f.regs[0x1610] = 0                                      # left again, and taken over again without an Auto between
+    run(d.apply(Desired(Mode.CHARGE, 1500)))
+    assert d._prev is None and f.regs[0x1610] == 1
+    f.regs[0x1610], f.regs[0x1613] = 3, 70                  # another point this time: that one is noted
+    run(d.apply(Desired(Mode.CHARGE, 1500)))
+    assert d._prev == (3, 70)
+    run(d.apply(Desired(Mode.AUTO)))
+    assert f.regs[0x1610] == 3 and f.regs[0x1613] == 70

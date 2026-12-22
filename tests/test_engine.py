@@ -822,3 +822,21 @@ def test_a_goal_it_cannot_reach_names_the_battery_not_its_id():
     d = DevIn(DeviceConfig("a1b2", "Garage", "x", d.config.caps, extra={}), d.actual, controllable=True)
     r = compute(world([d], schedules=[sched(mode=Mode.DISCHARGE, start=time(0), end=time(23, 59))]))
     assert "Garage: discharge is not supported by this battery; left alone" in r.notes, r.notes
+
+
+def test_another_batterys_discharge_going_out_is_not_spare_solar():
+    """#707: battery b gives 2000 W on a schedule and the house uses 500 W with no sun: a must not charge from b."""
+    noon = datetime(2026, 11, 10, 12, 0, tzinfo=UTC)
+    zi = Settings(import_limit_w=None, zero_import_device="a")
+    assert compute(world([dev(), dev("b", power=-2000)], settings=zi, grid_w=-1500.0)).wants["a"].mode is Mode.HOLD
+    # with the sun out too (3000 W), only what goes out beyond b's discharge is spare
+    r = compute(world([dev(), dev("b", power=-2000)], settings=zi, grid_w=-4500.0)).wants["a"]
+    assert (r.mode, r.power_w) == (Mode.CHARGE, 2500)
+    # and b covering the house still leaves a real import to a
+    r = compute(world([dev(), dev("b", power=-2000)], settings=zi, grid_w=400.0)).wants["a"]
+    assert (r.mode, r.power_w) == (Mode.DISCHARGE, 400)
+    sc = sched(devs=("a",), power=3000, source="solar", start=time(0), end=time(23, 59))
+    r = compute(world([dev(), dev("b", power=-2000)], schedules=[sc], grid_w=-1500.0, now=noon))
+    assert r.wants["a"].mode is Mode.HOLD, r.wants["a"]
+    r = compute(world([dev(), dev("b", power=-2000)], schedules=[sc], grid_w=-4500.0, now=noon))
+    assert (r.wants["a"].mode, r.wants["a"].power_w) == (Mode.CHARGE, 2500)

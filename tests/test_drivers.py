@@ -1424,6 +1424,16 @@ def test_details_x1_electrical_readings_and_firmware_rules():
     assert rows["Grid power factor"]["value"] == "-0.010" and rows["Grid frequency"]["value"] == "49.98" and rows["Grid frequency"]["unit"] == "Hz"
     assert rows["Meter voltage (phase A, B, C)"]["value"].startswith("242.0 /")          # firmware 1.0.19.16 sends whole volts, older units 0.1 V
     assert rows["Meter current (phase A, B, C)"]["value"].startswith("1.30 /") and rows["Meter grid frequency"]["value"] == "50.01"
+    whole = {r["name"]: r for r in anker_rows(wanted(True, 0), {**vals, "10635": 6}, "big", True)}       # firmware 1.0.20.5: whole amps (#719)
+    assert whole["Meter current (phase A, B, C)"]["value"].startswith("6.0 /")
+    # the rest of the meter's block, and a pack's own figures, with their units (#720)
+    name = {str(10620 + i): w for i, w in enumerate((18499, 21582, 21343, 20041, 19527, 69, 0, 0, 0, 0))}
+    fw = {str(10112 + i): w for i, w in enumerate(int.from_bytes(b"1.0.20.5\0\0\0\0"[i:i + 2], "little") for i in range(0, 12, 2))}
+    pack = {"10318": 0, "10319": 50, "10321": 523, "10326": 0, "10327": 19302, "10328": 6, "10329": 0xFFFC, "10646": 0, "10647": 316}
+    r = {r["name"]: (r["value"], r["unit"]) for r in anker_rows(wanted(True, 1), {**vals, **name, **fw, **pack, "10649": 50}, "big", True)}
+    assert r["Meter grid frequency"] == ("50.00", "Hz") and r["Meter model"] == ("CHNT_SINGLE", "") and r["Meter total reactive power"] == ("316", "var")
+    assert r["Pack 1 rated capacity"] == ("5.0", "kWh") and r["Pack 1 voltage"] == ("52.3", "V") and r["Pack 1 total discharge energy"] == ("193.02", "kWh")
+    assert r["Pack 1 maximum temperature"] == ("6", "°C") and r["Pack 1 minimum temperature"] == ("-4", "°C")
     older = {**vals, "10632": 2420}
     assert {r["name"]: r for r in anker_rows(wanted(True, 0), older, "big", True)}["Meter voltage (phase A, B, C)"]["value"].startswith("242.0 /")
 
@@ -1919,6 +1929,18 @@ def test_x1_clearing_homepowers_limit_puts_back_an_installers_looser_limit_not_o
                     await d.set_grid_limits(None, 3000, mine, orig)
                 d.client.write_register = real_write
                 assert exp() == (2, 3000) and mine == {"export": 3000} and orig == {"export": [2, 6000]}
+                assert await d.set_grid_limits(None, None, mine, orig) == ["export limit back to 6000 W"] and exp() == (2, 6000)
+                # the value goes in but its answer is lost: still HomePower's, and put back when the limit is cleared (#698)
+                real_multi = d.client.write_multiple
+
+                async def lost(*a, **kw):
+                    await real_multi(*a, **kw)
+                    raise ModbusError("no reply")
+                d.client.write_multiple = lost
+                with pytest.raises(ModbusError):
+                    await d.set_grid_limits(None, 3000, mine, orig)
+                d.client.write_multiple = real_multi
+                assert exp() == (2, 3000) and mine == {"export": 3000}
                 assert await d.set_grid_limits(None, None, mine, orig) == ["export limit back to 6000 W"] and exp() == (2, 6000)
             finally:
                 await d.close()
@@ -2470,3 +2492,58 @@ def test_ecoflow_says_how_old_the_reading_it_returns_is():
     d.merge_push({"powGetSysGrid": 100}); d._polled = time.monotonic()
     asyncio.run(d.read())
     assert d.data_at == d._pushed                                 # live pushes: as old as the last push
+
+
+def test_x1_reads_its_own_export_limit_with_its_packs():
+    # #687: an installer's grid-code export limit in the X1 itself (10074 mode, 10075-10076 value), for the day plan
+    async def go():
+        async with fake_anker() as dev:
+            def lim(mode, v):
+                dev.hold[10074] = mode
+                dev.hold[10075], dev.hold[10076] = from_i32(v, dev.order)
+
+            def again():
+                d._slow_at = d._packs_at = 0.0
+            lim(2, 3600)
+            d = AnkerModbusDriver(cfg(dev.port, house_meter=True))
+            try:
+                await d.read()                                     # the first read learns the word order
+                again()
+                assert (await d.read()).export_limit_w == 3600.0
+                for mode, v in ((0, 3600), (2, 40000), (1, 0), (1, 140)):   # off, or no sensible value: none
+                    lim(mode, v)
+                    again()
+                    assert (await d.read()).export_limit_w is None, (mode, v)
+                lim(2, 0)                                          # fixed at 0 W: no export at all (#693)
+                again()
+                assert (await d.read()).export_limit_w == 0.0
+                lim(1, 60)                                         # 60 % of its rated 6 kW
+                dev.put(10124, 6000)
+                again()
+                assert (await d.read()).export_limit_w == 3600.0
+                dev.put(10124, 0)                                  # its rating not known: none
+                again()
+                assert (await d.read()).export_limit_w is None
+                dev.put(10124, 6000)
+                again()
+                assert (await d.read()).export_limit_w == 3600.0
+                fails = {10124: ModbusError("no answer")}
+                _failing_reads(d.client, fails)
+                again()
+                assert (await d.read()).export_limit_w == 3600.0   # a moment's timeout: the last one stands (#694)
+                fails[10124] = ModbusError("illegal address", code=2)
+                again()
+                assert (await d.read()).export_limit_w is None     # refused: no reading
+                d._order = None
+                d._export_limit = 1.0
+                await d._read_export_limit()
+                assert d._export_limit == 1.0                      # the word order not known: nothing read
+            finally:
+                await d.close()
+            lim(2, 3600)
+            s = AnkerModbusDriver(cfg(dev.port))                   # a Solarbank: not read
+            try:
+                assert (await s.read()).export_limit_w is None
+            finally:
+                await s.close()
+    asyncio.run(go())

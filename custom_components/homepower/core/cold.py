@@ -40,3 +40,44 @@ def cold_limit(want: Desired, act: Actual, caps: Capabilities) -> tuple[Desired,
     if pw == full:
         return want, ""
     return Desired(Mode.CHARGE, pw, want.target_soc, want.reserve_soc), note
+
+
+# ---- a battery that heats itself (#689; its own option on the battery's form, off by default)
+# Anker: "heating is triggered by the charge power you request, not by whether the battery can reach it right now. Below ~11 °C
+# the battery lowers its accepted charge rate; if your target is above that, the heating film switches on" (ha-anker-solix-official
+# #172). Others report a cold one refusing such a power (#199 there), so the answer is watched: HeatWatch.
+HEAT_BELOW_C = 11.0
+HEAT_TRY_S = 900.0        # asked this long with neither charging nor heating to show for it: asking does not heat this one
+HEAT_AGAIN_S = 3600.0     # then the careful limits above for this long, before it is asked again
+
+
+def heat_note(act: Actual) -> str:
+    """Why a cold battery that heats itself is asked for its full power ("" when it is not cold, or does not say)."""
+    t = act.temp_c if act.temp_c != 0 or act.packs else None
+    return f"cold ({t:.0f} °C): full power asked for, so that it heats itself" if t is not None and t < HEAT_BELOW_C else ""
+
+
+class HeatWatch:
+    """Whether asking cold batteries for their full power works: one that refuses it, or neither charges nor heats, is asked
+    only for what it offers again for a while."""
+
+    def __init__(self) -> None:
+        self._since: dict[str, float] = {}
+        self._until: dict[str, float] = {}
+
+    def allowed(self, did: str, now: float) -> bool:
+        return now >= self._until.get(did, now)
+
+    def watch(self, did: str, asked: bool, refused: bool, working: bool, now: float) -> bool:
+        """One cycle; True when it was just given up for now."""
+        if not asked:
+            self._since.pop(did, None)
+            return False
+        since = self._since.setdefault(did, now)
+        if refused or (not working and now - since >= HEAT_TRY_S):
+            self._until[did] = now + HEAT_AGAIN_S
+            del self._since[did]
+            return True
+        if working:
+            self._since[did] = now
+        return False

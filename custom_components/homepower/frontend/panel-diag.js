@@ -180,7 +180,7 @@ export default (U) => {
     const url = (urls[id] = URL.createObjectURL(new Blob([csv], { type: "text/csv" })));
     const dev = (this.data.devices.find((d) => d.device_id === id) || {}).name || id;
     this._regRows = this._regRows || {}; this._regRows[id] = rows;
-    const body = (only, q) => rows.filter((x) => (!only || x.nm) && (!q || `${x.a} ${x.nm} ${x.t} ${x.lb}`.toLowerCase().includes(q))).map((x) =>
+    const body = (this._regBody ||= {})[id] = (only, q) => rows.filter((x) => (!only || x.nm) && (!q || `${x.a} ${x.nm} ${x.t} ${x.lb}`.toLowerCase().includes(q))).map((x) =>
       `<tr><td>${x.a}</td><td>${x.lb ? `<b>✎ ${esc(x.lb)}</b> ` : ""}${esc(x.nm) || `<span style="color:var(--secondary-text-color)">${_t("diag.not_in_anker_s_list_2")}</span>`}${x.acc ? ` <span class="chip">${x.acc}</span>` : ""}</td><td>${cell(x.h)}</td><td>${cell(x.i)}</td><td>${esc(x.t)}</td><td>${esc(x.d)}</td></tr>`).join("");
     put(`<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:6px">
         <b>${_t("diag.registers", { length: rows.length })}</b> <a class="btn sm" download="registers-${esc(dev.replace(/[^\w-]+/g, "_"))}.csv" href="${url}">${_t("diag.download_csv")}</a>
@@ -188,9 +188,12 @@ export default (U) => {
         <label style="display:flex;gap:4px;align-items:center"><input type="checkbox" id="reg-named-${esc(id)}"> ${_t("diag.only_registers_in_anker_s_list")}</label></div>
       <div style="max-height:420px;overflow:auto"><table class="tbl" id="reg-t-${esc(id)}"><thead><tr><th>${_t("diag.register")}</th><th>${_t("diag.name")}</th><th>${_t("diag.holding")}</th><th>${_t("diag.input")}</th><th>${_t("diag.text")}</th><th>${_t("diag.32_bit_value")}</th></tr></thead><tbody>${body(false, "")}</tbody></table></div>
       <p class="sub" style="font-size:12px;color:var(--secondary-text-color)">${_t("diag.values_are_the_raw_16_bit")}</p>`);
-    const root = this.shadowRoot, q = root.getElementById("reg-q-" + id), n = root.getElementById("reg-named-" + id);
-    const refresh = () => { root.querySelector(`#reg-t-${id} tbody`).innerHTML = body(n.checked, q.value.trim().toLowerCase()); };
-    if (q && n) { q.addEventListener("input", refresh); n.addEventListener("change", refresh); }
+  },
+
+  // The register list's filter typed in or ticked (from the page's own listeners: the list is drawn again with the tab, #705).
+  _regFilter(id) {
+    const r = this.shadowRoot, t = r.getElementById("reg-t-" + id), body = (this._regBody || {})[id];
+    if (t && body) t.querySelector("tbody").innerHTML = body(r.getElementById("reg-named-" + id).checked, r.getElementById("reg-q-" + id).value.trim().toLowerCase());
   },
 
   // Watch a few registers live (read-only): change one setting in the vendor app and see which register moves.

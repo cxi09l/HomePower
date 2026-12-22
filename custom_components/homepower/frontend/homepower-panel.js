@@ -32,6 +32,12 @@ h1{font-size:20px;font-weight:500;margin:0;display:flex;align-items:center;gap:8
 @keyframes r{to{transform:rotate(360deg)}}
 button{font:inherit;padding:8px 16px;border-radius:8px;border:1px solid var(--divider-color);background:var(--card-background-color);color:var(--primary-text-color);cursor:pointer}`;
 
+// The dashboard "Add as a dashboard" makes (Settings > System): Home Assistant can make that one its default, not this panel.
+const DASHBOARD_URL = "home-power";
+// Its configuration: one panel view of the page card. Not the dashboard strategy: Home Assistant gives up on a strategy whose
+// file has not loaded within a few seconds (after a restart, say), while a card whose file comes late is drawn when it comes.
+const DASHBOARD = { views: [{ type: "panel", path: "home-power", icon: "mdi:home-battery", cards: [{ type: "custom:homepower-page-card" }] }] };
+
 class HomePowerPanel extends HTMLElement {
   constructor() {
     super();
@@ -461,11 +467,22 @@ ${esc(where)}</pre></div>`;
     catch (e) { (errTarget || ((m) => this._err(m)))(e.message || String(e)); return false; }
   }
 
+  // What the dashboard at this address holds: "page" (the Home Power page card, whatever else was added), "none" (nothing saved, or
+  // the strategy beta 437 made), "other" (someone's own) or "error" (it could not be read; told)
+  async _dashboardHas(url, say) {
+    let c;
+    try { c = await this._hass.callWS({ type: "lovelace/config", url_path: url }); }
+    catch (e) { if (e && e.code === "config_not_found") return "none"; say((e && e.message) || String(e)); return "error"; }
+    if (c && c.strategy && c.strategy.type === "custom:homepower") return "none";
+    return JSON.stringify(c || {}).includes('"custom:homepower-page-card"') ? "page" : "other";
+  }
+
   // A figure that opens a popup (role="button" on a card, not a real button) opens with Enter or Space too; Escape closes the
   // history popup (only that one: the others may hold unsaved edits).
   _key(e) {
     if (e.key === "Escape" && this._modal && this.shadowRoot.querySelector(".modal.hist")) { e.preventDefault(); this._closeModal(); return; }
     const t = e.target;
+    if (e.key === "Enter" && t && t.id === "set-q") { const first = this.shadowRoot.querySelector("#set-found button"); e.preventDefault(); if (first) first.click(); return; }
     if ((e.key === "Enter" || e.key === " ") && t && t.getAttribute && t.getAttribute("role") === "button" && t.dataset.act) { e.preventDefault(); t.click(); }
   }
 
@@ -474,7 +491,7 @@ ${esc(where)}</pre></div>`;
     if (bg && e.target === bg) return this._closeModal();
     const t = e.target.closest("[data-tab],[data-act]");
     if (!t) return;
-    if (t.dataset.tab) { this.tab = t.dataset.tab; this._render(); return this._tabLoad(); }
+    if (t.dataset.tab) { this._setQ = ""; this.tab = t.dataset.tab; this._render(); return this._tabLoad(); }     // (the settings search starts afresh)
     const { act, id } = t.dataset;
     const dev = () => this.data.devices.find((d) => d.device_id === id);
     if (/-meter$/.test(act || "") && await this._meterAct(act, t)) return;
@@ -608,7 +625,7 @@ ${esc(where)}</pre></div>`;
         try {
           const res = await this._hass.callWS({ type: "homepower/whatif", days: 30, base: { reserve: inn.br, cheap: inn.bc },
             alt: { reserve: inn.ar, cheap: inn.ac, add_kwh: inn.ak, solar_pct: inn.as } });    // (#363: more battery, more solar)
-          this._whatif = { in: inn, result: res };
+          this._whatif = { in: inn, ran: inn, result: res };     // (ran: what the result is for, whatever is typed after)
         } catch (e) { this._whatif = { in: inn, error: e.message || String(e) }; }
         return this._render();
       }
@@ -638,6 +655,31 @@ ${esc(where)}</pre></div>`;
         if (!res) return;
         if (act === "pushover-test") { if (msg) msg.textContent = res.via === "api" ? _t("panel.sent_with_the_keys_above") : _t("panel.sent_through", { via: res.via }); return; }
         this._poSounds = res.sounds; this._keepForm = true; this._render(); this._keepForm = false; return;     // what is typed in Settings and not saved stays
+      }
+      case "add-dashboard": {         // a dashboard of this page, through Home Assistant's own dashboard calls (#691)
+        const msg = this.shadowRoot.getElementById("db-msg"), say = (m, ok) => { if (msg) { msg.textContent = m; msg.style.color = ok ? "var(--hp-ok)" : ""; } };
+        const list = await this._call({ type: "lovelace/dashboards/list" }, say, true);
+        if (!list) return;
+        // A dashboard already at that address may be the user's own (one they called "Home Power" gets it): never written over,
+        // the page then gets the next free address (#692)
+        let url = DASHBOARD_URL, had, has = "none";
+        for (let n = 2; (had = (Array.isArray(list) ? list : []).find((d) => d && d.url_path === url)); url = `${DASHBOARD_URL}-${n++}`) {
+          has = await this._dashboardHas(url, say);
+          if (has === "error") return;
+          if (has !== "other") break;
+        }
+        // not admin-only: Home Assistant refuses an admin-only dashboard as the default (the page card tells others it is for admins)
+        if (!had) {
+          has = "none";
+          const made = await this._call({ type: "lovelace/dashboards/create", url_path: url, title: _t("panel.home_power"), icon: "mdi:home-battery",
+            mode: "storage", require_admin: false, show_in_sidebar: false }, say, true);
+          if (!made) return;
+        } else if (had.require_admin) {             // made admin-only by beta 438
+          if (!await this._call({ type: "lovelace/dashboards/update", dashboard_id: had.id, require_admin: false }, say)) return;
+        }
+        if (has !== "page" && !await this._call({ type: "lovelace/config/save", url_path: url, config: DASHBOARD }, say)) return;
+        say(_t("panel.dashboard_added"), true);
+        return;
       }
       case "backup-now": {
         const msg = this.shadowRoot.getElementById("bk-msg");
@@ -710,6 +752,7 @@ ${esc(where)}</pre></div>`;
         if (!(await this._call({ type: "homepower/device/delete", device_id: id }))) return;          // e.g. "could not be handed back": say so, do not close
         await this._reload(); return this._closeModal();
       case "settings-sub": return this._settingsSub(id);
+      case "settings-found": return this._settingFound(t.dataset.k, t.dataset.i);
       case "faq": return this._helpToggle(id);
       case "help": return this._helpShow(id);
       case "help-go": return this._helpGo(id, t.dataset.sub);
@@ -877,6 +920,7 @@ ${esc(where)}</pre></div>`;
     if (t.name === "s-mode" || t.id === "s-allday" || t.id === "s-source") this._syncSchedForm();     // the source changes the help and which batteries can do it
     if (this._meterChange(t)) return;
     if (this._socketChange(t)) return;
+    if (t.id && t.id.startsWith("reg-named-")) return this._regFilter(t.id.slice(10));
     if (t.id === "b-kind") this._renderProfile(t.value, {}, false);
     if (t.id === "b-devsel" && t.value) this._autofill(t.value);
     if (t.id === "b-control" && t.checked && !confirm(_t("panel.allow_homepower_to_send_charge_discharge"))) t.checked = false;
@@ -887,10 +931,12 @@ ${esc(where)}</pre></div>`;
   _input(e) {
     if (e.target.id === "sk-ent") this._socketNow();
     if (e.target.id === "s-pw") this._syncSchedForm();
+    if (String(e.target.id || "").startsWith("reg-q-")) this._regFilter(e.target.id.slice(6));
     if (e.target.id === "help-q") this._helpFilter(e.target.value);
+    if (e.target.id === "set-q") this._settingFilter(e.target.value);
     if (e.target.id === "ps-host") this._ports = { ...(this._ports || {}), host: e.target.value };   // kept across the tab's refresh
     const m = /^wi-(br|bc|ar|ac|ak|as)$/.exec(e.target.id || "");
-    if (m) this._whatif = { ...(this._whatif || {}), in: { br: 10, bc: 0, ar: 10, ac: 80, ak: 0, as: 100, ...((this._whatif || {}).in || {}), [m[1]]: +e.target.value } };   // kept across the tab's periodic reload
+    if (m) this._whatif = { ...(this._whatif || {}), in: { br: 10, bc: 0, ar: 10, ac: 80, ak: 0, as: 100, ...((this._whatif || {}).in || {}), [m[1]]: e.target.value === "" ? "" : +e.target.value } };   // kept across the tab's periodic reload
   }
 
 }

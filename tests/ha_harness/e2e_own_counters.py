@@ -37,6 +37,28 @@ async def main():
     await cycle()
     assert coord.health.base["a"]["own"] == 1.0, coord.health.base
 
+    # over a restart they stand as last kept until it reports them again: its cycles never fall to HomePower's own count (#695)
+    from custom_components.homepower.coordinator import HomePowerCoordinator
+    from custom_components.homepower.core.models import Actual
+    from custom_components.homepower.sensor import Cycles
+    h.mgr.own_check_data = coord.own_counters.dump()
+    again = HomePowerCoordinator(h.hass, h.entry, h.mgr, *h.mgr.build())
+    assert again._own_last["a"][0] == (1234.5, 987.6), again._own_last
+    assert Cycles(again, h.entry, "a", "A", 10000).native_value == round(987.6 / again.adapters[0].config.caps.capacity_wh * 1000, 1)
+    again.stop_listening()
+    # a battery that is offline for long has not stopped reporting them
+    real_wait, coord_accounting.OWN_COUNTERS_WAIT_S = coord_accounting.OWN_COUNTERS_WAIT_S, 0.0
+    real_read = coord.adapters[0].read
+
+    async def gone():
+        return Actual(online=False)
+    coord.adapters[0].read = gone
+    await cycle(); await asyncio.sleep(0.01); await cycle()
+    assert coord._own_last["a"][0] == (1234.5, 987.6), coord._own_last
+    coord.adapters[0].read, coord_accounting.OWN_COUNTERS_WAIT_S = real_read, real_wait
+    await cycle()
+    print("own      : kept over a restart, and while the battery is offline")
+
     fake.put(10262, 0); fake.put(10264, 0)                                 # it stops reporting them (zeros: not counters)
     await cycle()
     assert coord._snap.devices["a"].actual.own_kwh is None

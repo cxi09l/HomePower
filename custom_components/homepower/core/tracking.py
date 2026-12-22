@@ -58,6 +58,11 @@ class OwnCounters:
     def forget(self, did: str) -> None:
         self.days.pop(did, None)
 
+    def latest(self, days: tuple[str, ...]) -> dict[str, tuple[float, float]]:
+        """Each battery's own totals as last kept on the newest of these days it reported them (#695)."""
+        return {did: (kept[day]["own"][0], kept[day]["own"][1])
+                for did, kept in self.days.items() if (day := max((d for d in days if d in kept), default=None)) is not None}
+
     def dump(self) -> dict[str, Any]:
         return self.days
 
