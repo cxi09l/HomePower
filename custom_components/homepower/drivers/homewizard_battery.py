@@ -105,8 +105,10 @@ class HomeWizardBatteryDriver:
         self.last_error = None
         self.last_quota = q
         imp, exp = num(q.get("energy_import_kwh")), num(q.get("energy_export_kwh"))
+        # its counters are one battery's, the capacity the whole group's: with more than one HomePower counts for itself (#700)
+        alone = (num(q.get("battery_count")) or 1) <= 1
         return Actual(online=True, soc=pct(q.get("state_of_charge_pct")), power_w=num(q.get("power_w")),
-                      mode=READ_BACK.get(str(q.get("mode"))), own_kwh=(imp, exp) if imp is not None and exp is not None else None)
+                      mode=READ_BACK.get(str(q.get("mode"))), own_kwh=(imp, exp) if alone and imp is not None and exp is not None else None)
 
     def _forget(self, err: Exception) -> None:
         """A token refused: dropped, so the next connection pairs again (and a kept copy is forgotten)."""

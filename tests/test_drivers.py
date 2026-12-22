@@ -1920,6 +1920,18 @@ def test_x1_clearing_homepowers_limit_puts_back_an_installers_looser_limit_not_o
                 d.client.write_register = real_write
                 assert exp() == (2, 3000) and mine == {"export": 3000} and orig == {"export": [2, 6000]}
                 assert await d.set_grid_limits(None, None, mine, orig) == ["export limit back to 6000 W"] and exp() == (2, 6000)
+                # the value goes in but its answer is lost: still HomePower's, and put back when the limit is cleared (#698)
+                real_multi = d.client.write_multiple
+
+                async def lost(*a, **kw):
+                    await real_multi(*a, **kw)
+                    raise ModbusError("no reply")
+                d.client.write_multiple = lost
+                with pytest.raises(ModbusError):
+                    await d.set_grid_limits(None, 3000, mine, orig)
+                d.client.write_multiple = real_multi
+                assert exp() == (2, 3000) and mine == {"export": 3000}
+                assert await d.set_grid_limits(None, None, mine, orig) == ["export limit back to 6000 W"] and exp() == (2, 6000)
             finally:
                 await d.close()
     asyncio.run(go())

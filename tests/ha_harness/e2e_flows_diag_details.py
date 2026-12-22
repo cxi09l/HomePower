@@ -83,6 +83,11 @@ async def main():
     diag = await diagnostics.async_get_config_entry_diagnostics(hass, entry)
     text = json.dumps(diag, default=str)
     assert diag["devices"] and "127.0.0.1" not in text and "notify.somebody" not in text and "anna" not in text, text[:500]
+    glow = {**mgr.ihd_view(), "glow": {"prefix": "the-display", "mqtt": True}}          # (its topic prefix can identify the display, #701)
+    mgr.ihd_view, real_view = (lambda: glow), mgr.ihd_view
+    text2 = json.dumps(await diagnostics.async_get_config_entry_diagnostics(hass, entry), default=str)
+    mgr.ihd_view = real_view
+    assert '"mqtt": true' in text2 and "the-display" not in text2, text2[:500]
     print("download : redacted,", len(text), "characters")
 
     # ---- registers: read-only tools, and their refusals

@@ -641,6 +641,9 @@ class AnkerModbusDriver:
                                   # percent one whose watts cannot be known: leave it alone
             if not ours and label not in orig:
                 orig[label] = [int(mode), int(cur)]              # what the slot had before HomePower's first write
+            if not ours and mode == 2:
+                mine[label] = int(want)     # before the write: it may take effect with its answer lost (if it did not, the slot
+                                            # does not read this value next time, and is not ours) (#698)
             await self.client.write_multiple(10074 + base + 1, from_i32(int(want), order))
             # HomePower's from here: a slot already in fixed watts has its new value in force even if the mode write fails,
             # and it must still be put back when HomePower's limit is cleared (a slot that was off is not ours next time)

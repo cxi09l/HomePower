@@ -904,18 +904,20 @@ class HomePowerManager(MetersMixin, SocketsMixin, AnkerMixin, EcoFlowAppMixin, I
 
     def public_devices(self) -> list[dict[str, Any]]:
         """Devices for the UI: secrets are never sent to the browser."""
-        out = []
-        for saved in self.devices.values():
-            d = dict(saved)
-            conn = dict(d.get("connection", {}))
-            for secret in ("secret_key", "password"):
-                if secret in conn:
-                    conn[secret] = ""
-                    conn["secret_saved"] = True
-            d["connection"] = conn
-            d.update(current_abilities(saved))
-            out.append(d)
-        return out
+        return [self.public_device(saved) for saved in self.devices.values()]
+
+    @staticmethod
+    def public_device(saved: dict[str, Any]) -> dict[str, Any]:
+        """One battery for the UI, without its secret key or password."""
+        d = dict(saved)
+        conn = dict(d.get("connection", {}))
+        for secret in ("secret_key", "password"):
+            if secret in conn:
+                conn[secret] = ""
+                conn["secret_saved"] = True
+        d["connection"] = conn
+        d.update(current_abilities(saved))
+        return d
 
     def entity_ids(self) -> dict[str, Any]:
         """HA entity ids of HomePower's own sensors (the panel uses them for long-term history)."""

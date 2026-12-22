@@ -189,6 +189,7 @@ class EcoFlowModbusDriver:
                 else:
                     await self._write(REG_BATTERY_TARGET, 0)
                     await self._write(REG_CONTROL_POINT, POINT_NONE)   # back to the device's own energy management
+            if self._prev is not None:      # (also when the battery had left our point by itself: never put back later, #697)
                 self._prev = None
             return
         if desired.mode is Mode.HOLD:
@@ -201,7 +202,10 @@ class EcoFlowModbusDriver:
         signed = (watts if desired.mode is Mode.CHARGE else -watts) * self.sign
         await self._write(REG_BATTERY_TARGET, signed & 0xFFFF)         # target first, so taking control never uses a stale one
         if point != POINT_BATTERY:
-            if point != POINT_NONE and self._prev is None:
+            if point == POINT_NONE:
+                if self._prev is not None:                # remembered from an earlier takeover: nothing to put back this time (#697)
+                    self._prev = None
+            else:
                 target = block[point] if 0 < point < 5 else None
                 if target is None and 0 < point < 5:
                     try:

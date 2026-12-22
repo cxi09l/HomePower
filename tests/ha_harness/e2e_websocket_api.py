@@ -69,6 +69,8 @@ async def main():
     assert probe["capacity_wh"] == 10000
     d = await must("homepower/device/save", device={"device_id": "a", "name": "A", "kind": "anker_e5000_pro", "connection": conn_cfg})
     assert d["capacity_wh"] == 10000 and d["control_enabled"] is False
+    shown = mgr.public_device({"connection": {"host": "h", "password": "pw", "secret_key": "sk"}})     # what a save answers with (#699)
+    assert shown["connection"] == {"host": "h", "password": "", "secret_key": "", "secret_saved": True}, shown
     await must("homepower/device/control", device_id="a", enabled=True)
     await must("homepower/schedule/save", schedule={"id": "S1", "start": "23:30", "end": "07:30", "mode": "charge", "power_w": 2000, "presence": "any", "total_power_w": None})
     await must("homepower/schedule/save", schedule={"id": "S2", "start": "23:30", "end": "07:30", "mode": "discharge", "power_w": 900})

@@ -171,7 +171,8 @@ def _guard(fn: _Command) -> Callable[[HomeAssistant, websocket_api.ActiveConnect
 @websocket_api.async_response
 @_guard
 async def ws_save_device(hass: HomeAssistant, msg: dict[str, Any]) -> Any:
-    return await _mgr(hass).save_device(msg["device"], new=msg["new"])
+    d = await _mgr(hass).save_device(msg["device"], new=msg["new"])
+    return _mgr(hass).public_device(d)         # (its secret key or password never goes back to the browser, #699)
 
 
 @websocket_api.websocket_command(
