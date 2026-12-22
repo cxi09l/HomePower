@@ -624,7 +624,7 @@ ${esc(where)}</pre></div>`;
         try {
           const res = await this._hass.callWS({ type: "homepower/whatif", days: 30, base: { reserve: inn.br, cheap: inn.bc },
             alt: { reserve: inn.ar, cheap: inn.ac, add_kwh: inn.ak, solar_pct: inn.as } });    // (#363: more battery, more solar)
-          this._whatif = { in: inn, result: res };
+          this._whatif = { in: inn, ran: inn, result: res };     // (ran: what the result is for, whatever is typed after)
         } catch (e) { this._whatif = { in: inn, error: e.message || String(e) }; }
         return this._render();
       }
@@ -918,6 +918,7 @@ ${esc(where)}</pre></div>`;
     if (t.name === "s-mode" || t.id === "s-allday" || t.id === "s-source") this._syncSchedForm();     // the source changes the help and which batteries can do it
     if (this._meterChange(t)) return;
     if (this._socketChange(t)) return;
+    if (t.id && t.id.startsWith("reg-named-")) return this._regFilter(t.id.slice(10));
     if (t.id === "b-kind") this._renderProfile(t.value, {}, false);
     if (t.id === "b-devsel" && t.value) this._autofill(t.value);
     if (t.id === "b-control" && t.checked && !confirm(_t("panel.allow_homepower_to_send_charge_discharge"))) t.checked = false;
@@ -928,10 +929,11 @@ ${esc(where)}</pre></div>`;
   _input(e) {
     if (e.target.id === "sk-ent") this._socketNow();
     if (e.target.id === "s-pw") this._syncSchedForm();
+    if (String(e.target.id || "").startsWith("reg-q-")) this._regFilter(e.target.id.slice(6));
     if (e.target.id === "help-q") this._helpFilter(e.target.value);
     if (e.target.id === "ps-host") this._ports = { ...(this._ports || {}), host: e.target.value };   // kept across the tab's refresh
     const m = /^wi-(br|bc|ar|ac|ak|as)$/.exec(e.target.id || "");
-    if (m) this._whatif = { ...(this._whatif || {}), in: { br: 10, bc: 0, ar: 10, ac: 80, ak: 0, as: 100, ...((this._whatif || {}).in || {}), [m[1]]: +e.target.value } };   // kept across the tab's periodic reload
+    if (m) this._whatif = { ...(this._whatif || {}), in: { br: 10, bc: 0, ar: 10, ac: 80, ak: 0, as: 100, ...((this._whatif || {}).in || {}), [m[1]]: e.target.value === "" ? "" : +e.target.value } };   // kept across the tab's periodic reload
   }
 
 }

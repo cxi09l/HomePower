@@ -3,7 +3,7 @@
    drawn from Home Assistant's recorder, using HomePower's own sensors. */
 export default (U) => {
   const { SERIES, esc, fmtW, _t, en } = U;
-  const RANGES = [[6, "6h"], [24, "24h"], [72, _t("history.3_days")], [168, _t("history.7_days")]];
+  const ranges = () => [[6, "6h"], [24, "24h"], [72, _t("history.3_days")], [168, _t("history.7_days")]];      // (in the language in use)
   return {
   // What each figure's popup shows. Returns null when there is nothing recorded to draw (the sensor is missing).
   _histSpec(key) {
@@ -46,7 +46,7 @@ export default (U) => {
   _histHours() {
     let v = this._histH;
     if (!v) { try { v = parseInt(localStorage.getItem("homepower.histH"), 10); } catch (e) { /* storage unavailable */ } }
-    return (this._histH = RANGES.some(([h]) => h === v) ? v : 24);
+    return (this._histH = ranges().some(([h]) => h === v) ? v : 24);
   },
 
   _histModal(key) {
@@ -65,7 +65,7 @@ export default (U) => {
     const key = this._histKey, s = this._histSpec(key), hours = this._histHours();
     const root = this.shadowRoot, rng = root.getElementById("hist-ranges");
     if (!s || !rng) return;
-    rng.innerHTML = RANGES.map(([h, l]) => `<button class="btn sm ${h === hours ? "pri" : ""}" data-act="hist-range" data-h="${h}" aria-pressed="${h === hours}">${l}</button>`).join("");
+    rng.innerHTML = ranges().map(([h, l]) => `<button class="btn sm ${h === hours ? "pri" : ""}" data-act="hist-range" data-h="${h}" aria-pressed="${h === hours}">${l}</button>`).join("");
     const token = (this._histToken = (this._histToken || 0) + 1);
     const end = new Date(), start = new Date(end - hours * 3600e3), list = s.series.map((x) => x.eid);
     let data = {};

@@ -44,6 +44,13 @@ el._lastHtml = null; el.tab = "schedules"; el._render();
 const card = root.querySelector(".sch") ? root.querySelector(".sch").textContent : "";
 const listOk = card.includes("01-10 → 31-03") && card.includes("25-12-2026") && !card.includes("2026-12-25");
 console.log(listOk ? "ok   schedules list shows the season and date day first" : `FAIL list: ${card.slice(0, 200)}`);
-const ok = seasonOk && listOk && !!saved && alerts.length === 1 && alerts[0].startsWith("Saved, but note:") && alerts[0].includes("minimum charge") && !el._modal;
+// opened and saved again, a schedule keeps its power: 2450 W is not rounded; none set is the battery's most, not 3000 W (#704)
+const big = Math.max(1000, ...el.data.devices.map((d) => Math.max(d.max_charge_w, d.max_discharge_w)));
+const again = (power_w, mode = "charge") => { el._scheduleModal({ ...el.data.schedules[0], mode, power_w, on_date: null }, false); return el._collectSchedule().power_w; };
+const kept = [again(2450), again(2455), again(big + 300), again(null), again(null, "hold")], sl = root.getElementById("s-pw");
+el._closeModal();
+const powerOk = kept[0] === 2450 && kept[1] === 2455 && kept[2] === big + 300 && kept[3] === big && kept[4] === null && +sl.value === Math.min(3000, big);
+console.log(powerOk ? "ok   a schedule's power is kept as it was" : `FAIL power ${JSON.stringify(kept)} of ${big}`);
+const ok = seasonOk && powerOk && listOk && !!saved && alerts.length === 1 && alerts[0].startsWith("Saved, but note:") && alerts[0].includes("minimum charge") && !el._modal;
 console.log(ok ? "ok   warning shown after save, modal closed" : "FAIL warning path");
 process.exit(ok ? 0 : 1);

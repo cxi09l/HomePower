@@ -61,7 +61,9 @@ export default (U) => {
 
   _scheduleModal(s, isNew) {
     const devs = this.data.devices;
-    const maxP = Math.max(1000, ...devs.map((d) => Math.max(d.max_charge_w, d.max_discharge_w)));
+    const maxP = Math.max(1000, s.power_w || 0, ...devs.map((d) => Math.max(d.max_charge_w, d.max_discharge_w)));
+    // the power it has, never rounded by the slider's steps; none set on a charge or discharge is the battery's most (#704)
+    const pw = s.power_w ?? (s.mode === "charge" || s.mode === "discharge" ? maxP : Math.min(3000, maxP)), step = [100, 10].find((x) => maxP % x === 0 && pw % x === 0) || 1;
     const sel = new Set(s.device_ids);
     const html = `<div class="overlay" data-close-bg><div class="modal" role="dialog" aria-label="${_t("schedules.schedule")}">
       <h2>${isNew ? _t("schedules.add_schedule") : _t("schedules.edit_schedule")}</h2><p class="lead">${_t("schedules.what_should_your_batteries_do_and")}</p>
@@ -72,7 +74,7 @@ export default (U) => {
       <h3>${_t("schedules.what_to_do")}</h3>
       <div class="seg-pick">${Object.entries(MODES).map(([k, m]) => `<label style="--c:${m.color}"><input type="radio" name="s-mode" value="${k}" ${s.mode === k ? "checked" : ""}><ha-icon icon="${m.icon}" style="color:${U.INK[k] || m.color}"></ha-icon><span>${m.label}</span></label>`).join("")}</div>
       <div class="f"><span class="hint" id="s-modehelp"></span><span class="hint" id="s-unsup" style="color:var(--hp-err)"></span></div>
-      <div id="s-power" class="f"><label>${_t("schedules.power")}</label><div class="rng"><input type="range" id="s-pw" min="0" max="${maxP}" step="100" value="${s.power_w ?? Math.min(3000, maxP)}"><output id="s-pwo"></output></div></div>
+      <div id="s-power" class="f"><label>${_t("schedules.power")}</label><div class="rng"><input type="range" id="s-pw" min="0" max="${maxP}" step="${step}" value="${pw}"><output id="s-pwo"></output></div></div>
       <div class="f" id="s-srcwrap"><label>${_t("schedules.charge_from")}</label><select id="s-source">${[["grid", _t("schedules.grid_charge_at_the_power_above")], ["solar", _t("schedules.solar_only_use_spare_solar_never")], ["both", _t("schedules.grid_solar_the_power_above_plus")]].map(([v, l]) => `<option value="${v}" ${(s.source || "grid") === v ? "selected" : ""}>${l}</option>`).join("")}</select>
         <span class="hint" id="s-srchelp"></span></div>
       <div class="two"><div class="f" id="s-tgt"><label>${_t("schedules.stop_charging_at_soc")}</label><input type="number" id="s-target" min="0" max="100" value="${s.target_soc ?? ""}" placeholder="100"></div>

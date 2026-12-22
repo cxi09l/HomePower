@@ -3,8 +3,8 @@
    never controlled. A circuit is shown on the Sockets tab and the Flow chart as a socket is. */
 export default (U) => {
   const { esc, fmtW, slug, _t, en, fixedIpHint } = U;
-  const ROLE_LABEL = { grid: _t("meters.grid_connection_importing"), solar: _t("meters.solar_another_inverter"), house: _t("meters.house_use_all_of_it_after"),
-    circuit: _t("meters.a_circuit_shown_as_a_socket"), none: _t("meters.not_used") };
+  const roleLabel = () => ({ grid: _t("meters.grid_connection_importing"), solar: _t("meters.solar_another_inverter"), house: _t("meters.house_use_all_of_it_after"),
+    circuit: _t("meters.a_circuit_shown_as_a_socket"), none: _t("meters.not_used") });       // (looked up as it is drawn: in the language in use)
   const NETWORK = ["anker_meter", "ez1", "opendtu", "zendure_solar"];      // meters read at an address on the network (core/meters.NETWORK_DRIVERS)
   const hint = (t) => `<span class="hint" style="font-size:12px;color:var(--secondary-text-color)">${t}</span>`;
   return {
@@ -48,7 +48,7 @@ export default (U) => {
     const cut = ((this.live && this.live.curtail) || {})[m.meter_id];
     const why = !cut ? "" : cut.why === "price" ? _t("meters.exporting_costs_money_now") : cut.why === "limit" ? _t("meters.over_the_export_limit", { p0: fmtW(cut.export_limit_w || 0) }) : "";
     if (cut) chips.push(`<span class="chip warn" title="${esc(why)}"><ha-icon icon="mdi:solar-power-variant" style="--mdc-icon-size:14px"></ha-icon>${esc(_t("meters.output_limited_to", { p0: fmtW(cut.limit_w) }))}${why ? esc(`: ${why}`) : ""}</span>`);
-    const chans = (m.channels || []).map((c) => `${esc(c.label || c.key)}: ${ROLE_LABEL[c.role] ? esc(ROLE_LABEL[c.role].split(" (")[0]) : esc(c.role)}${r.channels && r.channels[c.key] != null ? " · " + fmtW(r.channels[c.key]) : ""}`).join("<br>");
+    const chans = (m.channels || []).map((c) => `${esc(c.label || c.key)}: ${roleLabel()[c.role] ? esc(roleLabel()[c.role].split(" (")[0]) : esc(c.role)}${r.channels && r.channels[c.key] != null ? " · " + fmtW(r.channels[c.key]) : ""}`).join("<br>");
     const info = r.info || {};
     const via = m.kind === "anker_x1_meter" && (this.data.devices || []).find((d) => d.device_id === (m.connection || {}).battery);
     const details = this._meterDetails(info);
@@ -119,7 +119,7 @@ export default (U) => {
 
   // only: the roles a part can have (a microinverter's output is solar, or not used), else all of them
   _roleSelect(id, role, only) {
-    return `<select id="${id}" aria-label="${_t("meters.what_it_measures")}">${this._meterCat.roles.filter((r) => !only || only.includes(r)).map((r) => `<option value="${r}" ${r === role ? "selected" : ""}>${esc(ROLE_LABEL[r] || r)}</option>`).join("")}</select>`;
+    return `<select id="${id}" aria-label="${_t("meters.what_it_measures")}">${this._meterCat.roles.filter((r) => !only || only.includes(r)).map((r) => `<option value="${r}" ${r === role ? "selected" : ""}>${esc(roleLabel()[r] || r)}</option>`).join("")}</select>`;
   },
 
   _channelRow(i, c, labelHtml, only) {

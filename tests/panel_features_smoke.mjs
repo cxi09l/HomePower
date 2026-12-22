@@ -376,7 +376,7 @@ p.live.alerts = [];
   const ex = p._adviceCards();
   must("extras: idle drain a year (#361)", ex.includes("(£36.50 a year)"));
   must("extras: batteries charging from each other (#359)", ex.includes("Batteries charging from each other") && ex.includes("1.2 kWh") && ex.includes("About 15%"));
-  must("extras: full charges (#360)", ex.includes("Full charges") && ex.includes("2026-11-28") && ex.includes("overdue") && ex.includes("not since HomePower started watching") && ex.includes("no room kept for solar"));
+  must("extras: full charges (#360)", ex.includes("Full charges") && ex.includes("28-11-2026") && !ex.includes("2026-11-28") && ex.includes("overdue") && ex.includes("not since HomePower started watching") && ex.includes("no room kept for solar"));
   must("extras: payback (#362)", ex.includes("Saved so far: £1500.00 of £6000.00 (25%)") && ex.includes("03-02-2033") && !ex.includes("2033-02-03"));
   must("extras: CO2 avoided (#364)", ex.includes("This month: about 9.2 kg") && ex.includes("01-12: 1.4 kg") && !ex.includes("12-01: 1.4 kg") && !ex.includes("CO2 added"));
   must("extras: grid voltage (#366)", ex.includes("258.4 V") && ex.includes("Minutes at 253 V or more") && ex.includes(">2<"));
