@@ -66,15 +66,21 @@ def cheapest_start(slots: list[Slot], now: datetime, by: datetime, minutes: int)
 
 
 def cheap_slots(now: datetime, by: datetime, cheap: Callable[[time], bool]) -> list[Slot]:
-    """Half-hours from now to `by` priced 0 in the cheap-rate hours and 1 outside them: with no prices, the cheapest run is
+    """Stretches (at most half an hour) from now to `by` priced 0 in the cheap-rate hours and 1 outside them: with no prices, the cheapest run is
     then the earliest one that lies in the cheap hours (or as much in them as it can). Stepped in real time (UTC), each
-    judged by the local clock: the hour the clocks skip has no slot, the hour they repeat has two."""
+    judged by the local clock: the hour the clocks skip has no slot, the hour they repeat has two. Cheap hours may begin off the
+    half-hour (00:45): a half-hour is cut where they do (#721)."""
     tz, out, t, by = now.tzinfo, [], now.astimezone(timezone.utc), by.astimezone(timezone.utc)
     while t < by:
         end = min(by, t.replace(minute=(t.minute // 30) * 30, second=0, microsecond=0) + timedelta(minutes=30))
-        local = t.astimezone(tz)
-        out.append(Slot(local, end.astimezone(tz), 0.0 if cheap(local.time()) else 1.0))
-        t = end
+        while t < end:
+            local = t.astimezone(tz)
+            is_cheap = cheap(local.time())
+            cut = t.replace(second=0, microsecond=0) + timedelta(minutes=1)
+            while cut < end and cheap(cut.astimezone(tz).time()) == is_cheap:
+                cut += timedelta(minutes=1)
+            t = min(cut, end)
+            out.append(Slot(local, t.astimezone(tz), 0.0 if is_cheap else 1.0))
     return out
 
 

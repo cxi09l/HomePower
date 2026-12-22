@@ -90,6 +90,18 @@ async def main():
     assert devices.async_get(battery.id) is None and entities.async_get(before["e1_a_soc"]) is None
     assert find_device(devices, ("homepower", "e1_b"), "e1")
     print("delete   : the battery's device and sensors are gone")
+    # a battery named "Battery" (#717): its power is not the home's own total, and deleting it leaves the total alone
+    await mgr.save_device({**mgr.devices["b"], "device_id": "battery", "name": "Battery"}, new=True)
+    made.clear()
+    coord.async_update_listeners()
+    await platform.async_add_entities(made)
+    await hass.async_block_till_done()
+    own, total = (entities.async_get_entity_id("sensor", "homepower", u) for u in ("e1_bat:battery_power", "e1_battery_power"))
+    assert own and total == system.entity_id and own != total, (own, total)
+    await mgr.delete_device("battery")
+    await hass.async_block_till_done()
+    assert entities.async_get(own) is None and entities.async_get(total) is not None
+    print("same name: a battery called Battery has its own power sensor, and the home's stays")
     hp.prepare_devices(None, entry, mgr.devices)                          # a registry that is not there stops nothing
     hass.config_entries = real_entries
     await h.stop()

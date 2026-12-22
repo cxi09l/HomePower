@@ -1424,6 +1424,16 @@ def test_details_x1_electrical_readings_and_firmware_rules():
     assert rows["Grid power factor"]["value"] == "-0.010" and rows["Grid frequency"]["value"] == "49.98" and rows["Grid frequency"]["unit"] == "Hz"
     assert rows["Meter voltage (phase A, B, C)"]["value"].startswith("242.0 /")          # firmware 1.0.19.16 sends whole volts, older units 0.1 V
     assert rows["Meter current (phase A, B, C)"]["value"].startswith("1.30 /") and rows["Meter grid frequency"]["value"] == "50.01"
+    whole = {r["name"]: r for r in anker_rows(wanted(True, 0), {**vals, "10635": 6}, "big", True)}       # firmware 1.0.20.5: whole amps (#719)
+    assert whole["Meter current (phase A, B, C)"]["value"].startswith("6.0 /")
+    # the rest of the meter's block, and a pack's own figures, with their units (#720)
+    name = {str(10620 + i): w for i, w in enumerate((18499, 21582, 21343, 20041, 19527, 69, 0, 0, 0, 0))}
+    fw = {str(10112 + i): w for i, w in enumerate(int.from_bytes(b"1.0.20.5\0\0\0\0"[i:i + 2], "little") for i in range(0, 12, 2))}
+    pack = {"10318": 0, "10319": 50, "10321": 523, "10326": 0, "10327": 19302, "10328": 6, "10329": 0xFFFC, "10646": 0, "10647": 316}
+    r = {r["name"]: (r["value"], r["unit"]) for r in anker_rows(wanted(True, 1), {**vals, **name, **fw, **pack, "10649": 50}, "big", True)}
+    assert r["Meter grid frequency"] == ("50.00", "Hz") and r["Meter model"] == ("CHNT_SINGLE", "") and r["Meter total reactive power"] == ("316", "var")
+    assert r["Pack 1 rated capacity"] == ("5.0", "kWh") and r["Pack 1 voltage"] == ("52.3", "V") and r["Pack 1 total discharge energy"] == ("193.02", "kWh")
+    assert r["Pack 1 maximum temperature"] == ("6", "°C") and r["Pack 1 minimum temperature"] == ("-4", "°C")
     older = {**vals, "10632": 2420}
     assert {r["name"]: r for r in anker_rows(wanted(True, 0), older, "big", True)}["Meter voltage (phase A, B, C)"]["value"].startswith("242.0 /")
 

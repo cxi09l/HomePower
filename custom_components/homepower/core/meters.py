@@ -37,6 +37,7 @@ A battery's own "3rd party PV power" (Anker Solarbank, register 10004: the solar
 meter here measures solar, so the same solar is never counted twice.
 """
 from __future__ import annotations
+from collections.abc import Iterable
 from typing import Any
 
 import re
@@ -456,6 +457,14 @@ def decode_anker_meter(regs: dict[int, int], order: str | None = None) -> tuple[
     return {"ct1": i32(10644), "ct2": i32(10675)}, info
 
 
+def x1_whole_amps(volts: Iterable[int | None], amps: Iterable[int | None]) -> bool:
+    """Whether the X1 gives its meter's current in whole amps, not 0.01 A: firmware 1.0.20.5, which gives the voltage in whole
+    volts too, does, rounded down (checked against a Gen 2 meter on the same supply: 5 for 5.6 A, 3 for 3.9 A; #719). A figure
+    over 100 is hundredths whatever the volts say: no house's phase carries that many amps."""
+    return (any(v is not None and 80 <= v <= 500 for v in volts)
+            and all(a is None or abs(a - 0x10000 if a & 0x8000 else a) <= 100 for a in amps))
+
+
 def _x1_volts(v: int | None) -> float | None:
     """The X1's meter voltage: whole volts on some firmware (1.0.19.16), tenths of a volt on older (anker-x1-ha issue #7). Mains
     is 100-500 V, so a figure in that range is whole volts and a figure ten times it is tenths."""
@@ -471,7 +480,12 @@ def decode_x1_meter(regs: dict[int, int], order: str | None = None) -> tuple[dic
     for k in ("ct1_import_kwh", "ct1_export_kwh"):
         if isinstance(info.get(k), (int, float)):
             info[k] = round(info[k] / 10, 2)
+    model = [regs.get(10620 + i) for i in range(10)]          # each word's two letters the other way round from the Gen 2's (#720)
+    if all(w is not None for w in model):
+        info["model"] = _text([(w & 0xFF) << 8 | w >> 8 for w in model if w is not None]) or None
     info["voltage"] = [_x1_volts(regs.get(a)) for a in (10632, 10633, 10634)]
+    if x1_whole_amps([regs.get(a) for a in (10632, 10633, 10634)], [regs.get(a) for a in (10635, 10636, 10637)]):
+        info["ct1_current"] = [None if v is None else float(round(v * 100)) for v in info["ct1_current"]]
     for k in ("ct2_phase_w", "ct2_current", "ct2_pf", "ct2_import_kwh", "ct2_export_kwh", "serial", "firmware"):
         info.pop(k, None)                                  # not in the X1's copy
     return {"ct1": raw["ct1"]}, info

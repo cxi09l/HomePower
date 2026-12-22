@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 
 from homeassistant.util import dt as dt_util
 
+from .core.clock import later
 from .core.rates import SLOT, RateTable, Slot, infer_offpeak, parse_rates, per_kwh_scale, scaled, to_main_units, unit_kind
 from .core.report import window_drift
 from .core.insights import RECENT_WEEKS
@@ -31,6 +32,12 @@ if TYPE_CHECKING:
     from .core.insights import LoadProfile
     from .core.insights import UsageHistory
     from .core.settings import AppSettings
+
+
+def own_kind(coord: Any, ent: str) -> str | None:
+    """The unit a price sensor itself says its figures are in ("pence" / "main"), None when it does not."""
+    st = coord.hass.states.get(ent) if ent else None
+    return unit_kind(st.attributes.get("unit_of_measurement")) if st is not None else None
 
 
 class PricesMixin:
@@ -380,6 +387,8 @@ class PricesMixin:
                 p = cheap
             else:
                 p = s.export_price
+        elif self.settings.rates_unit == "auto" and (kind := own_kind(self, self.settings.export_rates_entity)):
+            return to_main_units(p, kind)             # the export sensor says its own unit, which may not be the import one's (#709)
         return None if p is None else to_main_units(p, self._unit(rates))
 
     def _wear(self, rates: RateTable | None) -> float:
@@ -433,9 +442,10 @@ class PricesMixin:
 
         return charge_goal(next_event_start(self._event_windows(), now), pct, now)
 
-    def _day_plan(self, rates: RateTable | None, now: datetime, actuals: dict[str, Any]) -> DayPlan | None:
+    def _day_plan(self, rates: RateTable | None, now: datetime, actuals: dict[str, Any], floor_pct: int = 0) -> DayPlan | None:
         """Where the stored energy is worth most until refilling is cheapest (core/dayplan.py). Only when paid export or 'keep
-        stored energy for dearer hours' is on, and prices are known."""
+        stored energy for dearer hours' is on, and prices are known. `floor_pct`: the reserve no battery is discharged below
+        now (a dull day, frost, backup mode): not energy to plan with (#710)."""
         from .core.dayplan import plan_day
         from .core.models import Mode
 
@@ -451,7 +461,7 @@ class PricesMixin:
             act, c = actuals.get(a.config.device_id), a.config.caps
             if not (act and act.online and act.soc is not None and a.config.extra.get("control_enabled", True)):
                 continue
-            budget += max(0.0, act.soc - max(c.min_soc, keep)) / 100 * c.capacity_wh
+            budget += max(0.0, act.soc - max(c.min_soc, keep, floor_pct)) / 100 * c.capacity_wh
             house_w += c.max_discharge_w or 0
             if c.power_control and Mode.DISCHARGE in c.supported_modes and a.config.device_id != s.engine.zero_import_device:
                 export_w += c.max_discharge_w
@@ -503,11 +513,13 @@ class PricesMixin:
         u = self.settings.rates_unit
         if u != "auto":
             return u
-        for ent in (self._rates_entity(), self.settings.export_rates_entity):    # the sensor's own unit, where it says
-            st = self.hass.states.get(ent) if ent else None
-            if st is not None and (kind := unit_kind(st.attributes.get("unit_of_measurement"))):
-                return kind
+        if kind := own_kind(self, self._rates_entity()):          # the sensor's own unit, where it says
+            return kind
         vals = [x.price for x in rates.slots] if rates is not None else []
+        if kind := own_kind(self, self.settings.export_rates_entity):
+            # the import sensor says none: the export sensor's, unless a whole table of import prices is under 1, which no
+            # tariff is in pence (#709)
+            return "main" if len(vals) >= 12 and max(abs(v) for v in vals) < 1 else kind
         if rates is not None:
             vals += [v for v in (rates.peak, rates.offpeak, rates.dear) if v is not None]
         vals += [v for v in (self.settings.export_price, getattr(self.settings, "export_price_dear", None),
@@ -568,13 +580,10 @@ class PricesMixin:
         rates = self._rates()
         if rates is None or not rates.windows:
             return []
-        t = now.replace(minute=(now.minute // 30) * 30, second=0, microsecond=0).astimezone(dt_util.UTC)
-        hi, out = t + timedelta(hours=hours), []
-        while t < hi:
-            if rates.in_cheap_window(t.astimezone(now.tzinfo).time()):
-                out.append({"start": t.isoformat(), "end": (t + SLOT).isoformat()})
-            t += SLOT
-        return out
+        lo = now.replace(minute=(now.minute // 30) * 30, second=0, microsecond=0)
+        only = RateTable([], 1.0, 0.0, extra_windows=rates.windows, dear=None if rates.dear is None else 2.0, dear_windows=rates.dear_windows)
+        return [{"start": x.start.isoformat(), "end": x.end.isoformat()}         # (cut where a window begins off the half-hour: #721)
+                for x in only.slots_between(lo, later(lo, timedelta(hours=hours))) if x.price == 0.0]
 
     def _price_slots(self, now: datetime, hours: int) -> list[dict[str, Any]]:
         rates = self._rates()

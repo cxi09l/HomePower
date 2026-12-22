@@ -18,14 +18,14 @@ def _half_hour(t: datetime) -> datetime:
 def next_cheap(now: datetime, cheap_at: Callable[[datetime], bool | None], hours: int = 24) -> datetime | None:
     """The start of the next cheap period after now (one running now: the one after it). None when none is known in the
     coming `hours`."""
-    t = _half_hour(now)
-    was = cheap_at(t)
-    for _ in range(hours * 2):
+    t, before = _half_hour(now), now
+    was = cheap_at(now)
+    for _ in range(hours * 2 + 1):               # (one more: hours that begin after the half-hour asked in)
         t = later(t, timedelta(minutes=30))      # (real time: on the wall clock a clock change gave an hour that never happens)
         c = cheap_at(t)
-        if c and not was:
-            return t
-        was = c
+        if c and not was:                        # to the minute: cheap hours can begin off the half-hour (#721)
+            return next((x for m in range(29, 0, -1) if (x := later(t, timedelta(minutes=-m))) > before and cheap_at(x)), t)
+        was, before = c, t
     return None
 
 

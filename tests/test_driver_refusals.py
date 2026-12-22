@@ -338,3 +338,27 @@ def test_the_x1_meter_waiting_for_this_cycle_is_let_go_before_the_extras():
     x1.meter_wanted = True
     c.drv = x1
     assert run(x1.read()).online and c.seen is True
+
+
+def test_a_register_map_battery_says_why_it_is_offline():
+    # it was shown offline with no reason (#715)
+    mp = {"soc": {"addr": 1}, "power": {"addr": 2}}
+
+    class Client:
+        fail = ModbusError("x:502 no reply", reason="no_reply")
+
+        async def read_holding(self, addr, count):
+            if self.fail is None:
+                return [50] * count
+            if isinstance(self.fail, list):
+                return self.fail
+            raise self.fail
+
+    c = Client()
+    drv = GenericModbusDriver(config(connection={"host": "x", "map": mp}), client=c)
+    assert drv.last_error is None and not run(drv.read()).online
+    assert drv.last_error == "connected, but the battery did not answer in time"
+    c.fail = []
+    assert not run(drv.read()).online and drv.last_error == "its answer was shorter than asked for"
+    c.fail = None
+    assert run(drv.read()).online and drv.last_error is None

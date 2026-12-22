@@ -19,6 +19,7 @@ def setpoint(
     current_set_w: int | None = None,
     deadband_w: int = 50,
     min_w: int = 30,
+    other_discharge_w: float = 0.0,
 ) -> int:
     """Signed target (+discharge / -charge) in W.
 
@@ -26,10 +27,14 @@ def setpoint(
     own_net_discharge_w : this battery now; + discharging, - charging
     other_charge_w      : power other batteries are charging at. That import is deliberate
                           (e.g. cheap-rate schedule), so it must not be chased.
+    other_discharge_w   : power other batteries are giving. What of it goes out to the grid is not spare solar: charging
+                          with it would only move energy from one battery to another, losing some on the way (#707).
     min_w is a dead zone around 0 so the battery doesn't flip charge<->discharge on noise;
     deadband_w stops small load changes from re-sending setpoints.
     """
     raw = own_net_discharge_w + grid_import_w - other_charge_w
+    if raw < 0:
+        raw = min(0.0, raw + max(0.0, other_discharge_w))
     raw = max(-float(max_charge_w), min(raw, float(max_discharge_w)))
     if abs(raw) < min_w:
         return 0

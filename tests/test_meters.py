@@ -347,6 +347,17 @@ def test_the_x1s_copy_of_its_meter_counts_in_hundredths_and_says_volts_either_wa
     assert raw == {"ct1": -640.0} and info["ct1_import_kwh"] == 1234.56 and info["ct1_export_kwh"] == 7.89
     assert info["voltage"][0] == 239.8 and "ct2_import_kwh" not in info and "serial" not in info
     regs[10632] = 241                                                           # whole volts (firmware 1.0.19.16)
+    regs.update({10620 + i: w for i, w in enumerate((18499, 21582, 21343, 20041, 19527, 69, 0, 0, 0, 0))})      # its letters in pairs (#720)
+    assert decode_x1_meter(regs)[1]["model"] == "CHNT_SINGLE"
+    regs.update({10635: 5, 10636: 0, 10637: 0})                                 # and whole amps (firmware 1.0.20.5, #719)
+    assert decode_x1_meter(regs)[1]["ct1_current"] == [5.0, 0.0, 0.0]
+    regs[10635] = 0x10000 - 5
+    assert decode_x1_meter(regs)[1]["ct1_current"][0] == -5.0
+    regs[10635] = 130                                                           # over 100: hundredths of an amp
+    assert decode_x1_meter(regs)[1]["ct1_current"][0] == 1.3
+    regs[10635] = None
+    assert decode_x1_meter(regs)[1]["ct1_current"][0] is None
+    assert decode_x1_meter({**regs, 10632: 2410, 10635: 5})[1]["ct1_current"][0] == 0.05      # tenths of a volt: hundredths of an amp
     assert decode_x1_meter(regs)[1]["voltage"][0] == 241.0
 
 

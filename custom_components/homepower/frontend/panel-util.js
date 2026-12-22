@@ -42,8 +42,8 @@ const fmtPrice = (cur, v, d = 3) => { const n = +v || 0, f = Math.abs(n).toFixed
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
 
 const CSS = `
-:host{--hp-ok:#15803d;--hp-warn:#b45309;--hp-err:#b91c1c;--hp-auto:#1d4ed8;--hp-charge:#15803d;--hp-discharge:#b45309;--hp-hold:#4b5563;--hp-solar:#ca8a04}
-:host([dark]){--hp-ok:#4ade80;--hp-warn:#fbbf24;--hp-err:#f87171;--hp-auto:#60a5fa;--hp-charge:#4ade80;--hp-discharge:#fbbf24;--hp-hold:#9ca3af;--hp-solar:#fde047}
+:host{--hp-ok:#166534;--hp-warn:#b45309;--hp-err:#b91c1c;--hp-auto:#1d4ed8;--hp-charge:#15803d;--hp-discharge:#b45309;--hp-hold:#4b5563;--hp-solar:#ca8a04;--hp-gas:#c2410c}
+:host([dark]){--hp-ok:#4ade80;--hp-warn:#fbbf24;--hp-err:#f87171;--hp-auto:#60a5fa;--hp-charge:#4ade80;--hp-discharge:#fbbf24;--hp-hold:#9ca3af;--hp-solar:#fde047;--hp-gas:#fb923c}
 :host{display:block;background:var(--primary-background-color);color:var(--primary-text-color);min-height:100vh;font-family:var(--paper-font-body1_-_font-family,Roboto,sans-serif)}
 *{box-sizing:border-box}
 header{display:flex;align-items:center;gap:12px;padding:12px 20px;background:var(--app-header-background-color,var(--primary-color));color:var(--app-header-text-color,#fff);position:sticky;top:0;z-index:5}
@@ -162,6 +162,11 @@ button.btn:hover,a.btn:hover{background:var(--secondary-background-color)}
 button.btn.pri{background:var(--primary-color);color:var(--text-primary-color,#fff);border-color:transparent}
 button.btn.danger{color:var(--hp-err)}
 button.btn.sm{padding:4px 10px;font-size:13px}
+.setpane .card{scroll-margin-top:64px}.set-find{max-width:720px;margin:0 0 16px}.set-find input{width:100%;box-sizing:border-box}
+.set-res{display:flex;flex-direction:column;gap:4px;max-height:360px;overflow-y:auto}
+.set-res button{display:block;text-align:left;font:inherit;color:inherit;background:var(--card-background-color);border:1px solid var(--divider-color);border-radius:10px;padding:8px 12px;cursor:pointer}
+.set-res button:hover,.set-res button:focus-visible{border-color:var(--primary-color)}
+.set-res .where,.set-res .why{display:block;font-size:12.5px;color:var(--secondary-text-color)}
 .card.flash{outline:3px solid var(--primary-color);outline-offset:2px;transition:outline-color 1s}
 details.fixed-ip-more{font-size:12px;color:var(--secondary-text-color)}details.fixed-ip-more summary{cursor:pointer;color:var(--primary-color)}
 button.helpq{background:none;border:0;padding:0 2px;margin:0;cursor:pointer;color:var(--secondary-text-color);vertical-align:middle;--mdc-icon-size:18px;line-height:1}
@@ -205,7 +210,7 @@ button.helpq.light:hover{color:inherit;opacity:.8}
 .f{display:flex;flex-direction:column;gap:4px;margin:10px 0}
 .f label{font-size:13px;color:var(--secondary-text-color)}
 .f .hint{font-size:12px;color:var(--secondary-text-color)}
-input[type=text],input[type=number],input[type=time],input[type=date],input[type=month],select{font:inherit;padding:9px 10px;border-radius:8px;border:1px solid var(--divider-color);background:var(--secondary-background-color);color:var(--primary-text-color);width:100%}
+input[type=text],input[type=search],input[type=number],input[type=time],input[type=date],input[type=month],select{font:inherit;padding:9px 10px;border-radius:8px;border:1px solid var(--divider-color);background:var(--secondary-background-color);color:var(--primary-text-color);width:100%}
 input:focus,select:focus{outline:2px solid var(--primary-color);outline-offset:-1px}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .three{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}

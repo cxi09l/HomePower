@@ -102,6 +102,7 @@ class DeviceStatus:
     last_keepalive: float = 0.0
     last_command: dict[str, Any] | None = None
     last_applied: Desired | None = None   # what we last sent, to tell a new instruction from a retry
+    last_said: tuple[str, Desired, float] | None = None   # (kind, instruction, when) of the last line about one NOT sent (#708)
 
 
 @dataclass(slots=True)

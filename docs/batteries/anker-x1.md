@@ -20,7 +20,7 @@ meter to "no"), and its external meter can be added as a smart meter of its own 
 | `pv_total_w` | Input 10183–10184, 32-bit W | Not read until the word order is known (read backwards, 388 W is 25 MW). | `… PV input power` sensor. |
 | `pv_ext_w` | Input 10004–10005 (3rd-party PV) | As a size; over 100 kW is none. | Solar from another inverter, when no meter gives it. |
 | `ac_w` | Worked out: 10002 PV power + 10008 battery power (the inverter's PV less its charging) | Its own 10006 does not add up with its battery and solar, so it is not used. | The house figure (`core/models.battery_ac_w`: what each battery puts into the house); solar actually used (`battery_pv_used`). |
-| `grid_w` | Input 10012–10013, signed 32-bit W (+ importing) | Only a meter reading while its external meter answers (see `grid_metered`). | The house grid reading (grid source `battery` in Settings > grid order): with grid meter "auto" the X1 counts as measuring the whole house while its external meter answers; "yes" always, "no" never. Grid-sources comparison on Diagnostics. |
+| `grid_w` | Input 10012–10013, signed 32-bit W (+ importing) | Only a meter reading while its external meter answers (see `grid_metered`). | The house grid reading (grid source `battery` in Settings > Grid meter): with grid meter "auto" the X1 counts as measuring the whole house while its external meter answers; "yes" always, "no" never. Grid-sources comparison on Diagnostics. |
 | `grid_metered` | Input 10631: its external meter's status (once a minute) | 0 normal; 1 offline, 3 fault → False. | With `grid meter: auto`, a False here keeps its grid figure out of the house grid reading; Diagnostics. |
 | `load_w` | Input 10010–10011, signed 32-bit W | What its own building uses. | The house figure only as a fallback: with no grid reading and no smart meter measuring the house, a battery that measures the whole house first, else the largest load any battery reports. |
 | `mode`, `set_power_w` | Holding 10064 and 10071–10072 | As the Solarbanks: 3 = third-party control; set point sign gives Charge/Discharge/Hold. | Compared with what HomePower wants (`core/reconcile.py`) to decide whether a command must be sent again; shown on the battery card. |
@@ -51,7 +51,8 @@ meter to "no"), and its external meter can be added as a smart meter of its own 
 
 When an "Anker X1 meter" is added on the Meters tab, the X1 reads the meter's copy of its registers right after its own
 (blocks 10620–10647 and 10648–10664) on the same connection. From them: per-phase voltage (10632, 0.1 V; whole volts on
-firmware 1.0.19.16), current (10635, 0.01 A), power, power factor (10648, 0.001), frequency (10649, 0.01 Hz) and the meter's own
+firmware 1.0.19.16), current (10635, 0.01 A; whole amps, rounded
+down, on firmware 1.0.20.5, which gives whole volts too), power, power factor (10648, 0.001), frequency (10649, 0.01 Hz) and the meter's own
 import/export counters (10650–10665, 0.01 kWh). Its grid energy totals are built from those counters' **rises** only; a count
 lower than the last is a misread until it has stayed lower for a while (`coord_meters._count_meter_grid`).
 

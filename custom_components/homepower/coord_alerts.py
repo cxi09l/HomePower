@@ -71,6 +71,7 @@ class AlertsMixin:
         meters: list[tuple[dict[str, Any], Any]]
         meter_readings: dict[str, Any]
         alerts: AlertTracker
+        last_result: Any
         charge_watch: ChargeWatch
         daily: DailyStats
         grid_events: GridEvents
@@ -426,8 +427,9 @@ class AlertsMixin:
                 self._event_state[key] = False
                 await self._notify(nid, msg if done is None else done, False)      # (the phone gets "Resolved: <done>"; "": nothing)
 
-        today = f"{now:%Y%m%d}"
-        for k in [k for k in self._event_state if k.startswith(("cheap_", "summary_", "tariff_", "digest_", "monthly_")) and today not in k and not k.startswith("tariff_m")]:
+        today, tomorrow = f"{now:%Y%m%d}", f"{now + timedelta(days=1):%Y%m%d}"      # (tomorrow's: a cheap start just after midnight)
+        for k in [k for k in self._event_state if k.startswith(("cheap_", "summary_", "tariff_", "digest_", "monthly_"))
+                  and today not in k and tomorrow not in k and not k.startswith("tariff_m")]:
             del self._event_state[k]            # yesterday's once-a-day markers (the once-a-month tariff marker is cleaned up where it is set)
         if s.weekly_digest and now.weekday() == 0:
             at = s.daily_summary_time or time(8, 0)
@@ -468,7 +470,8 @@ class AlertsMixin:
                    f"The home battery is no longer low ({lvl})." if s.notify_low_pct else "")
         nxt = rates.minutes_to_cheap(now.time()) if rates is not None else None
         if s.notify_cheap_soon and nxt is not None:
-            await edge(f"cheap_{now:%Y%m%d}_{nxt[1]:%H%M}", 0 < nxt[0] <= 30 and soc < s.cheap_soon_below_pct, False,
+            # marked with the date it starts on: one just after midnight is not said again as the day changes (#711)
+            await edge(f"cheap_{today if nxt[1] > now.time() else tomorrow}_{nxt[1]:%H%M}", 0 < nxt[0] <= 30 and soc < s.cheap_soon_below_pct, False,
                        f"Cheap rate starts at {nxt[1]:%H:%M} and the home battery is at {lvl}.")     # (all of them, as "full" and "low" say)
 
     def _daily_summary(self, now: datetime, fig: dict[str, Any]) -> str:
@@ -569,7 +572,8 @@ class AlertsMixin:
                         tgt = own if tgt is None else min(tgt, own)
                     # a battery that says it can take no charge now (full at its own ceiling, or cold) is not ignoring HomePower
                     # (nor one asked for so little power, all a cold or nearly full battery offers, that it reads as not charging)
-                    wanted = (self._grid_charging(st) and act.avail_charge_w != 0
+                    # (nor a cold one asked for full power to heat itself: that is watched on its own, #689)
+                    wanted = (self._grid_charging(st) and act.avail_charge_w != 0 and did not in self.last_result.heating
                               and not (st.desired is not None and st.desired.power_w is not None and st.desired.power_w < 2 * CHARGING_W))
                     stuck = self.charge_watch.stuck(did, wanted, act.soc, act.power_w, tgt, now_s)
                 else:
@@ -580,7 +584,7 @@ class AlertsMixin:
                 if a.config.extra.get("driver") in ("ecoflow_stream", "ecoflow_modbus"):
                     checks[f"gridsign:{did}"] = (act is not None and act.online and grid_sign_mismatch(self.last_grid, act.grid_w),
                                                  f"{name}'s grid reading ({act.grid_w:g} W) points the opposite way to your grid meter ({self.last_grid:g} W). "
-                                                 "One of them is reversed or measures a different point: check Settings > grid sensor and its 'invert' option."
+                                                 "One of them is reversed or measures a different point: check the sensor in Settings > Grid meter and its 'Sensor is positive when exporting' box."
                                                  if self.last_grid is not None and act and act.grid_w is not None else "", 600)
                 helpful = bool(getattr(self.settings, "alarm_help", False))
                 for text in X1_ALARMS.values():     # alarms the X1 itself reports (a failed meter or inverter link, ...)

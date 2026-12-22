@@ -34,6 +34,7 @@ must("there is a Flow tab", !!sr.querySelector('[data-tab="flow"]'));
 sr.querySelector('[data-tab="flow"]').dispatchEvent(new w.MouseEvent("click", { bubbles: true, composed: true }));
 await wait(20);
 const txt = (id) => (sr.getElementById(id) || { textContent: "" }).textContent.replace(/\s+/g, " ").trim();
+must("the chart is no single picture to a screen reader: its circles can be reached (#723)", sr.querySelectorAll('.flow [role="button"], .flow button').length > 0 && !sr.querySelector('[role="img"] [role="button"], [role="img"] button'));
 must("the house shows what it is using", /1\.96 kW/.test(txt("fn-house")), txt("fn-house"));
 must("the grid shows importing", /240 W/.test(txt("fn-grid")) && /Importing/.test(txt("fn-grid")), txt("fn-grid"));
 must("the Solar circle is all the solar: other inverters' 600 W and the battery's own 1.35 kW", /1\.95 kW/.test(txt("fn-solar")) && /1\.35 kW in the batteries/.test(txt("fn-solar")), txt("fn-solar"));

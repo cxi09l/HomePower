@@ -90,7 +90,7 @@ async def main():
     async def check():
         """One curtail check now, whatever the clock the coordinator's own refresh last ran it at."""
         coord._curtail_at = -1e18
-        await coord._curtail_solar(now, 0.0, object())
+        await coord._curtail_solar(now, 0.0, None)
 
     def save(**kw):
         opts.update(kw)
@@ -117,6 +117,8 @@ async def main():
     await mgr.save_meter({**pub["shed"], "connection": {**pub["shed"]["connection"], "host": "127.0.0.2"}})   # another address: not sent there
     assert "password" not in mgr.meters["shed"]["connection"], mgr.meters["shed"]
     await mgr.save_meter({**pub["shed"], "connection": {"host": "127.0.0.1", "port": dtu_port, "password": "s3cret"}})
+    copy = mgr.export_all({})                                                # a restored copy has no password in it: the stored one stays (#714)
+    assert (await mgr.import_all(copy, entry))["added"]["meters"] == 2 and mgr.meters["shed"]["connection"]["password"] == "s3cret", mgr.meters
     print("secret   : the OpenDTU password never sent to the panel or a backup, kept when left empty")
 
     # ---- off by default: nothing changed
@@ -129,15 +131,26 @@ async def main():
     # ---- on: turned down after two checks, while exporting costs money
     save(solar_curtail=True)
     coord._curtail_at = -1e18
-    await coord._curtail_solar(now, 2000.0, object())
+    await coord._curtail_solar(now, 2000.0, None)                                    # (no import prices set: the export price counts all the same, #713)
     assert ez["limit"] == 800, "one check of export is not enough"
-    await coord._curtail_solar(now, 2010.0, object())
+    await coord._curtail_solar(now, 2010.0, None)
     assert ez["limit"] == 800, "at most every half minute"
-    await coord._curtail_solar(now, 2030.0, object())
+    await coord._curtail_solar(now, 2030.0, None)
     held = dict(coord.curtail_held)
     assert set(held) == {"balcony"} and ez["limit"] == 100, (held, ez)              # the biggest first: 600 - 500 W
     assert coord.view()["curtail"]["balcony"]["limit_w"] == 100 and coord.view()["curtail"]["balcony"]["why"] == "price"
     print("cut      : the EZ1 turned down to 100 W while exporting costs money")
+
+    # ---- a restore that changes that meter puts its limit back first (#714)
+    copy = mgr.export_all({})
+    coord._curtail_at = 1e18                                                  # (the refresh after a restore does not turn it down again)
+    await mgr.import_all({**copy, "meters": [{**m, "name": m["name"] + " x"} for m in copy["meters"]]}, entry)
+    assert ez["limit"] == 800 and not coord.curtail_held, (ez, coord.curtail_held)
+    ez.update(p1=300.0, p2=300.0)
+    await mgr.import_all(copy, entry)
+    coord._curtail_over = 0
+    await check(); await check()
+    assert dict(coord.curtail_held) == held and ez["limit"] == 100, (coord.curtail_held, ez)
 
     # ---- kept over a restart
     await mgr._save()
@@ -174,8 +187,9 @@ async def main():
     for _ in range(2):
         await check()
     assert coord.curtail_held and ez["limit"] < 800
+    coord._curtail_at = 1e18                                                  # (nor does the refresh after an edit)
     await mgr.save_meter({**mgr.meters["balcony"], "name": "Balcony PV"})
-    assert ez["limit"] == 800 and not coord.curtail_held, (ez, coord.curtail_held)
+    assert ez["limit"] == 800 and "balcony" not in coord.curtail_held, (ez, coord.curtail_held)     # (the shed's, not edited, stays)
     await mgr.save_meter({**mgr.meters["balcony"], "name": "Balcony"})
     coord.set_meters(mgr.build_meters())
     print("edit     : put back before an edit")
@@ -263,7 +277,7 @@ async def main():
     assert ez["limit"] == 800, ez
     coord.set_meters(mgr.build_meters())
     await check()
-    assert not coord.curtail_held
+    assert "balcony" not in coord.curtail_held, coord.curtail_held
     print("stop     : put back when stopping or when its meter is removed")
 
     await coord.async_close()

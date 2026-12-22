@@ -333,7 +333,7 @@ class CoordMetersMixin:
         srcs = self._limiters()
         if not srcs and not held:
             return
-        exp = self._export_price_now(rates, now) if rates is not None else None
+        exp = self._export_price_now(rates, now)          # (its own price: import prices need not be known, #713)
         active = bool(s.solar_curtail and not getattr(self, "paused", False) and not s.dry_run)
         allow = curtail.allowance(active, exp, s.engine.export_limit_w)
         if allow is not None:

@@ -53,6 +53,16 @@ must("editing shows the saved host, port and flag", root.getElementById("c-host"
 const out2 = el._collectBattery("es");
 must("saving the edit keeps them", out2.connection.host === "10.0.0.9" && out2.connection.port === 5020 && out2.connection.reverse_sign === true, JSON.stringify(out2.connection));
 
+// "heats itself when cold" (#689): offered for an Anker only, off unless ticked, and saved
+must("a battery that is no Anker is not offered 'heats itself'", root.getElementById("b-heatbox").hidden && out2.self_heats === false);
+el._modal = null; el._render();
+el._batteryModal({ device_id: "sb", name: "SB", kind: "anker_e5000_pro", capacity_wh: 10000, max_charge_w: 2500, max_discharge_w: 2500, min_soc: 10, priority: 0,
+  entities: {}, mode_map: {}, connection: { host: "10.0.0.8", port: 502, unit_id: 1 }, control_enabled: true }, false);
+await wait(50);
+must("an Anker is, and it is off", !root.getElementById("b-heatbox").hidden && el._collectBattery("sb").self_heats === false);
+root.getElementById("b-selfheats").checked = true;
+must("ticked, it is saved", el._collectBattery("sb").self_heats === true);
+
 // a battery reached at an address and port only (APsystems EZHI, #466): the plain local form, its own default port
 el._modal = null; el.tab = "inverters"; el._render();
 root.querySelector('[data-act="add-battery"]').dispatchEvent(new w.MouseEvent("click", { bubbles: true, composed: true }));

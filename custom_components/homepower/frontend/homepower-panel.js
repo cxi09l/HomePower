@@ -482,6 +482,7 @@ ${esc(where)}</pre></div>`;
   _key(e) {
     if (e.key === "Escape" && this._modal && this.shadowRoot.querySelector(".modal.hist")) { e.preventDefault(); this._closeModal(); return; }
     const t = e.target;
+    if (e.key === "Enter" && t && t.id === "set-q") { const first = this.shadowRoot.querySelector("#set-found button"); e.preventDefault(); if (first) first.click(); return; }
     if ((e.key === "Enter" || e.key === " ") && t && t.getAttribute && t.getAttribute("role") === "button" && t.dataset.act) { e.preventDefault(); t.click(); }
   }
 
@@ -490,7 +491,7 @@ ${esc(where)}</pre></div>`;
     if (bg && e.target === bg) return this._closeModal();
     const t = e.target.closest("[data-tab],[data-act]");
     if (!t) return;
-    if (t.dataset.tab) { this.tab = t.dataset.tab; this._render(); return this._tabLoad(); }
+    if (t.dataset.tab) { this._setQ = ""; this.tab = t.dataset.tab; this._render(); return this._tabLoad(); }     // (the settings search starts afresh)
     const { act, id } = t.dataset;
     const dev = () => this.data.devices.find((d) => d.device_id === id);
     if (/-meter$/.test(act || "") && await this._meterAct(act, t)) return;
@@ -751,6 +752,7 @@ ${esc(where)}</pre></div>`;
         if (!(await this._call({ type: "homepower/device/delete", device_id: id }))) return;          // e.g. "could not be handed back": say so, do not close
         await this._reload(); return this._closeModal();
       case "settings-sub": return this._settingsSub(id);
+      case "settings-found": return this._settingFound(t.dataset.k, t.dataset.i);
       case "faq": return this._helpToggle(id);
       case "help": return this._helpShow(id);
       case "help-go": return this._helpGo(id, t.dataset.sub);
@@ -931,6 +933,7 @@ ${esc(where)}</pre></div>`;
     if (e.target.id === "s-pw") this._syncSchedForm();
     if (String(e.target.id || "").startsWith("reg-q-")) this._regFilter(e.target.id.slice(6));
     if (e.target.id === "help-q") this._helpFilter(e.target.value);
+    if (e.target.id === "set-q") this._settingFilter(e.target.value);
     if (e.target.id === "ps-host") this._ports = { ...(this._ports || {}), host: e.target.value };   // kept across the tab's refresh
     const m = /^wi-(br|bc|ar|ac|ak|as)$/.exec(e.target.id || "");
     if (m) this._whatif = { ...(this._whatif || {}), in: { br: 10, bc: 0, ar: 10, ac: 80, ak: 0, as: 100, ...((this._whatif || {}).in || {}), [m[1]]: e.target.value === "" ? "" : +e.target.value } };   // kept across the tab's periodic reload

@@ -69,6 +69,14 @@ async def loop():
     st.last_applied = None
     await coord.async_refresh()
     assert Mode.DISCHARGE not in sent and st.last_command["result"] == "dry run: not sent", (sent, st.last_command)
+    said = lambda: sum("DRY RUN" in e[2] for e in coord._snap.events)  # noqa: E731
+    first = said()
+    await coord.async_refresh()
+    await coord.async_refresh()
+    assert said() == first == 1, first                               # not again every cycle (#708)
+    coord.set_override(["a"], Desired(Mode.DISCHARGE, 1500), 5)
+    await coord.async_refresh()
+    assert said() == 2                                               # a really different one is said at once
     coord.apply_settings({})
 
     # hand-back: one battery that will not answer stays marked, and is retried

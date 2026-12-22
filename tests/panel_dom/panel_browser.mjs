@@ -105,6 +105,15 @@ for (const tab of tabs) {
       const card = page.locator(".card", { has: page.locator("h2", { hasText: title }) }).first();
       if (await card.count()) await card.screenshot({ path: path.join(SHOTS, file) });
     }
+    // the search (#718): typed as a person would, then a match on another sub-tab chosen: the setting is on the screen
+    await page.locator("#set-q").pressSequentially("export price");
+    await page.screenshot({ path: path.join(SHOTS, "settings-search.png") });
+    await page.locator('#set-found button[data-k="export_price"]').click();
+    await page.waitForTimeout(300);
+    const at = await page.locator("#st-export_price").boundingBox();
+    must("settings search: the match chosen is on the screen", at && at.y > 0 && at.y + at.height < 900, JSON.stringify(at));
+    await page.screenshot({ path: path.join(SHOTS, "settings-found.png") });
+    await page.locator("#set-q").fill("");
   }
 }
 

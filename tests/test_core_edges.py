@@ -94,3 +94,23 @@ def test_goal_shares_stay_within_the_house_limit():
     allocs, _ = plan_charge(now, now + timedelta(hours=1), needs, slots, 1000)
     for t in {a.start for a in allocs}:
         assert sum(a.power_w for a in allocs if a.start == t) <= 1000
+
+
+def test_energy_taken_in_unseen_costs_what_the_rest_did():
+    """A battery offline while it charged, or a charge level misread as 0 %, is not given free energy (#726)."""
+    from core.energy import Ledger
+    led = Ledger()
+    led.add("2026-12-01", "a", 0, 0, 0, 0, 0.07, 0, 1.0, 0.07)
+    led.add("2026-12-01", "a", 0, 0, 0, 0, 0.07, 0, 9.0)                      # back online, 8 kWh fuller
+    assert abs(led.stored_cost("a") - 0.07) < 1e-9
+    led.add("2026-12-01", "a", 0, 0, 0, 0, 0.29, 0, 0.0)                      # a 0 % misread, and right again
+    led.add("2026-12-01", "a", 0, 0, 0, 0, 0.29, 0, 9.0)
+    assert abs(led.stored_cost("a") - 0.07) < 1e-9
+    led.add("2026-12-01", "a", 0, 0, 0, 0, 0.29, 0, 4.0)                      # emptied unseen: the rest is no dearer
+    assert abs(led.stored_cost("a") - 0.07) < 1e-9
+    led.add("2026-12-01", "a", 1.0, 1.0, 0, 0, 0.29, 0, 4.95)                 # counted charging still adds its price and loss
+    assert abs(led.stored_cost("a") - (4 * 0.07 + 0.29) / 4.95) < 1e-9
+    big = Ledger()                                                            # 100 kWh: one whole per cent is 1 kWh
+    big.add("2026-12-01", "b", 0, 0, 0, 0, 0.07, 0, 50.0, 0.07, 100.0)
+    big.add("2026-12-01", "b", 0.02, 1.0, 0, 0, 0.07, 0, 51.0, None, 100.0)
+    assert big.stored_cost("b") < 0.07

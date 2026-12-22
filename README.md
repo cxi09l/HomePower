@@ -127,7 +127,8 @@ Savings, battery health and plan against actual.
 ### Settings
 
 The grid reading and where it comes from, limits, tariff and prices, solar, alerts, backups and the rest of HomePower's
-settings.
+settings. **Search the settings** at the top finds one by its name or by what it does: each match says which part of Settings it
+is in, and choosing it takes you there.
 
 ![The Settings tab: the grid reading and its sources, and the limits](https://raw.githubusercontent.com/raymondjstone/HomePower/develop/docs/images/settings.png)
 
@@ -528,7 +529,7 @@ Prices are needed for goals, savings and the cheap-rate features. Any of these w
 - **Your tariff, guessed from your import:** with batteries on a time-of-use tariff most of the grid import falls in the
   cheap hours. After a few days HomePower matches the half-hours it recorded against common UK tariffs (Octopus Go,
   Intelligent Octopus Go, Economy 7 at 00:30 or 23:30, Octopus Flux, Cosy Octopus) or, failing those, the window where the
-  import is most concentrated, and Settings > Tariff offers it with a *Use these hours* button (not when those are already
+  import is most concentrated, and Settings > Tariff & prices offers it with a *Use these hours* button (not when those are already
   the cheap-rate hours set). It is never applied by itself.
 - **Compare tariffs:** Settings > Compare tariffs has *Add common UK tariffs*, which fills in your own tariff (from the
   prices in use) and the common time-of-use ones at typical prices, keeping lines already there. Put in the prices each
@@ -541,10 +542,10 @@ Prices are needed for goals, savings and the cheap-rate features. Any of these w
 Rates in pence/cents or pounds/euros are detected automatically, or you can say which: from the price sensor's own unit where it gives one (p/kWh, c/kWh or ct/kWh are pence/cents; GBP/kWh, EUR/kWh or £/kWh are pounds/euros), else from the whole price table (if any price is 5 or more it is pence/cents, so a 3.5p slot or a 4.1p export rate is read correctly). A sensor giving prices per MWh (Nord Pool can) is read per kWh. A sensor listing the same half-hours twice (in `rates` and in `today`/`tomorrow`) has each priced once. Clock-change days (23 and 25 hours) are planned in real time, so a fixed cheap window keeps its true length.
 
 **Save the battery for peak hours** (optional) holds the batteries during cheap-rate periods so their charge is kept for
-the expensive hours. It never holds while solar is producing.
+the expensive hours, the zero-import battery's too. It never holds while solar is producing.
 
 **Intelligent Octopus extra cheap slots** (optional): pick the Octopus Energy integration's *intelligent dispatching* sensor
-(Settings > Tariff; HomePower names it there when it finds one). The extra cheap slots it lists outside your fixed cheap
+(Settings > Tariff & prices; HomePower names it there when it finds one). The extra cheap slots it lists outside your fixed cheap
 window are priced at the cheap rate, so goals and the day plan can use them and everything that asks "is it cheap now?"
 counts them. Only Octopus's own smart charging counts: a bump charge you ask for in the app is billed at the normal rate,
 so it is left out, as the Octopus Energy integration does. While a dispatch runs, the batteries are held (the zero-import battery too), so they are not emptied into the
@@ -1058,6 +1059,11 @@ For the power second by second, a Glow display or Glow Stick paired with the met
   internal temperature is the inverter's, often 10 °C or more warmer in winter). A reading of exactly 0 °C is taken as not reported (a battery
   without the reading answers 0). Charging that keeps export under the export limit is left as it is (less of it would
   put export over the limit; the battery's own protection still limits a cold battery).
+- **An Anker that heats itself** (optional, off by default: Edit battery > *It heats itself when asked for full power in the
+  cold*, #689): Anker says some models switch their heating on only when asked for more power than they offer while cold.
+  With it ticked, a battery below 11 °C is asked for its full charging power instead of the careful limits above (below 0 °C
+  too), and its reason says so. If it refuses, or neither charges nor heats within 15 minutes, the careful limits apply again
+  for an hour. Not yet proven on every model: watch it on the first cold night, and leave it off for a battery without heating.
 - **Manufacturer protection:** if a battery reports its own protection is active, HomePower does not override it and
   raises an alert.
 - **Commands are verified** by reading back, and not re-sent more often than the re-apply cooldown.
@@ -1219,7 +1225,9 @@ battery was "left as it is". EcoFlow's app can take a few minutes to show the se
 - **Priority:** lower-priority-number batteries discharge first.
 - **Reserve battery:** give a battery the *Reserve* role and it is held back until the everyday batteries have run down.
   Needs control allowed and a battery that supports Hold; solar still charges it.
-- **Zero-import battery:** one battery can be chosen to keep grid import at 0 W whenever nothing else applies to it.
+- **Zero-import battery:** one battery can be chosen to keep grid import at 0 W whenever nothing else applies to it. Once it
+  has reached a goal and nothing cheaper is coming before the goal is due, it holds instead of discharging: the goal would
+  only buy the same energy back.
 - **Shared schedule power**, split by capacity and charge level.
 - **Wear-aware sharing:** when batteries share a discharge (peak shaving, paid export), the share each takes from its stored
   energy is nudged towards the one with fewer full cycles (from its own lifetime counter where it has one) and better

@@ -192,6 +192,8 @@ class RateTable:
         if self.peak is None and self.offpeak is None and self.dear is None:
             return sorted(out, key=lambda x: x.start)
         covered = sorted((s.start, s.end) for s in out)
+        # cheap or peak hours that begin or end off the half-hour (Economy 7 at 00:45-07:45): the price changes there too (#721)
+        odd = {x.hour * 3600 + x.minute * 60 + x.second for w in (*self.windows, *self.dear_windows) for x in w if x.minute % 30 or x.second}
         t = lo_u
         while t < hi_u:
             inside = max((b for a, b in covered if a <= t < b), default=None)
@@ -202,7 +204,9 @@ class RateTable:
             to_edge = timedelta(minutes=30 - local.minute % 30, seconds=-local.second, microseconds=-local.microsecond)   # to the next local half-hour
             # ...or to the next known price, whichever comes first: one that starts off the half-hour (an Intelligent Octopus
             # dispatch at 13:15, prices on the hour in a zone 45 minutes off it) is never overlapped, nor a gap left after it
-            end = min([hi_u, t + to_edge] + [a for a, _ in covered if a > t])
+            clock = local.hour * 3600 + local.minute * 60 + local.second
+            end = min([hi_u, t + to_edge] + [a for a, _ in covered if a > t]
+                      + [t + timedelta(seconds=(x - clock) % 86400, microseconds=-local.microsecond) for x in odd if x != clock])
             p = self._fixed(local)
             if p is not None:
                 out.append(Slot(t, end, p))

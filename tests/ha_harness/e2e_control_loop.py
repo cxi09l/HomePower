@@ -57,6 +57,26 @@ async def main():
     print("control  :", "mode reg", dev.hold[10064], "setpoint", sp, "| forced", sorted(mgr.forced))
     assert dev.hold[10064] == 3 and sp == -2000 and "garage" in mgr.forced
 
+    # cold (4 °C) and offering 300 W: charged gently, unless its own option says it heats itself when asked (#689). One that
+    # refuses the full power is charged gently again at once, and the option stays off for an hour
+    dev.inp[10156] = 40
+    dev.inp[10036], dev.inp[10037] = 0, 300
+    async def setpoint():
+        coord._snap.devices["garage"].last_apply = None
+        await coord._async_update_data()
+        return to_i32(dev.hold[10071], dev.hold[10072], "big")
+    await mgr.save_device({**mgr.devices["garage"]})                 # (read afresh: its temperature is read every few minutes)
+    assert await setpoint() == -300, coord.view()["devices"]["garage"]["reason"]
+    await mgr.save_device({**mgr.devices["garage"], "self_heats": True})
+    assert mgr.devices["garage"]["self_heats"] is True and await setpoint() == -2000
+    assert "heats itself" in coord._snap.devices["garage"].reason and coord.last_result.heating == {"garage"}
+    coord._snap.devices["garage"].unconfirmed = 2             # (as when its setpoint does not take)
+    coord._watch_heating("garage", coord._snap.devices["garage"], True, __import__("time").monotonic())
+    assert await setpoint() == -300 and not coord.last_result.heating
+    await mgr.save_device({**mgr.devices["garage"], "self_heats": False})
+    dev.inp[10156], dev.inp[10036], dev.inp[10037] = 250, 0, 3600
+    print("cold     : asked gently; with its option on, for full power until it refuses")
+
     # schedule removed -> the engine hands the battery back
     await mgr.delete_schedule("Night")
     coord._snap.devices["garage"].last_apply = None
