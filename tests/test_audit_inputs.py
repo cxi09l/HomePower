@@ -276,3 +276,15 @@ def test_a_setting_that_names_an_entity_refuses_text_that_is_not_one():
     assert clean({"outage_calendar": "calendar.power_cuts", "grid_import_entity": "sensor.grid_power_2"}) == {
         "outage_calendar": "calendar.power_cuts", "grid_import_entity": "sensor.grid_power_2"}
     assert clean({"event_entity": "", "weather_entity": " "}) == {"event_entity": "", "weather_entity": ""}     # cleared: fine
+
+
+def test_a_register_map_mistake_is_always_named():
+    ok = {"soc": {"addr": 1}, "power": {"addr": 2, "type": "i16"}}
+    inf = float("inf")
+    for bad, part in (({**ok, "soc": {"addrs": 5}}, "register address"), ({**ok, "soc": {"addr": True}}, "register address"),
+                      ({**ok, "soc": {"addr": 65535, "type": "u32"}}, "register address"), ({**ok, "soc": {"addr": 1, "type": []}}, "type must"),
+                      ({**ok, "soc": {"addr": 1, "fc": inf}}, "fc must"),
+                      ({**ok, "setpoint": {"addr": 3}, "mode": {"addr": 4, "control_value": inf, "auto_value": 0}}, "integer control_value")):
+        with pytest.raises(MapError, match=part):
+            parse_map(bad)
+    assert parse_map({**ok, "soc": {"addr": 65534, "type": "u32"}})["soc"]["addrs"] == [65534]

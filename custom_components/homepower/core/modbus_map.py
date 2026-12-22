@@ -26,11 +26,12 @@ def _reg(name: str, raw: dict[str, Any], positive: tuple[str, str] | None = None
     if not isinstance(raw, dict):
         raise MapError(f"'{name}' must be an object")
     addrs = raw.get("addrs") or ([raw["addr"]] if "addr" in raw else None)
-    if not addrs or not all(isinstance(a, int) and 0 <= a <= 65535 for a in addrs):
-        raise MapError(f"'{name}' needs a register address (addr or addrs)")
     typ = raw.get("type", "u16")
-    if typ not in TYPES:
+    if not isinstance(typ, str) or typ not in TYPES:
         raise MapError(f"'{name}' type must be one of {sorted(TYPES)}")
+    # (each value's last register is within the 65536 there are; true is no address, #702)
+    if not isinstance(addrs, list) or not addrs or not all(type(a) is int and 0 <= a <= 65536 - TYPES[typ] for a in addrs):
+        raise MapError(f"'{name}' needs a register address (addr or addrs)")
     try:
         scale = float(raw.get("scale", 1))
         if scale != scale or scale in (float("inf"), float("-inf")) or scale == 0:
@@ -39,7 +40,7 @@ def _reg(name: str, raw: dict[str, Any], positive: tuple[str, str] | None = None
         raise MapError(f"'{name}' scale must be a number other than 0") from e
     try:
         fc = int(raw.get("fc", 3))
-    except (TypeError, ValueError) as e:
+    except (TypeError, ValueError, OverflowError) as e:
         raise MapError(f"'{name}' fc must be 3 (holding) or 4 (input)") from e
     if fc not in (3, 4):
         raise MapError(f"'{name}' fc must be 3 (holding) or 4 (input)")
@@ -77,7 +78,7 @@ def parse_map(raw: dict[str, Any] | str | None) -> dict[str, Any]:
         reg = _reg("mode", m)
         try:
             reg["control_value"], reg["auto_value"] = int(m["control_value"]), int(m["auto_value"])
-        except (KeyError, TypeError, ValueError) as e:
+        except (KeyError, TypeError, ValueError, OverflowError) as e:
             raise MapError("'mode' needs integer control_value and auto_value") from e
         lo, hi = MODE_RANGES[reg["type"]]
         for k in ("control_value", "auto_value"):
