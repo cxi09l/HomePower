@@ -1,6 +1,7 @@
 """Per battery, per day: how its own lifetime counters compare with what HomePower counted (readings missed?), and how much
 of the time it could be read (dropouts). No Home Assistant imports."""
 from __future__ import annotations
+from datetime import date
 from typing import Any
 
 from .energy import is_day
@@ -142,28 +143,52 @@ class Availability:
                 self.days[str(did)] = {str(d): {k: _num(r.get(k)) or 0.0 for k in ("ok_s", "off_s", "drops", "longest_s", "in_kwh", "out_kwh")}
                                        for d, r in days.items() if isinstance(r, dict) and is_day(d)}
         self._last: dict[str, float] = {}           # when each battery was last seen (monotonic)
-        self._gap: dict[str, float] = {}            # when its current dropout began
+        self._gap: dict[str, tuple[str, float]] = {}  # day and monotonic start of the current dropout segment
 
-    def update(self, day: str, did: str, online: bool, now_s: float, d_in: float = 0.0, d_out: float = 0.0) -> None:
-        """One cycle: whether it could be read, and the energy HomePower counted into and out of it this step."""
+    def update(self, day: str, did: str, online: bool, now_s: float, d_in: float = 0.0, d_out: float = 0.0,
+               *, day_start_s: float | None = None) -> None:
+        """One cycle. When supplied, day_start_s is the local midnight in the same timebase as now_s."""
         last = self._last.get(did)
         self._last[did] = now_s
-        rec = self.days.setdefault(did, {}).setdefault(day, {"ok_s": 0.0, "off_s": 0.0, "drops": 0.0, "longest_s": 0.0})
+        days = self.days.setdefault(did, {})
+        rec = days.setdefault(day, {"ok_s": 0.0, "off_s": 0.0, "drops": 0.0, "longest_s": 0.0})
         rec["in_kwh"] = rec.get("in_kwh", 0.0) + max(0.0, d_in)
         rec["out_kwh"] = rec.get("out_kwh", 0.0) + max(0.0, d_out)
-        for old in sorted(self.days[did])[:-KEEP_DAYS]:
-            del self.days[did][old]
         step = 0.0 if last is None else min(max(0.0, now_s - last), self.STEP_MAX_S)
+        gap = self._gap.get(did)
+        continued = False
+        if gap is not None and gap[0] != day:
+            old_day, began = gap
+            # Only split adjacent days with a normal sampling interval. Don't
+            # turn missing polling time or a clock jump into a measured outage.
+            boundary = now_s if day_start_s is None else day_start_s
+            continuous = (last is not None and last <= boundary <= now_s <= last + self.STEP_MAX_S
+                          and (date.fromisoformat(day) - date.fromisoformat(old_day)).days == 1)
+            if old_day in days:
+                ended = boundary if continuous else last if last is not None else began
+                days[old_day]["longest_s"] = max(days[old_day]["longest_s"], ended - began)
+            self._gap.pop(did)
+            if continuous and last is not None:
+                if old_day in days:
+                    days[old_day]["off_s"] += boundary - last
+                rec["off_s"] += now_s - boundary
+                continued = True
+                if boundary < now_s:
+                    # The first reading may already have recovered, after midnight.
+                    rec["drops"] += 1
+                    self._gap[did] = (day, boundary)
+
+        if not continued:
+            rec["ok_s" if online else "off_s"] += step
         if online:
-            rec["ok_s"] += step
-            began = self._gap.pop(did, None)
-            if began is not None:
-                rec["longest_s"] = max(rec["longest_s"], now_s - began)
-        else:
-            rec["off_s"] += step
-            if did not in self._gap:
-                self._gap[did] = now_s
-                rec["drops"] += 1
+            ended_gap = self._gap.pop(did, None)
+            if ended_gap is not None:
+                rec["longest_s"] = max(rec["longest_s"], now_s - ended_gap[1])
+        elif did not in self._gap:
+            rec["drops"] += 1
+            self._gap[did] = (day, now_s)
+        for old in sorted(days)[:-KEEP_DAYS]:
+            del days[old]
 
     def forget(self, did: str) -> None:
         self.days.pop(did, None)
@@ -173,12 +198,12 @@ class Availability:
     def view(self, did: str, now_s: float, n: int = 7) -> list[dict[str, Any]]:
         out = []
         days = self.days.get(did, {})
-        newest = max(days) if days else None
+        gap = self._gap.get(did)
         for day in sorted(days)[-n:]:
             r = days[day]
             longest = r["longest_s"]
-            if day == newest and did in self._gap:                 # a dropout going on now
-                longest = max(longest, now_s - self._gap[did])
+            if gap is not None and day == gap[0]:                 # a dropout going on now, in its own day
+                longest = max(longest, now_s - gap[1])
             seen = r["ok_s"] + r["off_s"]
             out.append({"day": day, "online_pct": round(100 * r["ok_s"] / seen, 1) if seen >= 60 else None,
                         "dropouts": int(r["drops"]), "longest_min": round(longest / 60, 1),
