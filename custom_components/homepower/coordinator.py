@@ -167,7 +167,7 @@ class HomePowerCoordinator(ApplianceMixin, TrialMixin, CoordMetersMixin, CoordSo
         from .core.tracking import Availability, OwnCounters
         self.own_counters = OwnCounters(getattr(manager, "own_check_data", None))       # its own kWh counters against HomePower's
         # the counters as last kept (today or yesterday) stand until the battery reports them again: without them its cycles
-        # fell to HomePower's own count for a minute or two at every restart (#b5d28d2c-cb55-4175-b5d5-bb00247ec56f)
+        # fell to HomePower's own count for a minute or two at every restart (#695)
         today = dt_util.now()
         self._own_last = {did: (own, self._began) for did, own in self.own_counters.latest(
             tuple(d.strftime("%Y-%m-%d") for d in (today - timedelta(days=1), today))).items()}

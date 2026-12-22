@@ -37,7 +37,7 @@ async def main():
     await cycle()
     assert coord.health.base["a"]["own"] == 1.0, coord.health.base
 
-    # over a restart they stand as last kept until it reports them again: its cycles never fall to HomePower's own count (#b5d28d2c-cb55-4175-b5d5-bb00247ec56f)
+    # over a restart they stand as last kept until it reports them again: its cycles never fall to HomePower's own count (#695)
     from custom_components.homepower.coordinator import HomePowerCoordinator
     from custom_components.homepower.core.models import Actual
     from custom_components.homepower.sensor import Cycles

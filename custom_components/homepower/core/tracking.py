@@ -59,7 +59,7 @@ class OwnCounters:
         self.days.pop(did, None)
 
     def latest(self, days: tuple[str, ...]) -> dict[str, tuple[float, float]]:
-        """Each battery's own totals as last kept on the newest of these days it reported them (#b5d28d2c-cb55-4175-b5d5-bb00247ec56f)."""
+        """Each battery's own totals as last kept on the newest of these days it reported them (#695)."""
         return {did: (kept[day]["own"][0], kept[day]["own"][1])
                 for did, kept in self.days.items() if (day := max((d for d in days if d in kept), default=None)) is not None}
 

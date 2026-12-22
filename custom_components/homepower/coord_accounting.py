@@ -201,7 +201,7 @@ class AccountingMixin:
                 own[did] = (act.own_kwh, mono_now)
                 waiting.pop(did, None)
             elif did in own and not act.online:
-                own[did] = (own[did][0], mono_now)      # not read: that says nothing of its counters, the last ones stand (#b5d28d2c-cb55-4175-b5d5-bb00247ec56f)
+                own[did] = (own[did][0], mono_now)      # not read: that says nothing of its counters, the last ones stand (#695)
             elif did in own and mono_now - own[did][1] > OWN_COUNTERS_WAIT_S:
                 own.pop(did)         # it has stopped reporting them (a firmware update): back to HomePower's counting
 
